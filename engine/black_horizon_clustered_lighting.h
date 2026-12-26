@@ -42,6 +42,10 @@ bool BuildLightClusterGridV1(const LightClusterDescV1&,std::span<const LocalLigh
 // False leaves both outputs untouched; caller must choose a safe fallback.
 bool BuildLightAxisLayoutV1(const LightClusterDescV1&,std::uint32_t lightCount,
     std::uint32_t sampleCount,std::vector<std::uint32_t>& header,std::uint32_t& totalWords);
+// Reuses a separate caller-owned scratch vector, preserving transactionality.
+bool BuildLightAxisLayoutV1(const LightClusterDescV1&,std::uint32_t lightCount,
+    std::uint32_t sampleCount,std::vector<std::uint32_t>& header,std::uint32_t& totalWords,
+    std::vector<std::uint32_t>& scratch);
 bool FindLightClusterV1(const LightClusterGridV1&,const Float3&,std::uint32_t& cluster) noexcept;
 std::span<const std::uint32_t> ClusterLightsV1(const LightClusterGridV1&,std::uint32_t cluster) noexcept;
 }

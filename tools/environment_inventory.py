@@ -31,6 +31,7 @@ PUBLIC={
     "BLACK_ENGINE_FONT":"explicit regular font path/name; invalid override rejected by font helper",
     "BLACK_ENGINE_FONT_BOLD":"explicit bold font path/name, regular override fallback",
     "BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE":"test-only completed-fence error seam; not a production feature",
+    "BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE":"native renderer diagnostic: unset/2 bounded multi-material, 1 last-entry, 0 off; invalid nonempty disables reuse",
 }
 BOOL_PUBLIC={
     "BLACK_ENGINE_BLACK_HORIZON","BLACK_ENGINE_ATMOSPHERE","BLACK_ENGINE_HEIGHT_FOG",

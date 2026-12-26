@@ -1857,12 +1857,9 @@ public:
                 range.NumDescriptors = 1;
                 range.BaseShaderRegister = binding.binding;
                 range.RegisterSpace = 0;
-                range.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
-                D3D12_ROOT_PARAMETER& root = rootParameters[rootCount++];
-                root.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-                root.DescriptorTable.NumDescriptorRanges = 1;
-                root.DescriptorTable.pDescriptorRanges = &range;
-                root.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+                // All resources use the same CBV/SRV heap and pixel
+                // visibility. Ranges mirror exact snapshot descriptor order.
+                range.OffsetInDescriptorsFromTableStart = i;
                 if (binding.kind == GraphicsResourceKindV1::SampledTexture2D ||
                     binding.kind == GraphicsResourceKindV1::SampledTextureCube) {
                     auto& s = multiSamplers[multiSamplerCount++];
@@ -1881,6 +1878,11 @@ public:
                     s.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
                 }
             }
+            D3D12_ROOT_PARAMETER& root = rootParameters[rootCount++];
+            root.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            root.DescriptorTable.NumDescriptorRanges = textureLightBindingCount;
+            root.DescriptorTable.pDescriptorRanges = multiRanges.data();
+            root.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         }
         D3D12_STATIC_SAMPLER_DESC sampler{};
         sampler.Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -2016,7 +2018,7 @@ public:
         pso.DSVFormat = ToDxgiFormat(desc.depthFormat);
         pso.NodeMask = 0;
         pso.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
-        const std::wstring psoKey = ComputePsoCacheKey(pso);
+        const std::wstring psoKey = ComputePsoCacheKey(pso, signature.Get());
         if (pipelineLibrary_) {
             const auto start=std::chrono::steady_clock::now();
             hr = pipelineLibrary_->LoadGraphicsPipeline(psoKey.c_str(), &pso, IID_PPV_ARGS(&entry.pipelineState));
@@ -2386,8 +2388,11 @@ public:
     CommandListHandle BeginCommandList() override {
         materialSnapshotCache_.Clear();
         char snapshotFlag[2]{};
-        materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
-        materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
+        const auto snapshotLength=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2);
+        const auto snapshotMode=MaterialSnapshotModeV1(snapshotLength==0?std::string_view{}:
+            snapshotLength==1?std::string_view(snapshotFlag,1):std::string_view("invalid"));
+        materialSnapshotReuse_=snapshotMode!=0;
+        materialSnapshotMulti_=snapshotMode==2;
         if (!initialized_) return FailHandle("Device not initialized");
         if (encoderRecoveryRequired_) return FailHandle("BeginCommandList: backend recovery required");
         if (commandListOpen_ || closedUnsubmitted_)
@@ -3337,7 +3342,6 @@ private:
                 "H3.2: expected zero-five sampled images and one-two uniforms");
 
         ++materialSnapshotStats_.requests;
-        const UINT descriptorStride=device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         const MaterialSnapshotKeyV1 key{materialCurrentPipeline_,graphicsMultiTextures_,graphicsMultiUniforms_};
         if(const auto* cached=materialSnapshotReuse_?materialSnapshotCache_.Find(key,materialSnapshotMulti_):nullptr){
             if(graphicsActiveSampledDescriptorHeap_!=cached->heap){
@@ -3345,10 +3349,8 @@ private:
                 commandList_->SetDescriptorHeaps(1,heaps);
                 graphicsActiveSampledDescriptorHeap_=cached->heap;
             }
-            for(std::uint32_t i=0;i<graphicsMultiBindingCount_;++i){
-                auto target=cached->gpu;target.ptr+=static_cast<UINT64>(i)*descriptorStride;
-                commandList_->SetGraphicsRootDescriptorTable(graphicsMultiRootStart_+i,target);
-            }
+            commandList_->SetGraphicsRootDescriptorTable(graphicsMultiRootStart_,cached->gpu);
+            ++materialSnapshotStats_.descriptorSetOrTableBinds;
             ++materialSnapshotStats_.hits;return true;
         }
         D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
@@ -3408,12 +3410,8 @@ private:
             commandList_->SetDescriptorHeaps(1,heaps);
             graphicsActiveSampledDescriptorHeap_=heap;
         }
-        for (std::uint32_t i=0;i<graphicsMultiBindingCount_;++i) {
-            auto target=gpu;
-            target.ptr+=static_cast<UINT64>(i)*stride;
-            commandList_->SetGraphicsRootDescriptorTable(
-                graphicsMultiRootStart_+i,target);
-        }
+        commandList_->SetGraphicsRootDescriptorTable(graphicsMultiRootStart_,gpu);
+        ++materialSnapshotStats_.descriptorSetOrTableBinds;
         return true;
     }
 
@@ -3744,15 +3742,52 @@ private:
         return h;
     }
 
-    std::wstring ComputePsoCacheKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso) const {
-        std::uint64_t h = Fnv1a64(pso.VS.pShaderBytecode, pso.VS.BytecodeLength);
-        h = Fnv1a64(pso.PS.pShaderBytecode, pso.PS.BytecodeLength, h);
-        h = Fnv1a64(&pso.NumRenderTargets, sizeof(pso.NumRenderTargets), h);
-        h = Fnv1a64(pso.RTVFormats, sizeof(pso.RTVFormats), h);
-        h = Fnv1a64(&pso.DSVFormat, sizeof(pso.DSVFormat), h);
-        h = Fnv1a64(&pso.DepthStencilState, sizeof(pso.DepthStencilState), h);
+    std::wstring ComputePsoCacheKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& pso,
+                                    ID3DBlob* signature) const {
+        // Hash serialized root layout (including immutable sampler addresses)
+        // and actual raster/input state. The old shader-only key collided for
+        // distinct material PSOs; v2 never reuses names from the old layout.
+        std::uint64_t h = Fnv1a64(signature->GetBufferPointer(), signature->GetBufferSize());
+        const auto append=[&](const auto& value){h=Fnv1a64(&value,sizeof(value),h);};
+        append(pso.VS.BytecodeLength);
+        h=Fnv1a64(pso.VS.pShaderBytecode,pso.VS.BytecodeLength,h);
+        append(pso.PS.BytecodeLength);
+        h=Fnv1a64(pso.PS.pShaderBytecode,pso.PS.BytecodeLength,h);
+        append(pso.NumRenderTargets);append(pso.RTVFormats);append(pso.DSVFormat);
+        // Hash named fields, not structure padding or pointer identity.
+        const auto& ds=pso.DepthStencilState;
+        append(ds.DepthEnable);append(ds.DepthWriteMask);append(ds.DepthFunc);
+        append(ds.StencilEnable);append(ds.StencilReadMask);append(ds.StencilWriteMask);
+        const auto stencil=[&](const D3D12_DEPTH_STENCILOP_DESC& f){
+            append(f.StencilFailOp);append(f.StencilDepthFailOp);
+            append(f.StencilPassOp);append(f.StencilFunc);
+        };
+        stencil(ds.FrontFace);stencil(ds.BackFace);
+        const auto& blend=pso.BlendState;
+        append(blend.AlphaToCoverageEnable);append(blend.IndependentBlendEnable);
+        for (const auto& rt:blend.RenderTarget) {
+            append(rt.BlendEnable);append(rt.LogicOpEnable);
+            append(rt.SrcBlend);append(rt.DestBlend);append(rt.BlendOp);
+            append(rt.SrcBlendAlpha);append(rt.DestBlendAlpha);append(rt.BlendOpAlpha);
+            append(rt.LogicOp);append(rt.RenderTargetWriteMask);
+        }
+        const auto& raster=pso.RasterizerState;
+        append(raster.FillMode);append(raster.CullMode);append(raster.FrontCounterClockwise);
+        append(raster.DepthBias);append(raster.DepthBiasClamp);append(raster.SlopeScaledDepthBias);
+        append(raster.DepthClipEnable);append(raster.MultisampleEnable);
+        append(raster.AntialiasedLineEnable);append(raster.ForcedSampleCount);append(raster.ConservativeRaster);
+        append(pso.SampleMask);append(pso.SampleDesc.Count);append(pso.SampleDesc.Quality);
+        append(pso.PrimitiveTopologyType);
+        append(pso.IBStripCutValue);append(pso.NodeMask);append(pso.Flags);
+        append(pso.InputLayout.NumElements);
+        for (UINT i=0;i<pso.InputLayout.NumElements;++i) {
+            const auto& e=pso.InputLayout.pInputElementDescs[i];
+            h=Fnv1a64(e.SemanticName,std::strlen(e.SemanticName)+1,h);
+            append(e.SemanticIndex);append(e.Format);append(e.InputSlot);
+            append(e.AlignedByteOffset);append(e.InputSlotClass);append(e.InstanceDataStepRate);
+        }
         wchar_t buf[32]{};
-        swprintf_s(buf, L"PSO_%016llX", static_cast<unsigned long long>(h));
+        swprintf_s(buf, L"PSO2_%016llX", static_cast<unsigned long long>(h));
         return buf;
     }
 

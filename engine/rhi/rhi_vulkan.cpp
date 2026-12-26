@@ -4952,8 +4952,11 @@ public:
             return FailHandle("BeginCommandList: submitted frame awaits Present");
         materialSnapshotCache_.Clear();
         char snapshotFlag[2]{};
-        materialSnapshotReuse_=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2)==1&&(snapshotFlag[0]=='1'||snapshotFlag[0]=='2');
-        materialSnapshotMulti_=materialSnapshotReuse_&&snapshotFlag[0]=='2';
+        const auto snapshotLength=GetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",snapshotFlag,2);
+        const auto snapshotMode=MaterialSnapshotModeV1(snapshotLength==0?std::string_view{}:
+            snapshotLength==1?std::string_view(snapshotFlag,1):std::string_view("invalid"));
+        materialSnapshotReuse_=snapshotMode!=0;
+        materialSnapshotMulti_=snapshotMode==2;
         const std::uint32_t slot = currentFrame_;
         activeComputePipeline_ = {};
         if (!CheckFenceWait(vkWaitForFences_(device_, 1, &inFlight_[slot], VK_TRUE, kNativeWaitTimeoutNs),
@@ -5402,6 +5405,7 @@ public:
         if(const auto* cached=materialSnapshotReuse_?materialSnapshotCache_.Find(key,materialSnapshotMulti_):nullptr){
             vkCmdBindDescriptorSets_(commandBuffers_[slot],VK_PIPELINE_BIND_POINT_GRAPHICS,
                 pipeline->layout,0,1,cached,0,nullptr);
+            ++materialSnapshotStats_.descriptorSetOrTableBinds;
             ++materialSnapshotStats_.hits;return true;
         }
         if (pipeline->sampledEpoch[slot]!=descriptorFrameEpoch_[slot]) {
@@ -5460,6 +5464,7 @@ public:
         vkCmdBindDescriptorSets_(
             commandBuffers_[slot],VK_PIPELINE_BIND_POINT_GRAPHICS,
             pipeline->layout,0,1,&set,0,nullptr);
+        ++materialSnapshotStats_.descriptorSetOrTableBinds;
         return true;
     }
 

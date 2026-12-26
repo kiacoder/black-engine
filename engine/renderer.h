@@ -66,6 +66,7 @@ struct RendererDiagnostics {
     std::uint64_t frameSerial = 0;
     std::uint32_t directDrawCalls = 0;
     rhi::ShaderStartupStatsV1 shaderStartup{};
+    std::uint32_t materialPipelineVariants=0; // first-use material PSOs resident in renderer cache
     rhi::MaterialSnapshotStatsV1 materialSnapshots{};
     // Cumulative cache diagnostics; upload timing is CPU submission, not GPU completion.
     std::uint64_t weatherCacheBuildCount = 0;

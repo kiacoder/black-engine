@@ -136,6 +136,13 @@ bool BuildLightClusterGridV1(const LightClusterDescV1& d,std::span<const LocalLi
 }
 bool BuildLightAxisLayoutV1(const LightClusterDescV1& d,std::uint32_t lights,
     std::uint32_t samples,std::vector<std::uint32_t>& header,std::uint32_t& totalWords){
+    std::vector<std::uint32_t> scratch;
+    return BuildLightAxisLayoutV1(d,lights,samples,header,totalWords,scratch);
+}
+bool BuildLightAxisLayoutV1(const LightClusterDescV1& d,std::uint32_t lights,
+    std::uint32_t samples,std::vector<std::uint32_t>& header,std::uint32_t& totalWords,
+    std::vector<std::uint32_t>& next){
+    if (&header==&next) return false;
     const std::uint64_t xy=std::uint64_t(d.tilesX)*d.tilesY;
     if(!d.tilesX||!d.tilesY||!d.slices||xy>262144||xy*d.slices>262144||
         !lights||!limits::Within(limits::Kind::LocalLights,lights)||!samples||samples>65535u*64u||
@@ -146,8 +153,9 @@ bool BuildLightAxisLayoutV1(const LightClusterDescV1& d,std::uint32_t lights,
     // Dispatch is one thread per axis word; avoid an oversized dispatch or
     // buffer. This is a storage budget, never a per-cell light truncation.
     if(axes*words>65535u*64u)return false;
-    std::vector<std::uint32_t> next{samples,lights,d.tilesX,d.tilesY,d.slices,
-        static_cast<std::uint32_t>(words),0,static_cast<std::uint32_t>(base)};
+    next.clear();next.reserve(static_cast<std::size_t>(base));
+    next.insert(next.end(),{samples,lights,d.tilesX,d.tilesY,d.slices,
+        static_cast<std::uint32_t>(words),0,static_cast<std::uint32_t>(base)});
     const auto edges=[&](unsigned n,auto&& f){
         float prev=0;
         for(unsigned i=0;i<=n;++i){
@@ -162,7 +170,7 @@ bool BuildLightAxisLayoutV1(const LightClusterDescV1& d,std::uint32_t lights,
        !edges(d.slices,[&](unsigned i){return i==0?double(d.nearZ):i==d.slices?double(d.farZ):
             double(d.nearZ)*std::pow(double(d.farZ)/d.nearZ,double(i)/d.slices);}))return false;
     totalWords=static_cast<std::uint32_t>(base+axes*words);
-    header=std::move(next);return true;
+    header.swap(next);return true;
 }
 bool FindLightClusterV1(const LightClusterGridV1& g,const Float3& p,std::uint32_t& cluster) noexcept{
     if(!finite(p)||p[2]<=0)return false;

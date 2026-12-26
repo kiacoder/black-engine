@@ -37,9 +37,9 @@ int main(int argc,char** argv){
     // Exercise exact identity, generations, collisions, eviction and reset.
     rhi::MaterialSnapshotCacheV1<unsigned> cache;
     rhi::MaterialSnapshotKeyV1 k{},other{},third{};
-    k.pipeline=rhi::Handle{1,1};
-    for(unsigned i=2;;++i){other.pipeline=rhi::Handle{i,1};if(other.Bucket()==k.Bucket())break;}
-    for(unsigned i=other.pipeline.index+1;;++i){third.pipeline=rhi::Handle{i,1};if(third.Bucket()==k.Bucket())break;}
+    k.pipeline=rhi::PipelineHandle{rhi::Handle{1,1}};
+    for(unsigned i=2;;++i){other.pipeline=rhi::PipelineHandle{rhi::Handle{i,1}};if(other.Bucket()==k.Bucket())break;}
+    for(unsigned i=other.pipeline.index+1;;++i){third.pipeline=rhi::PipelineHandle{rhi::Handle{i,1}};if(third.Bucket()==k.Bucket())break;}
     cache.Store(k,11,true);cache.Store(other,22,true);
     if(!cache.Find(k,true)||*cache.Find(k,true)!=11||!cache.Find(other,true)||*cache.Find(other,true)!=22)return 1;
     cache.Store(third,33,true);
@@ -47,20 +47,43 @@ int main(int argc,char** argv){
     auto stale=third;++stale.pipeline.generation;
     if(cache.Find(stale,true))return 1;
     cache.Clear();if(cache.Find(third,true))return 1;
+    static_assert(rhi::kMaterialSnapshotSetsV1*rhi::kMaterialSnapshotWaysV1==256);
+    static_assert(rhi::MaterialSnapshotModeV1("")==2&&rhi::MaterialSnapshotModeV1("0")==0&&
+                  rhi::MaterialSnapshotModeV1("1")==1&&rhi::MaterialSnapshotModeV1("2")==2&&
+                  rhi::MaterialSnapshotModeV1("invalid")==0);
+    if(argc>1&&std::string(argv[1])=="cpu"){
+        std::cout<<"Material snapshot key, collisions, generations, bounded cache and default mode: PASS\n";return 0;
+    }
     const bool vk=argc>1&&std::string(argv[1])=="vulkan";
-    const bool smoke=argc>2&&std::string(argv[2])=="smoke";
-    const unsigned w=smoke?640:1920,h=smoke?360:1080,side=smoke?8:32;
+    const bool contract=argc>2&&std::string(argv[2])=="contract";
+    const bool smoke=contract||(argc>2&&std::string(argv[2])=="smoke");
+    const unsigned w=smoke?640:1920,h=smoke?360:1080,side=contract?2:(smoke?8:32);
     for(auto name:{"BLACK_ENGINE_BLACK_HORIZON","BLACK_ENGINE_HDR_SCENE","BLACK_ENGINE_FRAME_GRAPH","BLACK_ENGINE_CPU_PROFILE","BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS","BLACK_ENGINE_D3D12_OFFLINE_SHADERS"})
         _putenv_s(name,"1");
     for(auto name:{"BLACK_ENGINE_GPU_CULLING","BLACK_ENGINE_H36B_WEATHER_HDR","BLACK_ENGINE_H36B_FOG"})
         _putenv_s(name,"0");
+    if(contract){
+        SetEnvironmentVariableA("BLACK_ENGINE_LOCAL_LIGHTS","1");
+        SetEnvironmentVariableA("BLACK_ENGINE_LOCAL_LIGHT_ORDERED_UPLOAD","1");
+        SetEnvironmentVariableA("BLACK_ENGINE_LOCAL_LIGHT_GPU_TRANSFORM","0");
+    }
     HWND hwnd=rhi_test::CreateHiddenWindow(L"BlackMaterialSnapshotBenchmark");if(!hwnd)return 1;
     struct Guard{HWND h;~Guard(){DestroyWindow(h);}} guard{hwnd};
     Renderer r;r.SetGpuHint("nvidia");r.SetVsync(false);
+    auto initStart=Clock::now();
     if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D)){std::cerr<<r.LastError();return 1;}
+    if(r.Diagnostics().materialPipelineVariants!=0){std::cerr<<"Material PSOs unexpectedly eager\n";return 1;}
+    if(contract)std::cout<<"Initialization material PSOs=0 init_ms="
+        <<std::chrono::duration<double,std::milli>(Clock::now()-initStart).count()<<"\n";
     r.SetProjection(math::PerspectiveFovRH(.78f,float(w)/h,.1f,200.f));
     auto view=[&](int f){const float x=.15f*std::sin(float(f)*.1f);r.SetView(math::LookAtRH({x,0,float(side)*1.4f},{x,0,0},{0,1,0}));};
     auto a=Tile(false),b=Tile(true);
+    if(contract){
+        auto alternate=std::make_shared<horizon::MaterialAssetV1>(*b->material);
+        alternate->wrapU=horizon::TextureAddressV1::Clamp;
+        alternate->normalWrapV=horizon::TextureAddressV1::Clamp;
+        b->material=alternate;
+    }
     // Reconstruct at the same address with equal revision counters.
     // The renderer must distinguish lifetimes, not addresses.
     std::optional<Scene> sceneStorage;
@@ -71,7 +94,7 @@ int main(int argc,char** argv){
         if(scene.IdentityV1()==previousIdentity)return 1;
         previousIdentity=scene.IdentityV1();
         const char* trackName=track==0?"repeated":track==1?"alternating":"unique";
-        const unsigned drawSide=track==2?8:side;
+        const unsigned drawSide=contract?2:(track==2?8:side);
         for(unsigned y=0;y<drawSide;++y)for(unsigned x=0;x<drawSide;++x){
             auto owner=track&&((x+y*drawSide)%2)?b:a;
             if(track==2){
@@ -85,16 +108,51 @@ int main(int argc,char** argv){
             inst.world.at(3,1)=float(y)-float(drawSide-1)*.5f;
             if(!scene.Add(inst))return 1;
         }
+        if(contract){
+            horizon::LocalLightV1 light;light.position={.2f,.3f,1.5f};
+            light.radius=5;light.intensityCandela=2;
+            if(!scene.SetLocalLightsV1(std::span(&light,1)))return 1;
+        }
         std::vector<std::uint8_t> reference,output;
         for(int mode=0;mode<3;++mode){
-            SetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",mode==2?"2":mode?"1":"0");
+            SetEnvironmentVariableA("BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE",contract&&mode==1?nullptr:mode==2?"2":mode?"1":"0");
             view(0);r.SetVerificationReadbackEnabled(true);
+            const auto statsBefore=r.Diagnostics().materialSnapshots;
+            const auto variantsBefore=r.Diagnostics().materialPipelineVariants;
             if(!r.Render(scene)||!r.LastVerificationFramePixels(output)){std::cerr<<r.LastError();return 1;}
-            if(output.size()!=std::size_t(w)*h*4||r.Diagnostics().blackHorizonLitDrawCalls!=scene.Size())return 1;
+            const auto diag=r.Diagnostics();
+            if(output.size()!=std::size_t(w)*h*4||diag.blackHorizonLitDrawCalls!=scene.Size())return 1;
+            if(contract){
+                const auto requests=diag.materialSnapshots.requests-statsBefore.requests;
+                const auto builds=diag.materialSnapshots.builds-statsBefore.builds;
+                const auto binds=diag.materialSnapshots.descriptorSetOrTableBinds-statsBefore.descriptorSetOrTableBinds;
+                const auto expected=mode?(track==0?1u:track==1?2u:unsigned(scene.Size())):unsigned(scene.Size());
+                if(requests!=scene.Size()||builds!=expected||binds!=requests||
+                   diag.materialPipelineVariants==0||diag.materialPipelineVariants>8||
+                   (mode&&diag.materialPipelineVariants!=variantsBefore)){
+                    std::cerr<<"Material contract counts failed: "<<requests<<" "<<builds<<" "<<binds<<" "<<diag.materialPipelineVariants<<"\n";return 1;
+                }
+                std::cout<<"Contract "<<trackName<<" mode="<<(mode==1?"default":mode==0?"off":"multi")
+                    <<" requests="<<requests<<" builds="<<builds<<" native_binds="<<binds
+                    <<" material_PSOs="<<diag.materialPipelineVariants<<"\n";
+            }
             if(!mode)reference=output;else if(output!=reference){std::cerr<<"BEP009 exact output mismatch\n";return 1;}
         }
         if(!track)repeatedReference=reference;
         else if(reference==repeatedReference){std::cerr<<"BEP009 distinct material scene not rendered\n";return 1;}
+        if(contract){
+            // Exercise the real renderer's reusable local-light work and
+            // cache swaps on changed view frames, then return to the exact
+            // reference camera. Keep the fixture tiny and bounded.
+            for(int f=1;f<=4;++f){
+                view(f);if(!r.Render(scene)||r.Diagnostics().localLightCount!=1)return 1;
+            }
+            view(0);
+            if(!r.Render(scene)||!r.LastVerificationFramePixels(output)||output!=reference){
+                std::cerr<<"Contract changed-view light packing recovery mismatch\n";return 1;
+            }
+            std::cout<<"Contract exact RGBA "<<trackName<<" and light work-buffer replay PASS\n";continue;
+        }
         r.SetVerificationReadbackEnabled(false);
         for(int run=0;run<6;++run){
             const int mode=run<3?run:5-run;

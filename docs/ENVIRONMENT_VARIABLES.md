@@ -92,7 +92,7 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_LOCAL_LIGHTS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_LOCAL_LIGHT_GPU_TRANSFORM` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_LOCAL_LIGHT_ORDERED_UPLOAD` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
-| `BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/rhi/rhi_d3d12.cpp`, `engine/rhi/rhi_vulkan.cpp` |
+| `BLACK_ENGINE_MATERIAL_SNAPSHOT_REUSE` | native renderer diagnostic: unset/2 bounded multi-material, 1 last-entry, 0 off; invalid nonempty disables reuse | `engine/rhi/rhi_d3d12.cpp`, `engine/rhi/rhi_vulkan.cpp` |
 | `BLACK_ENGINE_ORDERED_GEOMETRY_REFIT` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_PBR_WORK_SKIP` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_REDUCED_MOTION` | 0 or 1; validated at app startup | `apps/engine/main.cpp` |

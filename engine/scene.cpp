@@ -37,15 +37,22 @@ bool Scene::SetLocalLightsV1(std::span<const horizon::LocalLightV1> lights){
 }
 
 bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output) const {
+    std::vector<std::uint32_t> scratch;
+    return PackLocalLightsViewV1(view,output,scratch);
+}
+
+bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output,
+                                  std::vector<std::uint32_t>& words) const {
+    if (&output==&words) return false;
     for(float x:view.values)if(!std::isfinite(x))return false;
     if(view.at(0,3)!=0||view.at(1,3)!=0||view.at(2,3)!=0||view.at(3,3)!=1)return false;
     for(int i=0;i<3;++i)for(int j=i;j<3;++j){
         double dot=0;for(int k=0;k<3;++k)dot+=double(view.at(k,i))*view.at(k,j);
         if(std::abs(dot-(i==j?1.:0.))>1.e-5)return false;
     }
-    std::vector<std::uint32_t> words;words.reserve(localLights_.size()*16);
+    words.clear();words.reserve(localLights_.size()*16);
     const auto put=[&](float f){words.push_back(std::bit_cast<std::uint32_t>(f));};
-    for(auto l:localLights_){
+    for(const auto& l:localLights_){
         math::Vec3 p{};
         if(!math::TryTransformPoint({l.position[0],l.position[1],l.position[2]},view,p))return false;
         put(p.x);put(p.y);put(-p.z);put(l.radius);
@@ -55,7 +62,7 @@ bool Scene::PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32
         for(float x:axis)put(x);
         put(l.outerCos);words.push_back(l.spot?1u:0u);put(l.innerCos);words.push_back(0);words.push_back(0);
     }
-    output=std::move(words);return true;
+    output.swap(words);return true;
 }
 
 bool Scene::PatchLocalLightViewSpotAxesV1(const math::Mat4& view,std::vector<std::uint32_t>& records) const {

@@ -41,6 +41,9 @@ public:
     // Transform authored world-space records into +Z-forward view space
     // and pack the shared 16-word GPU ABI. Requires a rigid RH view matrix.
     bool PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output) const;
+    // Reuse a caller-owned scratch buffer; output remains unchanged on failure.
+    bool PackLocalLightsViewV1(const math::Mat4& view,std::vector<std::uint32_t>& output,
+                               std::vector<std::uint32_t>& scratch) const;
     // Hybrid GPU position ABI: records already contain world positions;
     // patch only spot directions using the exact CPU view-space reference.
     bool PatchLocalLightViewSpotAxesV1(const math::Mat4& view,std::vector<std::uint32_t>& records) const;

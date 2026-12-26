@@ -250,6 +250,7 @@ constexpr std::uint32_t kGpuTimestampScopeCount =
 // BEP-00 device-lifetime CPU creation timings, not GPU execution.
 struct MaterialSnapshotStatsV1 {
     std::uint64_t requests=0,builds=0,hits=0,descriptorsWritten=0;
+    std::uint64_t descriptorSetOrTableBinds=0; // actual native multi-resource binding calls
 };
 struct ShaderStartupStatsV1 {
     std::uint64_t offlineShaderHits=0,onlineCompileCalls=0,offlineVerified=0;

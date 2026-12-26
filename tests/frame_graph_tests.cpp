@@ -293,7 +293,7 @@ int main() {
         const auto p=dependent.AddPass("disabled-producer",{{z,FrameGraphUsage::ColorAttachmentWrite}},
             {},FrameGraphPassMode::OptionalDisabled);
         dependent.AddPass("active-consumer",{{z,FrameGraphUsage::ShaderRead}});
-        check(!dependent.Compile(compiled,error)&&error.find("active-consumer")!=std::string::npos,
+        check(p&&!dependent.Compile(compiled,error)&&error.find("active-consumer")!=std::string::npos,
               "disabled only writer cannot initialize consumer");
         FrameGraph explicitDep;
         const auto q=explicitDep.AddPass("disabled-side-effect",{}, {},FrameGraphPassMode::OptionalDisabled);

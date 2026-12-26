@@ -271,6 +271,27 @@ int main() {
  check(localScene.PackLocalLightsViewV1(view,packed)&&packed.size()==16&&
        std::bit_cast<float>(packed[0])==0&&std::bit_cast<float>(packed[1])==0&&
        std::bit_cast<float>(packed[2])==2,"BEP015 world to view packed position");
+
+ {
+     std::vector<std::uint32_t> result,scratch;
+     check(localScene.PackLocalLightsViewV1(view,result,scratch)&&result==packed,
+           "reusable light pack exact baseline");
+     check(localScene.PackLocalLightsViewV1(view,result,scratch)&&result==packed,
+           "reusable light pack warm second buffer");
+     const auto first=result.data(),second=scratch.data();
+     for(int i=0;i<64;++i) {
+         check(localScene.PackLocalLightsViewV1(view,result,scratch)&&result==packed,
+               "warmed light pack exact output");
+         check((result.data()==first||result.data()==second)&&
+               (scratch.data()==first||scratch.data()==second),"no new warmed light allocation");
+     }
+     auto bad=view;bad.at(0,0)=2;
+     check(!localScene.PackLocalLightsViewV1(bad,result,scratch)&&result==packed,
+           "reusable light pack remains transactional");
+     check(!localScene.PackLocalLightsViewV1(view,result,result)&&result==packed,
+           "scratch/output alias refused");
+     std::cout<<"Warm light packing: 64 exact calls, two reused allocations\n";
+ }
  auto invalidView=view;invalidView.at(0,0)=2;
  auto saved=packed;
  check(!localScene.PackLocalLightsViewV1(invalidView,packed)&&packed==saved,"BEP015 nonrigid view rejected transactionally");

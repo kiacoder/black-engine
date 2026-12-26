@@ -726,18 +726,14 @@ struct Renderer::Impl {
     rhi::PipelineHandle litPipeline{};
     rhi::ShaderHandle texturedVertexShader{};
     rhi::ShaderHandle texturedPixelShader{};
-    std::array<rhi::PipelineHandle,16> texturedPipelines{};
     rhi::ShaderHandle normalMappedVertexShader{};
     rhi::ShaderHandle normalMappedPixelShader{};
-    std::array<rhi::PipelineHandle,64> normalMappedPipelines{};
     rhi::ShaderHandle emissivePixelShader{};
     rhi::ShaderHandle emissiveNormalMappedPixelShader{};
-    std::array<rhi::PipelineHandle,64> emissivePipelines{};
-    std::array<rhi::PipelineHandle,256> emissiveNormalMappedPipelines{};
-    // H1.0F.3: sparse raster-policy cache. Eager arrays above remain the
-    // positive-determinant, double-sided/no-cull variants. This map creates
-    // only actually-used single-sided or reflected variants.
-    std::map<std::uint32_t,rhi::PipelineHandle>
+    // All material families share a sparse first-use cache. The key captures
+    // authored sampler addresses and raster policy, including reflected
+    // single-sided variants; never compile an unused cross-product at startup.
+    std::unordered_map<std::uint32_t,rhi::PipelineHandle>
         horizonMaterialRasterPipelines_;
     rhi::PipelineDesc horizonMaterialPipelineBaseDesc{};
     enum class HorizonMaterialPipelineFamily : std::uint8_t {
@@ -1056,6 +1052,11 @@ struct Renderer::Impl {
     std::uint64_t localLightBytes_=0,localLightGridBytes_=0;
     bool localLightPending_=false,localLightOrdered_=false;
     std::vector<std::uint32_t> localLightPackedCache_,localLightGridCache_;
+    // Per-renderer reusable work/transaction scratch; never share with another
+    // renderer or overwrite the accepted upload snapshot on failure.
+    std::vector<std::uint32_t> localLightPackedWork_,localLightGridWork_;
+    std::vector<std::uint32_t> localLightPackScratch_,localLightGridScratch_;
+    std::vector<rhi::IDevice::OrderedBufferUpdateV1> localLightUpdatesWork_;
     std::uint32_t localLightAllocations_=0,localLightUploadRanges_=0;
     std::uint64_t localLightUploadBytes_=0,localLightPrepareNs_=0;
     std::uint32_t localLightDraws_=0,localLightBuilds_=0;
@@ -2834,67 +2835,13 @@ void main() {
                     "PSMain", "ps_5_0");
                 if (!texturedVertexShader || !texturedPixelShader)
                     return Fail("Black-Horizon textured shader creation: " + device->LastError());
-                // H1.0C.3: base color and packed metallic/roughness may
-                // carry independent U/V addressing. Pre-create the bounded
-                // 4x4 sampler cross-product; no mutable sampler descriptors.
-                for (std::uint32_t samplerMode = 0; samplerMode < 16; ++samplerMode) {
-                    const std::uint32_t baseMode=samplerMode&3u;
-                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
-                    const auto baseU = (baseMode & 1u)
-                        ? rhi::GraphicsTextureAddressV1::Repeat
-                        : rhi::GraphicsTextureAddressV1::Clamp;
-                    const auto baseV = (baseMode & 2u)
-                        ? rhi::GraphicsTextureAddressV1::Repeat
-                        : rhi::GraphicsTextureAddressV1::Clamp;
-                    const auto mrU = (mrMode & 1u)
-                        ? rhi::GraphicsTextureAddressV1::Repeat
-                        : rhi::GraphicsTextureAddressV1::Clamp;
-                    const auto mrV = (mrMode & 2u)
-                        ? rhi::GraphicsTextureAddressV1::Repeat
-                        : rhi::GraphicsTextureAddressV1::Clamp;
-                    const rhi::GraphicsResourceBindingV1 materialBindings[11] = {
-                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,baseU,baseV},
-                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,mrU,mrV},
-                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
-                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
-                    };
-                    const rhi::GraphicsResourceLayoutV1 materialLayout{
-                        1, materialBindings, pointShadowLightIndex_!=UINT32_MAX?11u:sunShadowMode_?9u:localLightMode_?7u:5u};
-                    rhi::PipelineDesc texturedDesc = pipelineDesc;
-                    texturedDesc.vertexShader = texturedVertexShader;
-                    texturedDesc.pixelShader = texturedPixelShader;
-                    // Lighting for this shader is packed in UBO @5.
-                    texturedDesc.directionalLightingV1 = false;
-                    texturedDesc.normalStreamV1 = true;
-                    texturedDesc.texcoordStreamV1 = true;
-                    texturedDesc.normalMatrixV1 = true;
-                    texturedDesc.materialV1 = false;
-                    texturedDesc.graphicsResourceLayoutV1 = &materialLayout;
-                    // glTF triangle fronts are counter-clockwise. These
-                    // no-cull variants are the double-sided material family.
-                    texturedDesc.frontFaceV1 = render::SceneFrontFace(device->Api());
-                    texturedPipelines[samplerMode] = device->CreatePipeline(texturedDesc);
-                    if (!texturedPipelines[samplerMode])
-                        return Fail("Black-Horizon textured sampler pipeline creation: " +
-                                    device->LastError());
-                }
+                // Material shaders are ready; raster/sampler PSOs are built
+                // lazily during scene reconciliation before encoder recording.
 
                 // H1.0D.2: normal-mapped materials add an authored
                 // tangent stream plus a third independently addressed 2D
                 // texture. Keep the accepted C.3 path intact and build a
-                // separate bounded 4x4x4 sampler cross-product.
+                // separate shader family with lazily resolved sampler variants.
                 const char* normalMappedVs = language == "hlsl"
                     ? horizon::shaders::kNormalMappedPbrVertexHlsl
                     : horizon::shaders::kNormalMappedPbrVertexGlsl;
@@ -2911,59 +2858,6 @@ void main() {
                     return Fail("Black-Horizon normal-mapped shader creation: " +
                                 device->LastError());
 
-                for (std::uint32_t samplerMode=0;samplerMode<64;++samplerMode) {
-                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
-                        return (mode & bit)
-                            ? rhi::GraphicsTextureAddressV1::Repeat
-                            : rhi::GraphicsTextureAddressV1::Clamp;
-                    };
-                    const std::uint32_t baseMode=samplerMode&3u;
-                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
-                    const std::uint32_t normalMode=(samplerMode>>4u)&3u;
-                    const rhi::GraphicsResourceBindingV1 materialBindings[12] = {
-                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(baseMode,1u),address(baseMode,2u)},
-                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(mrMode,1u),address(mrMode,2u)},
-                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {6,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(normalMode,1u),address(normalMode,2u)},
-                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
-                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
-                    };
-                    const rhi::GraphicsResourceLayoutV1 materialLayout{
-                        1,materialBindings,pointShadowLightIndex_!=UINT32_MAX?12u:sunShadowMode_?10u:localLightMode_?8u:6u};
-                    rhi::PipelineDesc normalMappedDesc=pipelineDesc;
-                    normalMappedDesc.vertexShader=normalMappedVertexShader;
-                    normalMappedDesc.pixelShader=normalMappedPixelShader;
-                    normalMappedDesc.directionalLightingV1=false;
-                    normalMappedDesc.normalStreamV1=true;
-                    normalMappedDesc.texcoordStreamV1=true;
-                    normalMappedDesc.tangentStreamV1=true;
-                    normalMappedDesc.normalMatrixV1=false;
-                    normalMappedDesc.tangentFrameV1=true;
-                    normalMappedDesc.materialV1=false;
-                    normalMappedDesc.graphicsResourceLayoutV1=&materialLayout;
-                    normalMappedDesc.frontFaceV1=render::SceneFrontFace(device->Api());
-                    normalMappedPipelines[samplerMode]=
-                        device->CreatePipeline(normalMappedDesc);
-                    if (!normalMappedPipelines[samplerMode])
-                        return Fail(
-                            "Black-Horizon normal-mapped sampler pipeline creation: " +
-                            device->LastError());
-                }
 
                 // H1.0E.2b: emissive texture is an independent sRGB
                 // resource at binding 8. Preserve authored wrap state without
@@ -2988,112 +2882,7 @@ void main() {
                     return Fail("Black-Horizon emissive shader creation: " +
                                 device->LastError());
 
-                for (std::uint32_t samplerMode=0;samplerMode<64;++samplerMode) {
-                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
-                        return (mode & bit)
-                            ? rhi::GraphicsTextureAddressV1::Repeat
-                            : rhi::GraphicsTextureAddressV1::Clamp;
-                    };
-                    const std::uint32_t baseMode=samplerMode&3u;
-                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
-                    const std::uint32_t emissiveMode=(samplerMode>>4u)&3u;
-                    const rhi::GraphicsResourceBindingV1 bindings[12] = {
-                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(baseMode,1u),address(baseMode,2u)},
-                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(mrMode,1u),address(mrMode,2u)},
-                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {8,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(emissiveMode,1u),address(emissiveMode,2u)},
-                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
-                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
-                    };
-                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,pointShadowLightIndex_!=UINT32_MAX?12u:sunShadowMode_?10u:localLightMode_?8u:6u};
-                    rhi::PipelineDesc desc=pipelineDesc;
-                    desc.vertexShader=texturedVertexShader;
-                    desc.pixelShader=emissivePixelShader;
-                    desc.directionalLightingV1=false;
-                    desc.normalStreamV1=true;
-                    desc.texcoordStreamV1=true;
-                    desc.normalMatrixV1=true;
-                    desc.materialV1=false;
-                    desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=render::SceneFrontFace(device->Api());
-                    emissivePipelines[samplerMode]=device->CreatePipeline(desc);
-                    if (!emissivePipelines[samplerMode])
-                        return Fail(
-                            "Black-Horizon emissive sampler pipeline creation: " +
-                            device->LastError());
-                }
 
-                for (std::uint32_t samplerMode=0;samplerMode<256;++samplerMode) {
-                    const auto address=[](std::uint32_t mode,std::uint32_t bit) {
-                        return (mode & bit)
-                            ? rhi::GraphicsTextureAddressV1::Repeat
-                            : rhi::GraphicsTextureAddressV1::Clamp;
-                    };
-                    const std::uint32_t baseMode=samplerMode&3u;
-                    const std::uint32_t mrMode=(samplerMode>>2u)&3u;
-                    const std::uint32_t normalMode=(samplerMode>>4u)&3u;
-                    const std::uint32_t emissiveMode=(samplerMode>>6u)&3u;
-                    const rhi::GraphicsResourceBindingV1 bindings[13] = {
-                        {3,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(baseMode,1u),address(baseMode,2u)},
-                        {4,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(mrMode,1u),address(mrMode,2u)},
-                        {5,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {6,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(normalMode,1u),address(normalMode,2u)},
-                        {7,rhi::GraphicsResourceKindV1::SampledTextureCube,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {8,rhi::GraphicsResourceKindV1::SampledTexture2D,
-                           rhi::GraphicsResourceStageV1::Fragment,
-                           address(emissiveMode,1u),address(emissiveMode,2u)},
-                        {9,rhi::GraphicsResourceKindV1::UniformBuffer,
-                           rhi::GraphicsResourceStageV1::Fragment},
-                        {10,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {11,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer},
-                        {12,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {13,rhi::GraphicsResourceKindV1::UniformBuffer},
-                        {14,rhi::GraphicsResourceKindV1::SampledTexture2D},
-                        {15,rhi::GraphicsResourceKindV1::ReadOnlyStorageBuffer}
-                    };
-                    const rhi::GraphicsResourceLayoutV1 layout{1,bindings,pointShadowLightIndex_!=UINT32_MAX?13u:sunShadowMode_?11u:localLightMode_?9u:7u};
-                    rhi::PipelineDesc desc=pipelineDesc;
-                    desc.vertexShader=normalMappedVertexShader;
-                    desc.pixelShader=emissiveNormalMappedPixelShader;
-                    desc.directionalLightingV1=false;
-                    desc.normalStreamV1=true;
-                    desc.texcoordStreamV1=true;
-                    desc.tangentStreamV1=true;
-                    desc.normalMatrixV1=false;
-                    desc.tangentFrameV1=true;
-                    desc.materialV1=false;
-                    desc.graphicsResourceLayoutV1=&layout;
-                    desc.frontFaceV1=render::SceneFrontFace(device->Api());
-                    emissiveNormalMappedPipelines[samplerMode]=
-                        device->CreatePipeline(desc);
-                    if (!emissiveNormalMappedPipelines[samplerMode])
-                        return Fail(
-                            "Black-Horizon emissive normal-map pipeline creation: " +
-                            device->LastError());
-                }
 
                 // The direct-only H1.0B shader keeps the environment term at
                 // zero, but the typed layout still requires a valid Cube.
@@ -3607,19 +3396,6 @@ void main() {
         // must reach SV_IsFrontFace/gl_FrontFacing unchanged so the shader can
         // flip only true back-face shading normals. Transform parity only
         // compensates single-sided culling.
-        if (doubleSided && !blend && anisotropy==1) {
-            switch(family) {
-            case HorizonMaterialPipelineFamily::Textured:
-                return texturedPipelines[samplerMode & 15u];
-            case HorizonMaterialPipelineFamily::NormalMapped:
-                return normalMappedPipelines[samplerMode & 63u];
-            case HorizonMaterialPipelineFamily::Emissive:
-                return emissivePipelines[samplerMode & 63u];
-            case HorizonMaterialPipelineFamily::EmissiveNormalMapped:
-                return emissiveNormalMappedPipelines[samplerMode];
-            }
-        }
-
         const bool rasterReflected=!doubleSided && reflected;
         const std::uint32_t key=
             std::uint32_t(samplerMode) |
@@ -3716,7 +3492,12 @@ void main() {
                  device->LastError());
             return {};
         }
-        horizonMaterialRasterPipelines_.emplace(key,created);
+        try { horizonMaterialRasterPipelines_.emplace(key,created); }
+        catch (...) {
+            device->Destroy(created);
+            Fail("Black-Horizon material pipeline cache allocation failed");
+            return {};
+        }
         return created;
     }
 
@@ -4112,7 +3893,7 @@ void main() {
                     const auto& old=found->second;
                     revision=old.caster.contentRevision;
                     if(old.mesh==batch.sourceMesh&&
-                        std::memcmp(old.world.values.data(),batch.world.values.data(),sizeof(float)*16)==0){
+                        old.world.values==batch.world.values){
                         casterBounds=old.caster.bounds;casterAny=true;
                         for(unsigned j=0;j<3;++j){
                             bounds.min[j]=any?(std::min)(bounds.min[j],casterBounds.min[j]):casterBounds.min[j];
@@ -4625,7 +4406,8 @@ void main() {
             desc.nearZ=b/a;desc.farZ=b/(a+1);
             desc.tanHalfX=1/projection.at(0,0);desc.tanHalfY=1/projection.at(1,1);
         }
-        std::vector<std::uint32_t> packed,grid;
+        auto& packed=localLightPackedWork_;auto& grid=localLightGridWork_;
+        packed.clear();grid.clear();
         if(count){
             if(localLightGpuTransform_){
                 // Validate rigid affine view even when no records are packed
@@ -4641,14 +4423,14 @@ void main() {
                 else{
                     for(const auto& l:scene.LocalLightsV1())for(float f:l.position)
                         if(std::abs(f)>1.e12f)return Fail("GPU local light position outside supported range");
-                    if(!scene.PackLocalLightsViewV1(math::Identity(),packed))return Fail("World light packing failed");
+                    if(!scene.PackLocalLightsViewV1(math::Identity(),packed,localLightPackScratch_))return Fail("World light packing failed");
                 }
                 if(!scene.PatchLocalLightViewSpotAxesV1(view,packed))return Fail("Spot axis packing failed");
-            }else if(!scene.PackLocalLightsViewV1(view,packed))return Fail("Local light view packing failed");
+            }else if(!scene.PackLocalLightsViewV1(view,packed,localLightPackScratch_))return Fail("Local light view packing failed");
         }
         if(!count)packed.resize(16);
         std::uint32_t totalWords=0;
-        if(!horizon::BuildLightAxisLayoutV1(desc,(std::max)(1u,count),1,grid,totalWords))
+        if(!horizon::BuildLightAxisLayoutV1(desc,(std::max)(1u,count),1,grid,totalWords,localLightGridScratch_))
             return Fail("Local light grid layout invalid");
         const auto headerWords=static_cast<unsigned>(grid.size());
         const auto maskWords=totalWords-headerWords;
@@ -4723,7 +4505,7 @@ void main() {
             packed.size()*4==localLightBytes_&&grid.size()*4==localLightGridBytes_;
         bool changed=true;
         if(reuse){
-            std::vector<rhi::IDevice::OrderedBufferUpdateV1> updates;
+            auto& updates=localLightUpdatesWork_;updates.clear();
             const auto lightUpload=localLightGpuTransform_?localLightWorldBuffer_:localLightsBuffer_;
             const auto add=[&](rhi::BufferHandle buffer,const auto& data,std::size_t first,std::size_t last){
                 if(first<last)updates.push_back({buffer,first*4,data.data()+first,(last-first)*4});
@@ -4772,7 +4554,7 @@ void main() {
             localLightAllocations_=localLightGpuTransform_?3:2;localLightUploadRanges_=2;
             localLightUploadBytes_=(packed.size()+grid.size())*4;
         }
-        if(localLightOrdered_){localLightPackedCache_=std::move(packed);localLightGridCache_=std::move(grid);}
+        if(localLightOrdered_){localLightPackedCache_.swap(packed);localLightGridCache_.swap(grid);}
         localLightPreparedMode_=localLightMode_;
         localLightSceneId_=scene.IdentityV1();localLightRevision_=scene.LocalLightsRevisionV1();
         localLightView_=view;localLightProjection_=projection;localLightWidth_=width;localLightHeight_=height;
@@ -5482,7 +5264,7 @@ void main() {
         normalMap = {};
         emissive = {};
         parameters = {};
-        if (!owner || !texturedPipelines[0] || !blackHorizonFallbackEnvironment)
+        if (!owner || !texturedVertexShader || !texturedPixelShader || !blackHorizonFallbackEnvironment)
             return true;
         if (!horizon::ValidateMaterialAssetV1(*owner))
             return Fail("Black-Horizon material cache received invalid material asset");
@@ -6233,8 +6015,7 @@ void main() {
                       << std::endl;
         if (batch.lodAtlas && batch.lodAtlas->ready) {
             batch.lodAtlas->ownerEntity = batch.entity;
-            if (std::memcmp(batch.lodAtlas->world.values.data(), batch.world.values.data(),
-                            sizeof(math::Mat4)) == 0) {
+            if (batch.lodAtlas->world.values == batch.world.values) {
                 if (traceFailRec) std::cerr << "ETRACE world unchanged" << std::endl;
                 return true;
             }
@@ -9472,7 +9253,7 @@ void main() {
         // depth, the view matrix, or physical light and material parameters.
         math::Mat4 viewProjection = render::SceneViewProjection(device->Api(), view, projection);
         const bool viewProjectionChanged =
-            std::memcmp(viewProjection.values.data(), cachedViewProj_.values.data(), sizeof(math::Mat4)) != 0;
+            viewProjection.values != cachedViewProj_.values;
         if (viewProjectionChanged ||
             blackMeshSelectionTransformRevision_ != scene.TransformRevision() ||
             blackMeshSelectionLodViewRevision_ != lodViewRevision) {
@@ -13094,6 +12875,7 @@ bool Renderer::StageNativeGiRegionPagesV1(std::span<const horizon::GiRegionAsset
 }
 RendererDiagnostics Renderer::Diagnostics() const {
     RendererDiagnostics diagnostics = impl_->frameDiagnostics_;
+    diagnostics.materialPipelineVariants=static_cast<std::uint32_t>(impl_->horizonMaterialRasterPipelines_.size());
     if(impl_->device){diagnostics.shaderStartup=impl_->device->ShaderStartupStats();
         diagnostics.materialSnapshots=impl_->device->MaterialSnapshotStats();}
     diagnostics.weatherCacheBuildCount=impl_->weatherCacheBuildCount_;

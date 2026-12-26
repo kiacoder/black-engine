@@ -9,6 +9,25 @@
 using namespace black::horizon;
 using Clock=std::chrono::steady_clock;
 int main(){
+
+    {
+        black::horizon::LightClusterDescV1 d;
+        d.nearZ=.1f;d.farZ=100.f;d.tanHalfX=1.f;d.tanHalfY=.75f;
+        std::vector<std::uint32_t> baseline,hdr,scratch;
+        std::uint32_t words=0,expected=0;
+        using black::horizon::BuildLightAxisLayoutV1;
+        if(!BuildLightAxisLayoutV1(d,64,1,baseline,expected)||
+           !BuildLightAxisLayoutV1(d,64,1,hdr,words,scratch)||
+           !BuildLightAxisLayoutV1(d,64,1,hdr,words,scratch))return 1;
+        auto* a=hdr.data();auto* b=scratch.data();
+        for(unsigned i=0;i<64;++i)
+            if(!BuildLightAxisLayoutV1(d,64,1,hdr,words,scratch)||hdr!=baseline||words!=expected||
+               (hdr.data()!=a&&hdr.data()!=b)||(scratch.data()!=a&&scratch.data()!=b))return 1;
+        if(BuildLightAxisLayoutV1(d,0,1,hdr,words,scratch)||hdr!=baseline||words!=expected||
+           BuildLightAxisLayoutV1(d,64,1,hdr,words,hdr))return 1;
+        std::cout<<"Warm light axis layout: 64 exact calls, reused allocations\n";
+    }
+
     int failures=0;
     const auto check=[&](bool b,const char* why){if(!b){++failures;std::cerr<<"FAIL "<<why<<"\n";}};
     Surface s{{.6f,.4f,.2f},.35f,.55f};
