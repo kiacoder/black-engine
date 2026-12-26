@@ -3,9 +3,9 @@ name: CPU parser sanitizers
 on:
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/cpu-sanitizers.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', 'tools/run_ctest_gate.py', '.github/workflows/cpu-sanitizers.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', '.github/workflows/cpu-sanitizers.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'engine/**', 'apps/**', 'tests/**', 'tools/run_ctest_gate.py', '.github/workflows/cpu-sanitizers.yml']
   workflow_dispatch:
 
 permissions:
@@ -38,13 +38,10 @@ jobs:
           cmake --build build-cpu-sanitize --parallel 2 --target \
             asset_parser_negative_tests png_image_tests jpeg_image_tests \
             gltf_import_tests fbx_import_tests obj_mtl_import_tests \
-            black_math_tests geometry_validation_tests bsx_asset_tests
+            black_math_tests geometry_validation_tests bsx_asset_tests black_mesh_hzb_tests frame_arena_tests
       - name: Require actual instrumented regressions to pass
         run: |
-          pattern='^(asset_parser_negative|png_image|jpeg_image|gltf_import|fbx_import|obj_mtl_import|black_math|geometry_validation|bsx_asset)$'
-          ctest --test-dir build-cpu-sanitize -R "$pattern" --show-only=json-v1 | python3 -c 'import json,sys; tests=json.load(sys.stdin)["tests"]; assert len(tests)==9, len(tests)'
-          ctest --test-dir build-cpu-sanitize -R "$pattern" \
-            --output-on-failure --timeout 90 --no-tests=error
+          python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu
           # Never treat a sanitizer report as a successful test.
           test -s build-cpu-sanitize/Testing/Temporary/LastTest.log
           if grep -Eq 'ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:|SUMMARY: (AddressSanitizer|UndefinedBehaviorSanitizer|LeakSanitizer)|AddressSanitizer:DEADLYSIGNAL' build-cpu-sanitize/Testing/Temporary/LastTest.log; then

@@ -29,6 +29,7 @@ jobs:
           python3 -B tests/tool_cli_contract_tests.py
           python3 -B tools/check_tool_cli_contract.py
           cmake -P tests/platform_qualification_tests.cmake
+          python3 -B tests/run_ctest_gate_tests.py
           python3 tests/check_python_test_inventory_tests.py
           python3 tools/check_python_test_inventory.py
           python3 tests/test_launch_preview.py

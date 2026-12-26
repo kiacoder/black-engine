@@ -1,0 +1,131 @@
+#!/usr/bin/env python3
+"""Run a named CPU CTest gate and require evidence of every requested pass."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+
+# Reviewed required CPU coverage; additions/removals are deliberate review changes.
+SUITES = {
+    "windows-cpu": (
+        "black_math", "black_math_bounds", "geometry_cache", "character_cook",
+        "character_editor_session", "frame_graph", "black_mesh_lod_selection", "black_horizon_shadow_pages",
+        "black_horizon_weather_foundation", "rhi_d3d12_shard_invalid", "rhi_vulkan_shard_invalid", "crash_diagnostics",
+        "black_horizon_gi_reference", "asset_parser_negative", "gltf_import", "gltf_motion_import",
+        "gltf_skin_import", "gltf_skin8_import", "gltf_morph_import", "animation_runtime",
+        "skin_scale_benchmark_smoke", "asset_inspect_locomotion", "skin_playback", "jpeg_image",
+        "mesh_obj_import", "obj_mtl_import", "fbx_import", "fbx_motion_import",
+        "fbx_skin_import", "fbx_skin_fidelity", "interchange_corpus", "asset_inspect_skin8",
+        "asset_inspect_fbx_fidelity", "black_mesh_clusters", "black_mesh_simplification", "bsx_asset",
+        "asset_import_interchange", "asset_scene_acceptance", "asset_inspect_obj", "asset_inspect_parts",
+        "asset_inspect_materials", "asset_inspect_motion", "asset_inspect_gltf_motion", "asset_inspect_gltf_skin",
+        "asset_inspect_fbx_skin", "asset_inspect_gltf_skin_frame", "asset_inspect_unsupported", "png_image",
+        "geometry_validation", "horizon_baked_sky_contract", "baked_sky_editor", "camera",
+        "mesh_ownership", "black_horizon_atmosphere", "black_horizon_weather_composition", "black_horizon_weather_graph",
+        "black_horizon_environment_asset", "material_asset", "black_horizon_rgbe", "black_horizon_normal",
+        "scene", "black_mesh_page_reader", "black_mesh_hzb", "frame_arena",
+        "black_mesh_culling", "black_mesh_lod_runtime", "rhi_capabilities", "renderer_runtime_capability_cpu",
+    ),
+    "portable-core": (
+        "black_mesh_hzb", "frame_arena", "frame_graph", "rhi_selection",
+        "surface_selection",
+    ),
+    "sanitizer-cpu": (
+        "asset_parser_negative", "png_image", "jpeg_image", "gltf_import",
+        "fbx_import", "obj_mtl_import", "black_math", "geometry_validation",
+        "bsx_asset", "black_mesh_hzb", "frame_arena",
+    ),
+}
+
+def names_of(values):
+    names = list(values)
+    if not names or any(not re.fullmatch(r"[A-Za-z0-9_]+", n) for n in names):
+        raise ValueError("gate requires nonempty, literal CTest names")
+    if len(set(names)) != len(names):
+        raise ValueError("duplicate requested test name")
+    return names
+
+
+def require_exact(expected, actual, phase):
+    wanted, found = Counter(expected), Counter(actual)
+    if wanted != found:
+        raise ValueError(f"{phase}: missing={list((wanted-found).elements())}, "
+                         f"unexpected/duplicate={list((found-wanted).elements())}")
+
+
+def check_discovery(expected, report):
+    tests = report["tests"]
+    require_exact(expected, [t["name"] for t in tests], "CTest discovery")
+    for test in tests:
+        properties = {p["name"]: p["value"] for p in test.get("properties", [])}
+        if properties.get("DISABLED") or not test.get("command"):
+            raise ValueError(f"disabled or missing executable: {test['name']}")
+
+
+def check_junit(expected, root):
+    if root.tag != "testsuite":
+        raise ValueError("expected CTest testsuite receipt")
+    cases = root.findall("testcase")
+    require_exact(expected, [c.attrib["name"] for c in cases], "CTest receipt")
+    if int(root.attrib["tests"]) != len(expected):
+        raise ValueError("CTest receipt count mismatch")
+    for field in ("failures", "disabled", "skipped"):
+        if int(root.attrib[field]) != 0:
+            raise ValueError(f"CTest receipt reports {field}={root.attrib[field]}")
+    for case in cases:
+        if case.get("status") != "run" or any(
+            case.find(tag) is not None for tag in ("failure", "error", "skipped")
+        ):
+            raise ValueError(f"test did not pass: {case.attrib['name']}")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--build-dir", required=True, type=Path)
+    parser.add_argument("--config")
+    parser.add_argument("--ctest", default="ctest")
+    selection = parser.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--suite", choices=sorted(SUITES))
+    selection.add_argument("--names", help="Pipe-separated literal names for local checks")
+    args = parser.parse_args(argv)
+    try:
+        names = names_of(SUITES[args.suite] if args.suite else args.names.split("|"))
+        base = [args.ctest, "--test-dir", str(args.build_dir.resolve())]
+        if args.config:
+            base += ["-C", args.config]
+        base += ["-R", "^(" + "|".join(names) + ")$"]
+        discovery = subprocess.run(
+            base + ["--show-only=json-v1"], check=True,
+            capture_output=True, text=True, timeout=60,
+        )
+        check_discovery(names, json.loads(discovery.stdout))
+        print(f"Discovered all {len(names)} required CPU tests.", flush=True)
+        with tempfile.TemporaryDirectory(prefix="black-ctest-receipt-") as tmp:
+            receipt = Path(tmp) / "results.xml"
+            result = subprocess.run(
+                base + ["--output-on-failure", "--timeout", "90",
+                        "--no-tests=error", "--parallel", "1",
+                        "--output-junit", str(receipt)],
+                timeout=900,
+            )
+            if result.returncode:
+                raise ValueError(f"CTest exited {result.returncode}")
+            check_junit(names, ET.parse(receipt).getroot())
+        print(f"Verified {len(names)}/{len(names)} required tests; no skips or omissions.")
+        return 0
+    except (ValueError, KeyError, TypeError, OSError, ET.ParseError,
+            subprocess.SubprocessError) as exc:
+        print(f"CPU test gate failed: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

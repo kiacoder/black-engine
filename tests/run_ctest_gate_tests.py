@@ -1,0 +1,88 @@
+#!/usr/bin/env python3
+"""Regression tests for the CI gate's discovery and completion receipts."""
+import sys
+from pathlib import Path
+import unittest
+import xml.etree.ElementTree as ET
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+import run_ctest_gate as gate
+
+
+def receipt(cases, **fields):
+    attrs = dict(tests=str(len(cases)), failures="0", disabled="0", skipped="0")
+    attrs.update(fields)
+    root = ET.Element("testsuite", attrs)
+    for name, status in cases:
+        ET.SubElement(root, "testcase", name=name, status=status)
+    return root
+
+
+class GateTests(unittest.TestCase):
+    def test_reviewed_required_coverage(self):
+        for suite, count in (("windows-cpu", 68), ("portable-core", 5),
+                             ("sanitizer-cpu", 11)):
+            self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
+        for suite in gate.SUITES.values():
+            self.assertTrue({"black_mesh_hzb", "frame_arena"}.issubset(suite))
+        self.assertTrue({"renderer_runtime_capability_cpu", "rhi_capabilities",
+                         "material_asset", "black_mesh_page_reader", "scene",
+                         "black_horizon_rgbe"}.issubset(gate.SUITES["windows-cpu"]))
+
+    def test_workflow_wiring(self):
+        root = Path(__file__).resolve().parents[1]
+        for workflow, command in (
+            ("windows-build.yml", "python tools/run_ctest_gate.py --build-dir build --suite windows-cpu"),
+            ("linux-research.yml", "run: python3 tools/run_ctest_gate.py --build-dir build-cpu --suite portable-core"),
+            ("cpu-sanitizers.yml", "python3 tools/run_ctest_gate.py --build-dir build-cpu-sanitize --suite sanitizer-cpu"),
+        ):
+            lines = (root / ".github" / "workflows" / workflow).read_text(encoding="utf-8").splitlines()
+            self.assertIn(command, [line.strip() for line in lines])
+
+    def test_exact_discovery(self):
+        gate.check_discovery(["a", "b"], {"tests": [
+            {"name": "b", "command": ["b"]}, {"name": "a", "command": ["a"]}]})
+
+    def test_missing_duplicate_unexpected(self):
+        for names in (["a"], ["a", "a"], ["a", "c"], ["a", "b", "c"]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                gate.require_exact(["a", "b"], names, "fixture")
+
+    def test_disabled_missing_command(self):
+        for test in ({"name": "a", "command": ["a"],
+                      "properties": [{"name": "DISABLED", "value": True}]},
+                     {"name": "a"}):
+            with self.assertRaises(ValueError):
+                gate.check_discovery(["a"], {"tests": [test]})
+
+    def test_exact_receipt(self):
+        gate.check_junit(["a", "b"], receipt([("a", "run"), ("b", "run")]))
+
+    def test_skipped_disabled_failed_count(self):
+        for field in ("skipped", "disabled", "failures", "tests"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                gate.check_junit(["a"], receipt([("a", "run")], **{field: "2"}))
+
+    def test_notrun_and_child_markers(self):
+        with self.assertRaises(ValueError):
+            gate.check_junit(["a"], receipt([("a", "notrun")]))
+        for marker in ("failure", "error", "skipped"):
+            root = receipt([("a", "run")])
+            ET.SubElement(root[0], marker)
+            with self.assertRaises(ValueError):
+                gate.check_junit(["a"], root)
+
+    def test_receipt_missing_and_duplicate(self):
+        for cases in ([], [("a", "run"), ("a", "run")], [("b", "run")]):
+            with self.assertRaises(ValueError):
+                gate.check_junit(["a"], receipt(cases))
+
+    def test_names_are_literal_unique(self):
+        for names in ([], [""], ["a.*"], ["a", "a"], ["a|b"]):
+            with self.assertRaises(ValueError):
+                gate.names_of(names)
+        self.assertEqual(gate.names_of(["a", "b"]), ["a", "b"])
+
+
+if __name__ == "__main__":
+    unittest.main()

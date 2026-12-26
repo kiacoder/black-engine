@@ -153,6 +153,65 @@ int main() {
               BlackMeshHzbVisibility::visible,
           "explicit temporal invalidation disables occlusion");
 
+    // Independent source-pixel oracle, deterministic and bounded: every mip
+    // texel must equal the maximum over its original source footprint, and
+    // an occluded query must be occluded at full resolution as well.
+    std::uint32_t seed = 0x4b1acafeu;
+    auto random = [&]() {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 8u;
+    };
+    bool mipOracle = true, queryOracle = true;
+    unsigned queries = 0, occluded = 0;
+    for (std::uint32_t h = 1; h <= 19; h += 2) {
+        for (std::uint32_t w = 1; w <= 21; w += 2) {
+            std::vector<float> input(w * h);
+            for (float& value : input)
+                value = static_cast<float>(random() % 33u) / 32.0f;
+            BlackMeshHzbPyramid candidate;
+            if (!BuildBlackMeshHzbPyramid(input, w, h, candidate, error) ||
+                !candidate.Valid()) {
+                mipOracle = false;
+                continue;
+            }
+            std::uint32_t scale = 1;
+            for (const auto& level : candidate.levels) {
+                for (std::uint32_t y = 0; y < level.height; ++y) {
+                    for (std::uint32_t x = 0; x < level.width; ++x) {
+                        float expected = 0.0f;
+                        for (std::uint32_t sy = y * scale; sy < (std::min)(h, (y + 1) * scale); ++sy)
+                            for (std::uint32_t sx = x * scale; sx < (std::min)(w, (x + 1) * scale); ++sx)
+                                expected = (std::max)(expected, input[sy * w + sx]);
+                        if (candidate.depths[level.offset + y * level.width + x] != expected)
+                            mipOracle = false;
+                    }
+                }
+                scale *= 2;
+            }
+            for (unsigned n = 0; n < 64; ++n) {
+                BlackMeshHzbRect rect{};
+                rect.minX = random() % w;
+                rect.minY = random() % h;
+                rect.maxX = rect.minX + 1 + random() % (w - rect.minX);
+                rect.maxY = rect.minY + 1 + random() % (h - rect.minY);
+                rect.nearestDepth = static_cast<float>(random() % 33u) / 32.0f;
+                rect.depthBias = 1.0f / 1024.0f;
+                float farthest = 0;
+                for (auto y = rect.minY; y < rect.maxY; ++y)
+                    for (auto x = rect.minX; x < rect.maxX; ++x)
+                        farthest = (std::max)(farthest, input[y * w + x]);
+                ++queries;
+                if (TestBlackMeshHzbOcclusion(candidate, rect) == BlackMeshHzbVisibility::occluded) {
+                    ++occluded;
+                    if (!(farthest + rect.depthBias < rect.nearestDepth)) queryOracle = false;
+                }
+            }
+        }
+    }
+    Check(mipOracle, "110 odd-sized pyramids match independent source-pixel max oracle");
+    Check(queryOracle && queries == 7040u && occluded > 0u,
+          "7040 bounded queries never falsely occlude versus full-resolution oracle");
+
     std::cout << (failures
         ? "Black-Mesh HZB tests FAILED\n"
         : "Black-Mesh HZB tests passed: conservative forward-Z max pyramid + temporal invalidation\n");

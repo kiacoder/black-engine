@@ -2090,6 +2090,10 @@
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
     },
+    "run_ctest_gate.py": {
+      "role": "verification-fixture",
+      "reason": "Internal CI gate for exact CPU test discovery and completion receipts."
+    },
     "run_v56_shadow_geometry.py": {
       "current_references": [],
       "entrypoint": "argparse",

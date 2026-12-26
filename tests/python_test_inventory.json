@@ -327,6 +327,11 @@
       "workflow": ".github/workflows/repository-integrity.yml",
       "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
     },
+    "tests/run_ctest_gate_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Exact named CTest discovery and JUnit pass receipt; rejects missing, skipped, disabled and failed regressions."
+    },
     "tests/repository_storage_budget_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/repository-integrity.yml",

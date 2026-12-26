@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <type_traits>
+#include <vector>
 
 namespace {
 struct alignas(128) WideValue {
@@ -89,6 +90,41 @@ int main() {
           "oversized request allocates an additional stable block");
     check(retained && retained[0] == 0x6d,
           "adding another block preserves prior allocation pointers and data");
+
+    // Exercise varied alignments, retained pointer contents and reuse over
+    // multiple frames. Fixed seed and small allocations keep CI reproducible.
+    struct Span { std::uint8_t* data; std::size_t count; std::uint8_t marker; };
+    black::FrameArena stress(64);
+    std::uint32_t state = 0x61c0ffeeu;
+    auto random = [&]() {
+        state = state * 1664525u + 1013904223u;
+        return state >> 8u;
+    };
+    bool spanOracle = true;
+    for (unsigned frame = 0; frame < 8; ++frame) {
+        std::vector<Span> live;
+        for (unsigned i = 0; i < 128; ++i) {
+            const std::size_t count = 1 + random() % 192;
+            const std::size_t alignment = std::size_t{1} << (random() % 8);
+            auto* p = static_cast<std::uint8_t*>(stress.AllocateBytes(count, alignment));
+            if (!p || reinterpret_cast<std::uintptr_t>(p) % alignment != 0) {
+                spanOracle = false;
+                break;
+            }
+            const auto marker = static_cast<std::uint8_t>(i + 1);
+            std::memset(p, marker, count);
+            live.push_back({p, count, marker});
+        }
+        for (const auto& allocation : live)
+            for (std::size_t i = 0; i < allocation.count; ++i)
+                if (allocation.data[i] != allocation.marker) spanOracle = false;
+        if (live.size() != 128 || stress.UsedBytes() > stress.CapacityBytes())
+            spanOracle = false;
+        const auto capacity = stress.CapacityBytes();
+        stress.Reset();
+        if (stress.UsedBytes() != 0 || stress.CapacityBytes() != capacity) spanOracle = false;
+    }
+    check(spanOracle, "1024 bounded varied-alignment allocations preserve every live byte across growth and reuse");
 
     check(std::is_move_constructible_v<black::FrameArena>, "arena remains movable");
     std::cout << (failures ? "FrameArena tests FAILED\n" : "FrameArena tests passed\n");

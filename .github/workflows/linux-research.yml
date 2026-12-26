@@ -45,6 +45,8 @@ jobs:
         run: cmake --build build-cpu --parallel 2
       - name: Run CPU tests
         run: ctest --test-dir build-cpu --output-on-failure --timeout 90 --no-tests=error
+      - name: Require exact core runtime contract receipts
+        run: python3 tools/run_ctest_gate.py --build-dir build-cpu --suite portable-core
       - name: Verify archive, dependency parser, corpus and independent headless package
         run: |
           python3 tools/shaders/verify_black_horizon_pbr_spirv.py --check
