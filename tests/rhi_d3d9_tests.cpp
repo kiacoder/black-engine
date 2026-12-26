@@ -3,6 +3,7 @@
 // hidden-window swap chain and asserts rendered pixels via
 // ReadSwapChainPixels — execution alone was never pixel truth.
 #include "rhi/rhi_device.h"
+#include "rhi/rhi_d3d9.h"
 
 #include "rhi_test_common.h"
 
@@ -31,7 +32,9 @@ float4 PSMain(PixelInput input) : COLOR0 { return float4(input.color, 1.0); }
 )";
 } // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    const bool recoveryProbe = argc == 2 && std::strcmp(argv[1], "--recovery-probe") == 0;
+    if (argc != 1 && !recoveryProbe) return EXIT_FAILURE;
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
@@ -55,7 +58,9 @@ int main() {
     // BLACK_ENGINE_GPU=igpu runs the integrated GPU on purpose.
     desc.direct3DGeneration = {9, 0};
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
-    auto device = CreateDevice(Api::Direct3D, desc, error);
+    D3D9RecoveryTestProbeV1 probe{};
+    auto device = recoveryProbe ? CreateD3D9DeviceForRecoveryTestV1(desc, error, probe)
+                                : CreateDevice(Api::Direct3D, desc, error);
     if (!device) {
         std::cout << "note: D3D9 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
@@ -165,6 +170,51 @@ int main() {
 
     const float identity[16] = {
         1.0f, 0, 0, 0,  0, 1.0f, 0, 0,  0, 0, 1.0f, 0,  0, 0, 0, 1.0f};
+    if (recoveryProbe) {
+        auto drawCapture = [&](std::vector<std::uint8_t>& out) {
+            const auto cmd = device->BeginCommandList();
+            if (!cmd || !device->BeginRenderPass(cmd, swapChain, depth,
+                                                 rhi_test::ReferenceTriangle::clearColor)) return false;
+            device->SetViewport(cmd, surfaceW, surfaceH);
+            device->SetPipeline(cmd, pipeline);
+            device->SetPushConstants(cmd, identity, 64);
+            device->BindVertexBuffer(cmd, vertexBuffer, sizeof(rhi_test::ReferenceTriangle::Vertex));
+            device->BindIndexBuffer(cmd, indexBuffer);
+            device->DrawIndexed(cmd, 3);
+            device->EndRenderPass(cmd);
+            device->EndCommandList(cmd);
+            return device->Submit(cmd) &&
+                device->ReadSwapChainPixels(swapChain, 0, 0, surfaceW, surfaceH, out);
+        };
+        std::vector<std::uint8_t> before, after;
+        check(drawCapture(before) && !before.empty(), "actual pre-loss pixel baseline");
+        std::string report;
+        check(rhi_test::CheckRenderedPixels(*device, swapChain, surfaceW, surfaceH, true, report),
+              "pre-loss reference pixels");
+        probe.loseNextPresent = true;
+        probe.lostPollsRemaining = 2;
+        probe.failNextReset = true;
+        check(!device->Present(swapChain) &&
+            device->LastError().find("DEVICELOST") != std::string::npos,
+            "lost Present returns failure, not a fake successful frame");
+        std::vector<std::uint8_t> untouched{0x5a};
+        check(!device->ReadSwapChainPixels(swapChain,0,0,1,1,untouched) &&
+              untouched == std::vector<std::uint8_t>{0x5a}, "lost readback refused transactionally");
+        check(!device->BeginCommandList() && probe.resetAttempts == 0,
+              "first lost cooperative poll does not Reset");
+        check(!device->ResizeSwapChain(surfaceW+16,surfaceH+16) && probe.resetAttempts == 0,
+              "resize while still lost refuses without Reset");
+        check(!device->BeginCommandList() && probe.resetAttempts == 1 && probe.nativeResets == 0,
+              "resettable status attempts once; failed Reset still refuses commands");
+        check(drawCapture(after) && probe.resetAttempts == 2 && probe.nativeResets == 1,
+              "next pre-frame poll performs real Reset without user resize");
+        check(!before.empty() && before == after, "same live buffers, shaders and pipelines produce byte-identical pixels");
+        check(device->Present(swapChain), "real present after native Reset");
+        std::cout << "D3D9 recovery probe: two blocked polls, one refused reset, "
+                  << probe.nativeResets << " actual native reset, "
+                  << after.size() << " bytes compared, identical=" << (before == after) << "\n";
+    }
+
     int renderedFrames = 0;
     int pixelChecks = 0;
     for (int frame = 0; frame < 30; ++frame) {

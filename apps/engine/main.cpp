@@ -69,6 +69,8 @@ black::ProjectHorizonGame gProjectHorizon;
 bool gProjectHorizonDemo = false;
 bool gMinimized = false;
 bool gResizeFailed = false;
+bool gD3D9Backend = false;
+std::chrono::steady_clock::time_point gD3D9ResizeRetryAt{};
 black::app::RenderRetry gRenderRetry;
 bool gLooking = false;
 bool gToggleLook = false;
@@ -342,6 +344,33 @@ void EndLook(HWND hwnd) {
     }
 }
 
+void TryWindowResize(HWND hwnd, std::uint32_t width, std::uint32_t height) {
+    if (!gRenderer || !width || !height) return;
+    gResizeFailed = !gRenderer->Resize(width, height);
+    gD3D9ResizeRetryAt = {};
+    if (!gResizeFailed) {
+        gRenderRetry.Reset();
+        gRenderDirty = true;
+        UpdateProjection();
+        InvalidateRect(hwnd, nullptr, FALSE);
+        if (gD3D9Backend) {
+            // Reset can synchronously deliver WM_SIZE. Defer a genuinely
+            // different latest client extent instead of recursing into RHI.
+            RECT latest{};
+            if (GetClientRect(hwnd,&latest) && latest.right>0 && latest.bottom>0 &&
+                (static_cast<std::uint32_t>(latest.right)!=width ||
+                 static_cast<std::uint32_t>(latest.bottom)!=height)) {
+                gResizeFailed=true;
+                gD3D9ResizeRetryAt=std::chrono::steady_clock::now();
+            }
+        }
+    } else if (gRenderer->LastError().starts_with("D3D9 recovery pending:")) {
+        // Lost-device Reset must run on the creating/UI thread and must not
+        // spin or wait inside WM_SIZE. Retry only this transient D3D9 case.
+        gD3D9ResizeRetryAt = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+    }
+}
+
 LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     switch (msg) {
     case WM_ERASEBKGND: return 1;
@@ -349,13 +378,12 @@ LRESULT CALLBACK WindowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         gMinimized = (wp == SIZE_MINIMIZED);
         if (gMinimized) ResetInput(hwnd);
         if (gRenderer && !gMinimized && LOWORD(lp) && HIWORD(lp)) {
-            gResizeFailed = !gRenderer->Resize(LOWORD(lp), HIWORD(lp));
-            if (!gResizeFailed) {
-                gRenderRetry.Reset();
-                gRenderDirty=true;
-                UpdateProjection();
-                InvalidateRect(hwnd, nullptr, FALSE);
-            }
+            if (gD3D9Backend) {
+                // D3D9 Reset sends window messages; never invoke Reset from
+                // inside a reentrant WM_SIZE callback.
+                gResizeFailed=true;
+                gD3D9ResizeRetryAt=std::chrono::steady_clock::now();
+            } else TryWindowResize(hwnd, LOWORD(lp), HIWORD(lp));
         }
         return 0;
     case WM_KEYDOWN:
@@ -646,6 +674,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         AppError(nullptr,black::app::kBackendHelp,L"Black Engine configuration");
         return 2;
     }
+    gD3D9Backend = selection.api == black::rhi::Api::Direct3D && selection.generation.major == 9;
     LARGE_INTEGER qpcFreq{}, qpcStart{}, qpcWindowShown{}, qpcFirstFrame{};
     QueryPerformanceFrequency(&qpcFreq);
     QueryPerformanceCounter(&qpcStart);
@@ -928,8 +957,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     gEditor=&editor;
     struct ResetEditorPointer { ~ResetEditorPointer(){gEditor=nullptr;} } resetEditorPointer;
     auto reportRenderFailure=[&](black::app::RenderRetry::Clock::time_point now) {
-        gRenderRetry.Failure(now);
         const auto error=gRenderer->LastError();
+        if (gD3D9Backend && error.starts_with("D3D9 recovery pending:")) {
+            if (!gRenderRetry.AwaitD3D9Recovery(now)) {
+                gRenderDirty=true;
+                return;
+            }
+        } else gRenderRetry.Failure(now);
         bootLog<<"RENDER_FAILURE attempt="<<gRenderRetry.Failures()<<" error="<<error<<"\n"<<std::flush;
         std::wstring title=gRenderRetry.Exhausted()?L"Black Engine | Render stopped: ":L"Black Engine | Render retry: ";
         const int chars=MultiByteToWideChar(CP_UTF8,0,error.data(),static_cast<int>(error.size()),nullptr,0);
@@ -1031,6 +1065,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
         if (!running) break;
         PollGamepad(hwnd);
         const auto now = clock::now();
+        if (!gMinimized && gResizeFailed && gD3D9ResizeRetryAt != clock::time_point{} &&
+            now >= gD3D9ResizeRetryAt) {
+            RECT pendingClient{};
+            if (GetClientRect(hwnd, &pendingClient) && pendingClient.right > 0 && pendingClient.bottom > 0)
+                TryWindowResize(hwnd, static_cast<std::uint32_t>(pendingClient.right),
+                                static_cast<std::uint32_t>(pendingClient.bottom));
+            else gD3D9ResizeRetryAt = now + std::chrono::milliseconds(250);
+        }
         if(args.verifyRenderRetry && now-retryProbeStart>std::chrono::seconds(5)) {
             SetEnvironmentVariableA("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE",nullptr);
             bootLog<<"RETRY_PROBE timeout\n"<<std::flush;return 9;

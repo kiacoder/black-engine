@@ -1447,6 +1447,8 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_executable(rhi_d3d9_tests tests/rhi_d3d9_tests.cpp)
     target_link_libraries(rhi_d3d9_tests PRIVATE black_rhi)
     add_test(NAME rhi_d3d9 COMMAND rhi_d3d9_tests)
+    add_test(NAME rhi_d3d9_recovery COMMAND rhi_d3d9_tests --recovery-probe)
+    set_tests_properties(rhi_d3d9_recovery PROPERTIES TIMEOUT 30 LABELS "gpu;d3d9;recovery")
 
     add_executable(rhi_d3d11_tests tests/rhi_d3d11_tests.cpp)
     target_link_libraries(rhi_d3d11_tests PRIVATE black_rhi)

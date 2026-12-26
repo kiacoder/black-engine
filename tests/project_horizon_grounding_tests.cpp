@@ -124,6 +124,19 @@ struct ProjectHorizonGroundingTest {
         if(!retry.Exhausted()||retry.Ready(now+std::chrono::seconds(2)))return 36;
         retry.Reset();
         if(retry.Failures()||!retry.Ready(now))return 37;
+        // A simulated screen lock lasting 20 seconds must not exhaust the
+        // ordinary three-frame retry budget, nor poll faster than 250 ms.
+        for(unsigned i=0;i<80;++i) {
+            const auto tick=now+std::chrono::milliseconds(i*250);
+            if(retry.AwaitD3D9Recovery(tick)!=(i==0)||retry.Exhausted()||
+               retry.Ready(tick)||retry.WaitMs(tick,1000)!=250||
+               !retry.Ready(tick+std::chrono::milliseconds(250)))return 90;
+        }
+        retry.Failure(now+std::chrono::seconds(20));
+        if(retry.Failures()!=1||retry.Exhausted())return 91;
+        retry.Reset();
+        if(!retry.Ready(now))return 92;
+        std::cout<<"D3D9 extended transient retry clock oracle passed\n";
         const auto path=app::BootLogPath(fs::path(L"C:/Users/Test/AppData/Local"),123);
         if(path.filename()!=L"project_horizon_boot-123.log"||
            path.parent_path().filename()!=L"Logs"||!app::BootLogPath(fs::path("relative"),123).empty())return 38;

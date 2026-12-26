@@ -84,6 +84,7 @@ using detail::InvalidSlotHandle;
 
 class D3D9Device final : public IDevice {
 public:
+    explicit D3D9Device(D3D9RecoveryTestProbeV1* probe = nullptr) noexcept : probe_(probe) {}
     ~D3D9Device() override = default;
 
     bool Initialize(const DeviceDesc& initDesc) {
@@ -139,10 +140,15 @@ public:
         presentParams_.PresentationInterval = initDesc.vsync ? D3DPRESENT_INTERVAL_ONE
                                                              : D3DPRESENT_INTERVAL_IMMEDIATE;
         const DWORD behavior = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
+        auto initialParams = presentParams_; // CreateDevice may mutate its in/out parameters.
         if (FAILED(d3d9_->CreateDevice(adapter_, D3DDEVTYPE_HAL,
                                        static_cast<HWND>(initDesc.nativeWindow),
-                                       behavior, &presentParams_, &device_)))
+                                       behavior, &initialParams, &device_)))
             return FailText("CreateDevice failed (D3D9 HAL device unavailable)");
+        width_ = initDesc.surfaceWidth;
+        height_ = initDesc.surfaceHeight;
+        vsync_ = initDesc.vsync;
+        ownerThread_ = GetCurrentThreadId();
         initialized_ = true;
         return true;
     }
@@ -163,23 +169,15 @@ public:
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        width_ = desc.surfaceWidth;
-        height_ = desc.surfaceHeight;
-        vsync_ = desc.vsync;
-        presentParams_.PresentationInterval = vsync_ ? D3DPRESENT_INTERVAL_ONE
-                                                     : D3DPRESENT_INTERVAL_IMMEDIATE;
+        if (!EnsureReady(desc.surfaceWidth, desc.surfaceHeight, desc.vsync))
+            return {};
         return SwapChainHandle(Handle{1, 1}); // the device owns its swap chain
     }
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
         if (!width || !height) return true;
-        width_ = width;
-        height_ = height;
-        presentParams_.BackBufferWidth = width;
-        presentParams_.BackBufferHeight = height;
-        activePipeline_ = {}; // Reset clears device binding state.
-        if (FAILED(device_->Reset(&presentParams_))) return FailText("Reset failed");
-        return true;
+        // The accepted extent changes only after native Reset succeeds.
+        return EnsureReady(width, height, vsync_, true);
     }
 
     // --- IDevice: resources --------------------------------------------------
@@ -295,6 +293,7 @@ public:
         // versioned graphics resource layout on a reduced backend.
         if (desc.graphicsResourceLayoutV1)
             return FailHandle("CreatePipeline: graphics resource layout V1 unsupported on this backend");
+        if (!EnsureReady(width_, height_, vsync_)) return {};
         const ShaderEntry* vertex = shaders_.Get(desc.vertexShader);
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel || vertex->stage != ShaderStage::Vertex ||
@@ -334,7 +333,7 @@ public:
         BufferEntry entry;
         if (buffers_.Take(handle, entry)) entry.indices16.clear();
     }
-    void Destroy(TextureHandle) override {}
+    void Destroy(TextureHandle handle) override { TextureEntry entry; (void)textures_.Take(handle, entry); }
     void Destroy(ShaderHandle handle) override {
         ShaderEntry entry;
         if (shaders_.Take(handle, entry)) entry.blob.Reset();
@@ -351,6 +350,10 @@ public:
     // --- IDevice: command encoding (immediate-mode emulation, contract §7) ---
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
+        if (sceneOpen_) return FailHandle("BeginCommandList: scene already open");
+        // Poll once, never wait/spin on a lost device. The caller's next frame
+        // is the next recovery attempt; no resize or device recreation needed.
+        if (!EnsureReady(width_, height_, vsync_)) return {};
         return CommandListHandle(Handle{1, 1});
     }
 
@@ -359,7 +362,10 @@ public:
         (void)depth; // Minimal tier: the auto-depth-stencil surface is fixed at device creation.
         if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}))
             return FailText("BeginRenderPass: invalid command list or target");
-        if (FAILED(device_->BeginScene())) return FailText("BeginScene failed");
+        if (sceneOpen_) return FailText("BeginRenderPass: scene already open");
+        const HRESULT begin = device_->BeginScene();
+        if (FAILED(begin)) return ReportNativeFailure("BeginScene", begin);
+        sceneOpen_ = true;
         // Clear color (ARGB DWORD from the float clear color) and depth.
         const DWORD clearArgb =
             (static_cast<DWORD>(clearColor[3] * 255.0f + 0.5f) << 24) |
@@ -442,7 +448,10 @@ public:
 
     void EndRenderPass(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        if (FAILED(device_->EndScene())) lastError_ = "EndScene failed";
+        if (!sceneOpen_) return;
+        const HRESULT end = device_->EndScene();
+        sceneOpen_ = false;
+        if (FAILED(end)) (void)ReportNativeFailure("EndScene", end);
     }
 
     void EndCommandList(CommandListHandle handle) override {
@@ -467,8 +476,18 @@ public:
     // --- IDevice: presentation ----------------------------------------------
     bool Present(SwapChainHandle handle) override {
         if (handle != SwapChainHandle(Handle{1, 1})) return FailText("Present: invalid swap chain");
-        if (FAILED(device_->Present(nullptr, nullptr, nullptr, nullptr)))
-            return FailText("Present failed");
+        if (!initialized_ || ownerThread_ != GetCurrentThreadId()) return FailText("Present: wrong device thread");
+        if (sceneOpen_) return FailText("Present: scene still open");
+        if (deviceLost_ || resetting_) return FailText("D3D9 recovery pending: present refused until pre-frame poll");
+        HRESULT result;
+        if (probe_ && probe_->loseNextPresent) {
+            probe_->loseNextPresent = false;
+            simulatedLoss_ = true;
+            result = D3DERR_DEVICELOST;
+        } else {
+            result = device_->Present(nullptr, nullptr, nullptr, nullptr);
+        }
+        if (FAILED(result)) return ReportNativeFailure("Present", result);
         return true;
     }
 
@@ -478,6 +497,8 @@ public:
                              std::vector<std::uint8_t>& outRgba) override {
         if (handle != SwapChainHandle(Handle{1, 1})) return FailText("ReadSwapChainPixels: invalid swap chain");
         if (!width || !height) return FailText("ReadSwapChainPixels: empty region");
+        if (!initialized_ || ownerThread_ != GetCurrentThreadId()) return FailText("ReadSwapChainPixels: wrong device thread");
+        if (deviceLost_ || resetting_) return FailText("D3D9 recovery pending: readback refused");
         ComPtr<IDirect3DSurface9> backBuffer;
         if (FAILED(device_->GetBackBuffer(0, 0, D3DBACKBUFFER_TYPE_MONO, backBuffer.ReleaseAndGetAddressOf())))
             return FailText("ReadSwapChainPixels: GetBackBuffer failed");
@@ -529,8 +550,91 @@ private:
         ComPtr<IDirect3DVertexDeclaration9> declaration;
     };
 
+    void ClearBindings() noexcept {
+        activePipeline_ = {};
+        vertexData_ = nullptr;
+        vertexStride_ = 0;
+        indexData_ = nullptr;
+        indexCount_ = 0;
+    }
+
+    bool ReportNativeFailure(const char* operation, HRESULT hr) {
+        if (hr == D3DERR_DEVICELOST || hr == D3DERR_DEVICENOTRESET) {
+            deviceLost_ = true;
+            ClearBindings();
+            lastError_ = std::string("D3D9 recovery pending: ") + operation +
+                (hr == D3DERR_DEVICELOST ? " reported DEVICELOST" : " reported DEVICENOTRESET");
+        } else {
+            lastError_ = std::string("D3D9 ") + operation + " failed (HRESULT " +
+                std::to_string(static_cast<long>(hr)) + ")";
+        }
+        return false;
+    }
+
+    HRESULT CooperativeLevel() {
+        if (probe_ && simulatedLoss_) {
+            if (probe_->lostPollsRemaining) {
+                --probe_->lostPollsRemaining;
+                return D3DERR_DEVICELOST;
+            }
+            return D3DERR_DEVICENOTRESET;
+        }
+        return device_->TestCooperativeLevel();
+    }
+
+    bool EnsureReady(std::uint32_t width, std::uint32_t height, bool vsync, bool forceReset = false) {
+        if (!initialized_ || ownerThread_ != GetCurrentThreadId())
+            return FailText("D3D9 recovery: wrong device thread");
+        if (resetting_) return FailText("D3D9 recovery pending: reentrant reset refused");
+        const HRESULT cooperative = CooperativeLevel();
+        if (cooperative == D3DERR_DEVICELOST)
+            return ReportNativeFailure("TestCooperativeLevel", cooperative);
+        if (cooperative != D3D_OK && cooperative != D3DERR_DEVICENOTRESET)
+            return ReportNativeFailure("TestCooperativeLevel", cooperative);
+        const bool changed = width != width_ || height != height_ || vsync != vsync_;
+        if (cooperative == D3D_OK && !deviceLost_ && !forceReset && !changed)
+            return true;
+        if (sceneOpen_) return FailText("D3D9 recovery pending: reset refused inside open scene");
+        if (!width || !height) return FailText("D3D9 recovery: invalid extent");
+
+        // No explicit default-pool resources survive between calls: buffers
+        // are CPU-owned, depth uses the implicit auto surface, readbacks own
+        // temporary surface references, and shader/declaration COM objects
+        // survive native D3D9 Reset. Invalidate all cached immediate bindings.
+        ClearBindings();
+        deviceLost_ = true;
+        auto params = presentParams_;
+        params.BackBufferWidth = width;
+        params.BackBufferHeight = height;
+        params.BackBufferCount = kBackBufferCount;
+        params.BackBufferFormat = D3DFMT_UNKNOWN; // windowed: actual desktop format
+        params.PresentationInterval = vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
+        const auto accepted = params; // Reset can mutate the in/out structure.
+        struct Guard { bool& flag; ~Guard() { flag = false; } } guard{resetting_};
+        resetting_ = true;
+        HRESULT reset;
+        if (probe_) ++probe_->resetAttempts;
+        if (probe_ && simulatedLoss_ && probe_->failNextReset) {
+            probe_->failNextReset = false;
+            reset = D3DERR_DEVICELOST;
+        } else {
+            reset = device_->Reset(&params);
+            if (SUCCEEDED(reset) && probe_) ++probe_->nativeResets;
+        }
+        if (FAILED(reset)) return ReportNativeFailure("Reset", reset);
+        presentParams_ = accepted;
+        width_ = width;
+        height_ = height;
+        vsync_ = vsync;
+        deviceLost_ = false;
+        simulatedLoss_ = false;
+        lastError_.clear();
+        return true;
+    }
+
     bool ValidCommandList(CommandListHandle handle) const {
-        return initialized_ && handle == CommandListHandle(Handle{1, 1});
+        return initialized_ && !deviceLost_ && !resetting_ &&
+            ownerThread_ == GetCurrentThreadId() && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
     InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
@@ -539,6 +643,10 @@ private:
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     bool initialized_ = false;
+    bool deviceLost_ = false, resetting_ = false, sceneOpen_ = false;
+    bool simulatedLoss_ = false;
+    DWORD ownerThread_ = 0;
+    D3D9RecoveryTestProbeV1* probe_ = nullptr;
     bool vsync_ = true;
     UINT adapter_ = D3DADAPTER_DEFAULT;
     std::string gpuHint_;
@@ -566,6 +674,16 @@ private:
 
 std::unique_ptr<IDevice> CreateD3D9Device(const DeviceDesc& desc, std::string& outError) {
     auto device = std::make_unique<D3D9Device>();
+    if (!device->Initialize(desc)) {
+        outError = device->LastError();
+        return nullptr;
+    }
+    return device;
+}
+
+std::unique_ptr<IDevice> CreateD3D9DeviceForRecoveryTestV1(
+    const DeviceDesc& desc, std::string& outError, D3D9RecoveryTestProbeV1& probe) {
+    auto device = std::make_unique<D3D9Device>(&probe);
     if (!device->Initialize(desc)) {
         outError = device->LastError();
         return nullptr;

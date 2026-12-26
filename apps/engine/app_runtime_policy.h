@@ -67,10 +67,21 @@ public:
     using Clock=std::chrono::steady_clock;
     static constexpr unsigned maxAttempts=3;
     void Failure(Clock::time_point now) {
+        if (awaitingLostDevice_) { awaitingLostDevice_=false; failures_=0; }
         if(failures_<maxAttempts)++failures_;
         next_=now+std::chrono::milliseconds(250*failures_);
     }
-    void Reset() { failures_=0;next_={}; }
+    // A cooperative-level DEVICELOST is not a generic failed render; screen
+    // lock can last arbitrarily long. Poll at a bounded interval without using
+    // up the three ordinary failure attempts. Return true on first entry.
+    bool AwaitD3D9Recovery(Clock::time_point now) {
+        const bool first = !awaitingLostDevice_;
+        awaitingLostDevice_=true;
+        failures_=1;
+        next_=now+std::chrono::milliseconds(250);
+        return first;
+    }
+    void Reset() { failures_=0;next_={};awaitingLostDevice_=false; }
     unsigned Failures() const { return failures_; }
     bool Exhausted() const { return failures_>=maxAttempts; }
     bool Ready(Clock::time_point now) const { return !Exhausted()&&(!failures_||now>=next_); }
@@ -85,6 +96,7 @@ public:
     }
 private:
     unsigned failures_=0;
+    bool awaitingLostDevice_=false;
     Clock::time_point next_{};
 };
 
