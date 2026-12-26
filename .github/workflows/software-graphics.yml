@@ -25,7 +25,7 @@ jobs:
     env:
       SOFTWARE_DRIVER: ${{ matrix.driver }}
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - name: Install software Vulkan and validation support
@@ -103,10 +103,10 @@ jobs:
     runs-on: windows-2025-vs2026
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: KhronosGroup/Vulkan-Headers
           ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe

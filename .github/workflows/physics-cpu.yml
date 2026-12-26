@@ -16,7 +16,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Configure standalone CPU 2D tests and exporter regressions
@@ -30,20 +30,20 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Existing explicitly pinned isolated reference backends; never part of
       # the normal engine runtime. CMake independently verifies exact clean HEAD.
       - name: Check out pinned Jolt reference backend
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: jrouwe/JoltPhysics
           ref: 0373ec0dd762e4bc2f6acdb08371ee84fa23c6db
           path: build-crate-deps/jolt
           persist-credentials: false
       - name: Check out pinned Bullet reference backend
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: bulletphysics/bullet3
           ref: 2c204c49e56ed15ec5fcfa71d199ab6d6570b3f5

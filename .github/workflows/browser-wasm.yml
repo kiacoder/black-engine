@@ -29,7 +29,7 @@ jobs:
           - target: webgpu
             artifact: black_engine_webgpu
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       # Official SDK at immutable source revisions for both compatibility
@@ -37,7 +37,7 @@ jobs:
       # context-derived ref. No Dawn-derived runtime is installed.
       - name: Checkout pinned Emscripten 4.0.9 SDK
         if: matrix.sdk == '4.0.9'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: emscripten-core/emsdk
           ref: 3bcf1dcd01f040f370e10fe673a092d9ed79ebb5
@@ -45,7 +45,7 @@ jobs:
           persist-credentials: false
       - name: Checkout pinned Emscripten 7.0.0 SDK
         if: matrix.sdk == '7.0.0'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: emscripten-core/emsdk
           ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
@@ -152,10 +152,10 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: emscripten-core/emsdk
           ref: 708dcbcc9ee23bc7d2dad44fc90db377e38b771c
