@@ -92,6 +92,9 @@ public:
             if (lastError_.empty()) lastError_ = "WebGPU device not ready (startup pending or failed)";
             return false;
         }
+        const int baseline = BE_WGPU_SubmittedFrames();
+        if (baseline < 0) return FailText("WebGPU Invalid queue ordinal baseline");
+        submittedFrames_ = static_cast<std::uint64_t>(baseline);
         initialized_ = true;
         return true; // uniform pages are allocated lazily on the first draw
     }
@@ -400,16 +403,30 @@ public:
             }
         }
         const int ordinal = BE_WGPU_Submit();
-        if (!ordinal) {
+        if (ordinal <= 0) {
             CopyShimError();
+            BE_WGPU_AbortFrame();
             return 0;
         }
-        ++submittedFrames_;
+        submittedFrames_ = static_cast<std::uint64_t>(ordinal);
         FlushCompletedDestroys();
         return submittedFrames_;
     }
 
-    std::uint64_t Signal() override { return ++submittedFrames_; }
+    std::uint64_t Signal() override {
+        if (!initialized_ || encoderOpen_) {
+            FailText("Signal: device not ready or command recording open");
+            return 0;
+        }
+        const int ordinal = BE_WGPU_Signal();
+        if (ordinal <= 0) {
+            CopyShimError();
+            return 0;
+        }
+        submittedFrames_ = static_cast<std::uint64_t>(ordinal);
+        FlushCompletedDestroys();
+        return submittedFrames_;
+    }
 
     std::uint64_t CompletedValue() const override {
         // Real async completion: the shim's onSubmittedWorkDone counter, read
@@ -467,6 +484,7 @@ private:
 
     std::uint64_t ReadCompleted() {
         const int completed = BE_WGPU_CompletedFrames();
+        if (completed <= 0) return 0;
         return submittedFrames_ < static_cast<std::uint64_t>(completed)
                    ? submittedFrames_ // defensive: never claim beyond submitted
                    : static_cast<std::uint64_t>(completed);

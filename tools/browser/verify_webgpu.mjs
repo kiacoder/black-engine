@@ -303,7 +303,46 @@ try {
   })) {
     throw new Error("draw page marker or draw-count proof missing");
   }
+  if (expectedBackend === "WebGPU") {
+    const start = await send("Runtime.evaluate", {
+      expression: "window.__be._BE_VerifyQueueSignalStart()", returnByValue:true
+    });
+    const ordinal = start.result?.value;
+    if (!Number.isInteger(ordinal) || ordinal <= 0) throw new Error("actual WebGPU RHI Signal probe did not issue an ordinal");
+    let completed = false;
+    for (let attempt=0;attempt<50;++attempt) {
+      await delay(50);
+      const poll=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyQueueSignalPoll()",returnByValue:true});
+      if (poll.result?.value === 1) { completed=true; break; }
+      if (poll.result?.value !== 0) throw new Error("actual WebGPU Signal completion/retirement failed");
+    }
+    const error=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
+    if(!completed || error.result?.value!==0) throw new Error("WebGPU Signal did not complete cleanly");
+    results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with queue-ordered upload and retirement");
+  }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_INPUT === "1") {
+    const hostGuard = await send("Runtime.evaluate", {
+      expression: `(() => {
+        const m=window.__be;
+        const pos=()=>[0,1,2].map(axis=>m._BE_CameraCoordinate(axis));
+        const status=()=>m.UTF8ToString(m._BE_Status());
+        const rejected=[[-1,200],[320,0],[2147483647,200]].map(([w,h])=>
+          m._BE_Init(w,h)===0&&status().includes("invalid initial surface extent"));
+        const before=pos();m._BE_Key(87,1);
+        const invalid=[-0.05,NaN,Infinity,-Infinity].map(dt=>{
+          m._BE_Frame(dt);
+          return status().includes("invalid frame timestep")&&pos().every((v,i)=>v===before[i]);
+        });
+        m._BE_Key(87,0);m._BE_Frame(0);
+        const recovered=status().includes(" | ${viewport} | ")&&/frames rendered/.test(status());
+        return {rejected,invalid,recovered,position:pos(),before};
+      })()`,returnByValue:true
+    });
+    const guard=hostGuard.result?.value;
+    if(!guard || !guard.rejected.every(Boolean) || !guard.invalid.every(Boolean) ||
+       !guard.recovered || !guard.position.every((v,i)=>v===guard.before[i]))
+      throw new Error("signed extent/timestep guard failed: "+JSON.stringify(guard));
+    results.push("BE_VERIFY: PASS | three invalid initial extents, four invalid timesteps, unchanged camera and recovered frame");
     // Use synthetic page events: never send a real browser-close shortcut.
     // Read the engine's own camera coordinates before and after each step.
     const input = await send("Runtime.evaluate", {
@@ -385,7 +424,7 @@ try {
       returnByValue: true
     });
     const baseline = start.result?.value;
-    if (!baseline || baseline.started !== 1) throw new Error("shader diagnostic probe did not start");
+    if (!baseline || !Number.isInteger(baseline.started) || baseline.started <= 0) throw new Error("shader diagnostic probe did not start");
     let diagnostic = "";
     for (let attempt = 0; attempt < 50; ++attempt) {
       await delay(100);
@@ -396,10 +435,13 @@ try {
       const value = poll.result?.value;
       if (value && value.count > baseline.before) { diagnostic = value.text; break; }
     }
-    if (!diagnostic.startsWith("WGSL compile error:") || !/line \d+, column \d+/.test(diagnostic)) {
-      throw new Error("expected detailed shader compilation diagnostic not observed: " + diagnostic);
+    if (!diagnostic.startsWith("WGSL compile error:") || !/line \d+, column \d+/.test(diagnostic) ||
+        !diagnostic.includes("[shader module "+baseline.started+"]")) {
+      throw new Error("expected module-specific shader compilation diagnostic not observed: " + diagnostic);
     }
-    results.push("BE_VERIFY: PASS | intentional invalid-shader diagnostic: " + diagnostic);
+    const settled=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyShaderDiagnosticPoll()",returnByValue:true});
+    if(settled.result?.value!==1)throw new Error("failed shader module was not explicitly rejected by pipeline creation");
+    results.push("BE_VERIFY: PASS | intentional invalid-shader diagnostic and failed module pipeline rejection: " + diagnostic);
   }
   passed = true;
   result = results.join("\n");

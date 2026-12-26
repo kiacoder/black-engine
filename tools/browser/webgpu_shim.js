@@ -28,6 +28,7 @@ mergeInto(LibraryManager.library, {
     format: 'rgba8unorm', // matches the v1 pipeline target (RGBA8_Unorm)
     buffers: {},
     shaders: {},
+    shaderStates: {},
     pipelines: {},
     depths: {},
     uniformLayout: null,
@@ -41,6 +42,42 @@ mergeInto(LibraryManager.library, {
     drawIndex: 0,
     submits: 0,
     completed: 0,
+    // One monotonically increasing, positive i32 ordinal for both actual
+    // submissions and queue completion markers. Reserve zero for failure.
+    canIssueOrdinal: function() {
+      if (this.ready !== 1 || !this.device ||
+          !Number.isInteger(this.submits) || this.submits < 0 || this.submits >= 2147483647) {
+        this.lastError = 'WebGPU queue ordinal unavailable or exhausted';
+        return false;
+      }
+      return true;
+    },
+    issueOrdinal: function(alreadySubmitted) {
+      var s = this, device = s.device, ordinal = s.submits + 1;
+      // A real command already queued must get its serial even if observing
+      // completion fails. Never falsely report a failed submit or retire it.
+      if (alreadySubmitted) s.submits = ordinal;
+      var completion;
+      try {
+        completion = device.queue.onSubmittedWorkDone();
+      } catch (error) {
+        s.deviceErrors++;
+        s.lastError = 'queue completion registration failed: ' + String(error);
+        return alreadySubmitted ? ordinal : 0;
+      }
+      s.submits = ordinal;
+      Promise.resolve(completion).then(function() {
+        // A later marker covers all earlier queued work, even if promise
+        // callbacks arrive out of order. An old device cannot advance ours.
+        if (s.device === device) s.completed = Math.max(s.completed, ordinal);
+      }).catch(function(error) {
+        if (s.device === device) {
+          s.deviceErrors++;
+          s.lastError = 'queue completion failed: ' + String(error);
+        }
+      });
+      return ordinal;
+    },
     readBuf: null,
     readPending: false,
     readResult: -1,
@@ -267,6 +304,7 @@ mergeInto(LibraryManager.library, {
     try {
       module = s.device.createShaderModule({ code: code });
       s.shaders[id] = module;
+      s.shaderStates[id] = 0;
     } catch (error) {
       creationError = 'createShaderModule failed: ' + String(error);
       s.lastError = creationError;
@@ -294,14 +332,22 @@ mergeInto(LibraryManager.library, {
         else if (results[1].status === 'rejected') messages.push('WGSL validation scope failed: ' + String(results[1].reason));
         else if (results[1].value) messages.push('WGSL validation error: ' + String(results[1].value.message));
       }
+      if (module && s.shaders[id] === module) s.shaderStates[id] = messages.length ? -1 : 1;
       for (var diagnostic of messages) {
         s.shaderDiagnosticCount++;
         s.deviceErrors++;
-        s.lastShaderDiagnostic = diagnostic;
-        s.lastError = diagnostic;
+        s.lastShaderDiagnostic = diagnostic + ' [shader module ' + id + ']';
+        s.lastError = s.lastShaderDiagnostic;
       }
     });
     return module ? id : 0;
+  },
+
+  // 0 pending, 1 validated, -1 rejected, -2 missing/retired.
+  BE_WGPU_ShaderValidationState__deps: ['$BE_WGPU'],
+  BE_WGPU_ShaderValidationState: function(shaderModuleId) {
+    var state = BE_WGPU.shaderStates[shaderModuleId];
+    return state === undefined ? -2 : state;
   },
 
   BE_WGPU_ShaderDiagnosticCount__deps: ['$BE_WGPU'],
@@ -315,6 +361,10 @@ mergeInto(LibraryManager.library, {
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
     var module = s.shaders[shaderModuleId];
     if (!module) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
+    if (s.shaderStates[shaderModuleId] === -1) {
+      s.lastError = 'BE_WGPU_CreatePipeline: shader module ' + shaderModuleId + ' failed deferred validation';
+      return 0;
+    }
     if (!s.uniformLayout) {
       s.uniformLayout = s.device.createBindGroupLayout({
         entries: [{
@@ -389,6 +439,7 @@ mergeInto(LibraryManager.library, {
     // GPUShaderModule has no destroy() method. Dropping the shim's strong
     // reference is the WebGPU lifetime operation; pipelines retain what they need.
     delete BE_WGPU.shaders[shaderModuleId];
+    delete BE_WGPU.shaderStates[shaderModuleId];
   },
 
   BE_WGPU_DestroyPipeline__deps: ['$BE_WGPU'],
@@ -548,6 +599,7 @@ mergeInto(LibraryManager.library, {
     if (!s.encoder || s.pass || !s.frameTexture || !s.snapshot) {
       s.lastError = 'BE_WGPU_Submit: invalid frame state'; return 0;
     }
+    if (!s.canIssueOrdinal()) return 0;
     try {
       s.encoder.copyTextureToTexture(
         { texture: s.frameTexture },
@@ -564,17 +616,24 @@ mergeInto(LibraryManager.library, {
       s.encoder = null;
       s.frameTexture = null;
     }
-    s.submits++;
-    // Real async completion: resolved count drives fence semantics and the
-    // device-side deferred-destroy policy (no glFinish-style host stall).
-    var ordinal = s.submits;
-    s.device.queue.onSubmittedWorkDone().then(function() {
-      s.completed = Math.max(s.completed, ordinal);
-    }).catch(function(error) {
-      s.lastError = 'queue completion failed: ' + String(error);
-    });
-    return s.submits;
+    return s.issueOrdinal(true);
   },
+
+  // A queue marker observes already-enqueued writes/submissions; it does not
+  // finish an open recording or fabricate a completed GPU serial.
+  BE_WGPU_Signal__deps: ['$BE_WGPU'],
+  BE_WGPU_Signal: function() {
+    var s = BE_WGPU;
+    if (s.encoder || s.pass) {
+      s.lastError = 'BE_WGPU_Signal: unsubmitted frame recording';
+      return 0;
+    }
+    if (!s.canIssueOrdinal()) return 0;
+    return s.issueOrdinal(false);
+  },
+
+  BE_WGPU_SubmittedFrames__deps: ['$BE_WGPU'],
+  BE_WGPU_SubmittedFrames: function() { return BE_WGPU.submits; },
 
   BE_WGPU_CompletedFrames__deps: ['$BE_WGPU'],
   BE_WGPU_CompletedFrames: function() {

@@ -1,0 +1,97 @@
+// Host-only ABI-shaped transport fake: links the actual C++ WebGPU backend.
+// The JavaScript queue behavior is independently tested by verify_webgpu_shim;
+// real browser execution belongs to the available-adapter smoke gate.
+#include "apps/wasm/wasm_host_contract.h"
+#include "rhi/rhi_webgpu.h"
+#include "rhi/rhi_webgpu_abi.h"
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <vector>
+
+using namespace black::rhi;
+namespace {
+int issued=11,completed=10,nextId=1,aborts=0;
+bool recording=false,failSignal=false,failSubmit=false;
+std::vector<int> freed;
+int error(const char* msg){std::cerr<<"FAIL: "<<msg<<'\n';return 1;}
+}
+extern "C" {
+int BE_WGPU_Ready(){return 1;}
+int BE_WGPU_Configure(int,int){return 1;}
+int BE_WGPU_Resize(int,int){return 1;}
+int BE_WGPU_CopyLastError(char*,int){return 0;}
+int BE_WGPU_DeviceErrorCount(){return 0;}
+int BE_WGPU_CreateBuffer(std::uint32_t,int){return nextId++;}
+int BE_WGPU_WriteBuffer(int,std::uint32_t,std::uint32_t){return 1;}
+int BE_WGPU_CreateShaderModule(std::uint32_t,std::uint32_t){return nextId++;}
+int BE_WGPU_ShaderValidationState(int){return 1;}
+int BE_WGPU_CreatePipeline(int){return nextId++;}
+void BE_WGPU_DestroyBuffer(int id){freed.push_back(id);}
+void BE_WGPU_DestroyShaderModule(int){}
+void BE_WGPU_DestroyPipeline(int){}
+int BE_WGPU_BeginFrame(std::uint32_t,int,int,int){recording=true;return 1;}
+void BE_WGPU_SetPipeline(int){}
+void BE_WGPU_SetVertexBuffer(int){}
+void BE_WGPU_SetIndexBuffer(int){}
+int BE_WGPU_DrawIndexed(int,int,int){return 1;}
+void BE_WGPU_AbortFrame(){recording=false;++aborts;}
+int BE_WGPU_LastDrawCount(){return 0;}
+void BE_WGPU_EndFrame(){}
+int BE_WGPU_Submit(){if(failSubmit||!recording)return 0;recording=false;return ++issued;}
+int BE_WGPU_Signal(){return failSignal||recording?0:++issued;}
+int BE_WGPU_SubmittedFrames(){return issued;}
+int BE_WGPU_CompletedFrames(){return completed;}
+int BE_WGPU_RequestReadback(int,int){return 0;}
+double BE_WGPU_ReadbackResult(){return -2;}
+int BE_WGPU_CreateDepth(int,int){return nextId++;}
+void BE_WGPU_DestroyDepth(int){}
+void BE_WGPU_RetireUniformPage(int){}
+}
+int main(){
+    using namespace black::wasm;
+    for(const auto& dims:{std::pair{-1,200},std::pair{320,0},std::pair{std::numeric_limits<int>::max(),200}})
+        if(ValidInitialExtent(dims.first,dims.second))return error("signed initial extent accepted");
+    if(!ValidInitialExtent(320,200))return error("normal extent rejected");
+    float dt=.25f;
+    for(double invalid:{-.05,std::numeric_limits<double>::quiet_NaN(),
+        std::numeric_limits<double>::infinity(),-std::numeric_limits<double>::infinity()})
+        if(TryFrameSeconds(invalid,dt)||dt!=.25f)return error("invalid dt mutated output");
+    if(!TryFrameSeconds(0.,dt)||dt!=0.f||!TryFrameSeconds(1.,dt)||dt!=.05f)
+        return error("zero/clamped timestep");
+    DeviceDesc desc{};desc.surfaceWidth=320;desc.surfaceHeight=200;
+    std::string err;auto device=CreateWebGPUDevice(desc,err);
+    if(!device||device->CompletedValue()!=10)return error("existing queue baseline not adopted");
+    BufferDesc bd{};bd.sizeBytes=16;bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    const auto buffer=device->CreateBuffer(bd);
+    if(!buffer||device->Signal()!=12)return error("did not return actual Signal ordinal");
+    device->Destroy(buffer);
+    if(!freed.empty()||device->WaitForValue(12))return error("released before completion");
+    completed=12;
+    if(!device->WaitForValue(12)||freed.size()!=1||freed[0]!=1)return error("completion did not retire buffer");
+    const auto swap=device->CreateSwapChain(desc);
+    TextureDesc td{};td.width=320;td.height=200;td.format=TextureFormat::Depth32_Float;
+    td.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    const auto depth=device->CreateTexture(td);
+    const float clear[4]={};
+    const auto record=[&](){
+        const auto cmd=device->BeginCommandList();
+        if(!cmd||device->Signal()!=0||!device->BeginRenderPass(cmd,swap,depth,clear))
+            return CommandListHandle{};
+        device->EndRenderPass(cmd);device->EndCommandList(cmd);return cmd;
+    };
+    issued+=2; // other renderer/marker advanced the shared queue.
+    auto cmd=record();
+    if(!cmd||device->Submit(cmd)!=15)return error("C++ Submit invented independent ordinal");
+    completed=14;if(device->CompletedValue()!=14||device->WaitForValue(15))return error("false completion");
+    completed=15;if(!device->WaitForValue(15))return error("actual completion rejected");
+    failSignal=true;if(device->Signal()!=0||issued!=15)return error("failed Signal issued a serial");
+    failSignal=false;cmd=record();
+    failSubmit=true;
+    if(!cmd||device->Submit(cmd)!=0||issued!=15||aborts!=1||recording)return error("failed submit did not abort");
+    failSubmit=false;
+    if(device->Signal()!=16)return error("queue recovery Signal");
+    completed=16;
+    device->Destroy(depth);
+    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery; signed extents and four invalid dt values\n";
+}

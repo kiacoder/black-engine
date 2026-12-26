@@ -126,7 +126,7 @@ def main() -> None:
         command.extend(("--js-library", str(ROOT / "tools/browser/webgpu_shim.js")))
         exports.extend(("BE_LastError", "BE_DeviceError", "BE_WGPU_Startup", "BE_WGPU_GetLastError",
                         "BE_VerifyShaderRetirement", "BE_DrawCount", "BE_VerifyDrawPages",
-                        "BE_VerifyShaderDiagnostics", "BE_WGPU_ShaderDiagnosticCount", "BE_WGPU_GetLastShaderDiagnostic"))
+                        "BE_VerifyShaderDiagnostics", "BE_VerifyShaderDiagnosticPoll", "BE_VerifyQueueSignalStart", "BE_VerifyQueueSignalPoll", "BE_WGPU_ShaderDiagnosticCount", "BE_WGPU_GetLastShaderDiagnostic"))
     command.extend(("-sWASM=1", "-sMODULARIZE=1", "-sEXPORT_NAME=createBlackEngine", "-sEXPORTED_FUNCTIONS=[" + ",".join("_" + x for x in exports) + "]", "-sEXPORTED_RUNTIME_METHODS=[UTF8ToString]", "-sALLOW_MEMORY_GROWTH=1", "-sENVIRONMENT=web"))
     command.extend(sources)
     command.extend(("-o", str(out / artifact)))

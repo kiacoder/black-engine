@@ -40,6 +40,14 @@ No RHI ABI change. The optional HDR sky uses the existing fragment uniform at bi
 
 ---
 
+### Browser queue completion and host input contract (2026-12-26)
+
+The WebGPU preview uses one positive i32 ordinal issued by the first-party JavaScript queue shim for both submitted command encoders and explicit IDevice::Signal() markers. The C++ backend adopts that ordinal directly, including the existing shared queue baseline. Signal observes already queued work, never submits an unsubmitted command encoder; an open frame is refused. Rejected queue markers issue no ordinal, and the finite ABI refuses exhaustion instead of wrapping. Asynchronous completion callbacks are monotonic, tied to the originating device, and a rejected completion never claims success. A queued submission remains issued even if completion observation fails; resource retirement conservatively waits for proven completion. SupportsCompletionWait() stays false: this is asynchronous polling, not synchronous GPU wait support.
+
+WGSL compilation remains asynchronous: successful CreateShader publishes a provisional handle, not a validated shader. The first-party shim exposes per-module pending/validated/rejected/retired state, identifies the exact module in diagnostics, and refuses pipeline creation from a known failed module; it cannot synchronously wait for promises on the browser main thread. The fixed canonical WGSL preview profile remains unchanged. Browser entry points reject non-positive/out-of-range startup dimensions before conversion or context allocation; negative/nonfinite frame timesteps are rejected without movement or rendering, and valid timesteps retain the 0.05-second clamp.
+
+Qualification is deliberately split: deterministic JavaScript queue/compiler tests; strict native C++ backend tests using an ABI-shaped transport fake; actual compiled browser preview entry-point and WebGPU queue/upload/retirement probes when the adapter is available. If WebGPU is unavailable, real runtime remains NOT RUN, not a graphics pass. Native feature parity, buffer updates, compute, indirect rendering and arbitrary shader/material support remain separate improvement work.
+
 ## 1. PURPOSE
 
 The RHI (Render Hardware Interface) is the single backend-agnostic contract between Black Engine's renderer and every graphics API family. Its purpose is to make the Director's deployment floor — *"everything: Direct3D, Vulkan, OpenGL, OpenGL ES, WebGPU, all versions"* — achievable without diluting any backend's correctness.

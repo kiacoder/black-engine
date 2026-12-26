@@ -69,6 +69,13 @@ jobs:
       - name: Verify WebGPU shim lifetime and readback contracts
         if: matrix.target == 'webgpu'
         run: node tools/browser/verify_webgpu_shim.mjs
+      - name: Verify native C++ WebGPU ABI transport and WASM host input
+        if: matrix.target == 'webgpu'
+        run: |
+          g++ -std=c++23 -Wall -Wextra -Wpedantic -Werror -DBLACK_RHI_WEBGPU_ONLY -I. -Iengine \
+            tools/browser/verify_webgpu_rhi.cpp engine/rhi/rhi_webgpu.cpp engine/rhi/rhi_capabilities.cpp \
+            -o "$RUNNER_TEMP/webgpu-rhi-contract"
+          "$RUNNER_TEMP/webgpu-rhi-contract"
       - name: Compile/link experimental browser preview
         run: |
           source .ci-emsdk/emsdk_env.sh

@@ -152,10 +152,71 @@ state.device.createShaderModule = () => ({
   ] }),
 });
 const before = state.shaderDiagnosticCount;
-assert.ok(lib.BE_WGPU_CreateShaderModule(8, sourceBytes.length));
+const invalidModule=lib.BE_WGPU_CreateShaderModule(8, sourceBytes.length);
+assert.ok(invalidModule);
+assert.equal(lib.BE_WGPU_ShaderValidationState(invalidModule),0);
 await new Promise(setImmediate);
 assert.equal(scopes, 0);
 assert.equal(state.shaderDiagnosticCount, before + 1);
 assert.match(state.lastShaderDiagnostic, /expected test diagnostic.*line 3, column 2/);
+assert.ok(state.lastShaderDiagnostic.includes('[shader module '+invalidModule+']'));
+assert.equal(lib.BE_WGPU_ShaderValidationState(invalidModule),-1);
+assert.equal(lib.BE_WGPU_CreatePipeline(invalidModule),0); // refuses before API creation
+lib.BE_WGPU_DestroyShaderModule(invalidModule);
+assert.equal(lib.BE_WGPU_ShaderValidationState(invalidModule),-2);
+state.device.createShaderModule=()=>({getCompilationInfo:()=>Promise.resolve({messages:[{type:"warning",message:"warning only"}]})});
+const validModule=lib.BE_WGPU_CreateShaderModule(8,sourceBytes.length);
+assert.equal(lib.BE_WGPU_ShaderValidationState(validModule),0);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_ShaderValidationState(validModule),1);
+assert.equal(state.shaderDiagnosticCount,before+1);
+lib.BE_WGPU_DestroyShaderModule(validModule);
+
+// Actual shim entry points use one queue ordinal for frame submission and
+// signal markers. Promise callbacks must not fabricate completion or regress.
+state.submits=0;state.completed=0;
+const completions=[];
+let submits=0;
+state.device.queue.submit=()=>{++submits;};
+state.device.queue.onSubmittedWorkDone=()=>new Promise((resolve,reject)=>completions.push({resolve,reject}));
+const frame=()=>{state.encoder={copyTextureToTexture(){},finish(){return {};}};state.pass=null;state.frameTexture={};state.snapshot={};};
+frame();
+assert.equal(lib.BE_WGPU_Signal(),0); // unsubmitted recording
+assert.equal(lib.BE_WGPU_Submit(),1);
+assert.equal(lib.BE_WGPU_Signal(),2);
+frame();
+assert.equal(lib.BE_WGPU_Submit(),3);
+assert.equal(submits,2);
+assert.equal(lib.BE_WGPU_SubmittedFrames(),3);
+assert.equal(lib.BE_WGPU_CompletedFrames(),0);
+completions[2].resolve();await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_CompletedFrames(),3);
+completions[0].resolve();completions[1].resolve();await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_CompletedFrames(),3);
+assert.equal(lib.BE_WGPU_Signal(),4);
+completions[3].reject(new Error("test completion failure"));await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_CompletedFrames(),3);
+assert.match(state.lastError,/queue completion failed/);
+assert.equal(lib.BE_WGPU_Signal(),5);
+completions[4].resolve();await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_CompletedFrames(),5);
+state.device.queue.onSubmittedWorkDone=()=>{throw new Error("test registration failure");};
+assert.equal(lib.BE_WGPU_Signal(),0);
+assert.equal(lib.BE_WGPU_SubmittedFrames(),5);
+frame();
+assert.equal(lib.BE_WGPU_Submit(),6); // actual commands issued, do not report false failure
+assert.equal(lib.BE_WGPU_CompletedFrames(),5);
+state.device.queue.onSubmittedWorkDone=()=>Promise.resolve();
+assert.equal(lib.BE_WGPU_Signal(),7);await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_CompletedFrames(),7);
+state.submits=2147483647;
+assert.equal(lib.BE_WGPU_Signal(),0);
+frame();
+const beforeOverflow=submits;
+assert.equal(lib.BE_WGPU_Submit(),0);
+assert.equal(submits,beforeOverflow);
+lib.BE_WGPU_AbortFrame();
+assert.equal(lib.BE_WGPU_SubmittedFrames(),2147483647);
+console.log("PASS: common submit/signal ordinals, async completion monotonicity, failure/no-wrap, per-module validation identity/state");
 
 console.log("PASS: checked unsigned wasm32 spans, buffer/error-copy bounds, shader retirement, unsigned readback, deferred resize, 33 paged draws, and shader diagnostics");

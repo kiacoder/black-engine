@@ -72,6 +72,9 @@ int BE_WGPU_WriteBuffer(int bufferId, std::uint32_t ptr, std::uint32_t sizeBytes
 // BE_WGPU_DeviceErrorCount / CopyLastError / the harness verification —
 // the source is a DRAFT until the browser compile check passes (contract §9).
 int BE_WGPU_CreateShaderModule(std::uint32_t codePtr, std::uint32_t codeBytes);
+// Asynchronous module validation: pending 0, validated 1, failed -1,
+// missing/retired -2. Known-failed modules cannot create pipelines.
+int BE_WGPU_ShaderValidationState(int shaderModuleId);
 
 // Builds the fixed v1 render pipeline from one WGSL module (VSMain + FSMain
 // entry points): stride-24 {float3 pos, float3 color} vertex layout,
@@ -105,12 +108,14 @@ int BE_WGPU_LastDrawCount();
 // staging (BE_WGPU_WriteBuffer) and submits.
 void BE_WGPU_EndFrame();
 
-// Submits the recorded commands. Returns the shim-side submission ordinal
-// (monotonic), which the device maps onto its own fence counter.
+// Submits recorded commands or places a queue completion marker, using
+// one shared positive i32 ordinal. Zero means no work/marker was issued.
+// Exhausted ordinal space refuses new submissions rather than wrapping.
 int BE_WGPU_Submit();
+int BE_WGPU_Signal();
+int BE_WGPU_SubmittedFrames();
 
-// Frames whose onSubmittedWorkDone has resolved (real async completion —
-// stronger than the WebGL glFinish emulation; no host blocking anywhere).
+// Highest known-completed queue ordinal. Asynchronous: no host blocking.
 int BE_WGPU_CompletedFrames();
 
 // --- Verification readback (async, poll-based) -------------------------------

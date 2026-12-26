@@ -12,10 +12,12 @@
 #include "camera.h"
 #include "mesh.h"
 #include "renderer.h"
+#include "wasm_host_contract.h"
 #include "scene.h"
 
 #if defined(BLACK_RHI_WEBGPU_ONLY)
 #include "rhi/rhi_webgpu_abi.h"
+#include "rhi/rhi_webgpu.h"
 #else
 #include <GLES3/gl3.h>
 #include <emscripten/html5_webgl.h>
@@ -48,6 +50,9 @@ char gLastError[512]{};
 bool gReadbackRequested = false;
 int gReadbackX = 0;
 int gReadbackY = 0;
+std::unique_ptr<black::rhi::IDevice> gQueueProbeDevice;
+std::uint64_t gQueueProbeFence = 0;
+int gShaderProbeModule = 0;
 #endif
 
 constexpr const char* kBackendName =
@@ -100,6 +105,12 @@ extern "C" {
 //   WebGPU). WebGPU builds additionally expose BE_WGPU_Startup (shim).
 
 EMSCRIPTEN_KEEPALIVE int BE_Init(int width, int height) {
+    // Validate the signed browser ABI before converting or creating a context.
+    // Rejected calls do not replace the last valid renderer or its extent.
+    if (!black::wasm::ValidInitialExtent(width,height)) {
+        std::snprintf(gStatus, sizeof(gStatus), "invalid initial surface extent");
+        return 0;
+    }
     gWidth = static_cast<std::uint32_t>(width);
     gHeight = static_cast<std::uint32_t>(height);
 #if defined(BLACK_RHI_WEBGPU_ONLY)
@@ -194,7 +205,11 @@ EMSCRIPTEN_KEEPALIVE void BE_Look(int dx, int dy) {
 
 EMSCRIPTEN_KEEPALIVE void BE_Frame(double dtSeconds) {
     if (!gRenderer) return;
-    const float dt = static_cast<float>((std::min)(dtSeconds, 0.05));
+    float dt=0.f;
+    if (!black::wasm::TryFrameSeconds(dtSeconds,dt)) {
+        std::snprintf(gStatus, sizeof(gStatus), "invalid frame timestep");
+        return;
+    }
     const float strafe = static_cast<float>(gKeys['D']) - static_cast<float>(gKeys['A']);
     // Browser input uses Q for descend; retain the legacy flat-ABI
     // control action for programmatic callers without binding browser Ctrl.
@@ -266,6 +281,36 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderRetirement() {
     return 1;
 }
 
+// Actual RHI Signal probe sharing the browser's queue, with a real vertex
+// buffer upload/retirement. The polling owner lives until completion.
+EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalStart() {
+    if (!gRenderer || gQueueProbeDevice) return 0;
+    black::rhi::DeviceDesc desc{};
+    std::string error;
+    auto device = black::rhi::CreateWebGPUDevice(desc,error);
+    if(!device)return 0;
+    const std::uint32_t words[4]={1,2,3,4};
+    black::rhi::BufferDesc bufferDesc{};
+    bufferDesc.sizeBytes=sizeof(words);
+    bufferDesc.usage=static_cast<std::uint16_t>(black::rhi::BufferUsage::Vertex);
+    bufferDesc.initialData=words;
+    const auto buffer=device->CreateBuffer(bufferDesc);
+    if(!buffer)return 0;
+    const int before=BE_WGPU_SubmittedFrames();
+    const auto fence=device->Signal();
+    if(!fence||before<0||fence!=static_cast<std::uint64_t>(before)+1u){
+        device->Destroy(buffer);return 0;
+    }
+    device->Destroy(buffer);
+    gQueueProbeFence=fence;gQueueProbeDevice=std::move(device);
+    return static_cast<int>(fence);
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalPoll() {
+    if(!gQueueProbeDevice||!gQueueProbeFence)return -1;
+    if(gQueueProbeDevice->CompletedValue()<gQueueProbeFence)return 0;
+    if(!gQueueProbeDevice->WaitForValue(gQueueProbeFence))return -1;
+    gQueueProbeDevice.reset();gQueueProbeFence=0;return 1;
+}
 EMSCRIPTEN_KEEPALIVE int BE_DrawCount() { return BE_WGPU_LastDrawCount(); }
 
 // Optional harness regression: two original cubes + 31 small background
@@ -308,10 +353,19 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyDrawPages() {
 EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnostics() {
     constexpr char invalid[] =
         "@vertex fn broken() -> @builtin(position) vec4<f32> { return; }";
-    const int module = BE_WGPU_CreateShaderModule(
+    if(gShaderProbeModule)return 0;
+    gShaderProbeModule = BE_WGPU_CreateShaderModule(
         static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(invalid)), sizeof(invalid) - 1);
-    if (module) BE_WGPU_DestroyShaderModule(module);
-    return 1;
+    return gShaderProbeModule;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnosticPoll() {
+    if(!gShaderProbeModule)return -1;
+    const int state=BE_WGPU_ShaderValidationState(gShaderProbeModule);
+    if(state==0)return 0;
+    const bool rejected=state==-1&&BE_WGPU_CreatePipeline(gShaderProbeModule)==0;
+    BE_WGPU_DestroyShaderModule(gShaderProbeModule);
+    gShaderProbeModule=0;
+    return rejected?1:-1;
 }
 
 #else
