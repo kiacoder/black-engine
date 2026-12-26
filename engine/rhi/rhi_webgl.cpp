@@ -11,6 +11,7 @@
 // Present returns after glFlush (the browser composites at task end).
 
 #include "rhi_device.h"
+#include "rhi_slot_table.h"
 
 #include "rhi_capabilities.h"
 
@@ -54,52 +55,8 @@ void main() {
 )";
 
 // Generation-checked slot storage (index 0 = null handle).
-template <typename T>
-class SlotTable {
-public:
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 class WebGLDevice final : public IDevice {
 public:
@@ -220,7 +177,7 @@ public:
         const char* canonical = stage == ShaderStage::Vertex ? kCanonicalVertex : kCanonicalPixel;
         if (length != std::strlen(canonical) || std::memcmp(text, canonical, length) != 0) {
             lastError_ = "CreateShader: source is not the canonical WebGL2 ESSL v1 shader";
-            return Handle{};
+            return {};
         }
         const GLuint shader = glCreateShader(stage == ShaderStage::Vertex ? GL_VERTEX_SHADER
                                                                           : GL_FRAGMENT_SHADER);
@@ -234,7 +191,7 @@ public:
             glGetShaderInfoLog(shader, sizeof(log), &logLength, log);
             lastError_ = std::string("Shader compile failed: ") + std::string(log, logLength);
             glDeleteShader(shader);
-            return Handle{};
+            return {};
         }
         return shaders_.Add(ShaderEntry{shader});
     }
@@ -265,7 +222,7 @@ public:
             glGetProgramInfoLog(program, sizeof(log), &logLength, log);
             lastError_ = std::string("Program link failed: ") + std::string(log, logLength);
             glDeleteProgram(program);
-            return Handle{};
+            return {};
         }
         const GLuint block = glGetUniformBlockIndex(program, "Transform");
         if (block != GL_INVALID_INDEX) glUniformBlockBinding(program, block, 0);
@@ -448,7 +405,7 @@ private:
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
-    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
+    InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
 
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
@@ -460,10 +417,10 @@ private:
     GLuint boundProgram_ = 0;
     std::string lastError_;
 
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
 };
 
 } // namespace

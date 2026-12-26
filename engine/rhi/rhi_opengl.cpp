@@ -13,6 +13,7 @@
 // = the window surface; Present = SwapBuffers.
 
 #include "rhi_opengl.h"
+#include "rhi_slot_table.h"
 
 #include "rhi_capabilities.h"
 
@@ -58,52 +59,8 @@ using GLchar = char;
 // (Same policy as the other backends; each backend file owns its copy until
 // the slot tables graduate into a shared engine container.)
 // ---------------------------------------------------------------------------
-template <typename T>
-class SlotTable {
-public:
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 // --- first-party WGL bootstrap declarations ---------------------------------
 using PFN_wglCreateContextAttribsARB = HGLRC(WINAPI*)(HDC hdc, HGLRC hShareContext,
@@ -291,7 +248,7 @@ public:
         const char* canonical = stage == ShaderStage::Vertex ? kCanonicalVertex : kCanonicalPixel;
         if (length != std::strlen(canonical) || std::memcmp(text, canonical, length) != 0) {
             lastError_ = "CreateShader: source is not the canonical OpenGL v1 shader";
-            return Handle{};
+            return {};
         }
         const GLuint shader = glCreateShader_(stage == ShaderStage::Vertex ? kGlVertexShader
                                                                            : kGlFragmentShader);
@@ -305,7 +262,7 @@ public:
             glGetShaderInfoLog_(shader, sizeof(log), &logLength, log);
             lastError_ = std::string("Shader compile failed: ") + std::string(log, logLength);
             glDeleteShader_(shader);
-            return Handle{};
+            return {};
         }
         return shaders_.Add(ShaderEntry{shader});
     }
@@ -338,7 +295,7 @@ public:
             glGetProgramInfoLog_(program, sizeof(log), &logLength, log);
             lastError_ = std::string("Program link failed: ") + std::string(log, logLength);
             glDeleteProgram_(program);
-            return Handle{}; // keep the driver link log in LastError()
+            return {}; // keep the driver link log in LastError()
         }
         // The 64-byte WVP block lives in UBO binding 0; each draw re-uploads.
         glUseProgram_(program);
@@ -588,9 +545,9 @@ private:
         return false;
     }
 
-    Handle FailHandle(const char* text) {
+    InvalidSlotHandle FailHandle(const char* text) {
         lastError_ = text;
-        return Handle{};
+        return {};
     }
 
     template <typename T>
@@ -855,10 +812,10 @@ private:
     PFN_glDrawElements glDrawElements_ = nullptr;
     PFN_glFlush glFlush_ = nullptr;
 
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
 };
 
 } // namespace

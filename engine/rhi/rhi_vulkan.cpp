@@ -16,6 +16,7 @@
 // chain, two frames in flight, one command encoder.
 
 #include "rhi_vulkan.h"
+#include "rhi_slot_table.h"
 #include "rhi_arena_allocator.h"
 #include "rhi_flat_shader_source.h"
 #include "../shaders/generated/stayborough_horizon_sky.h"
@@ -1150,61 +1151,8 @@ constexpr std::uint32_t kComputeDescriptorPageSets = 256;
 // ---------------------------------------------------------------------------
 // Generation-checked slot storage. Index 0 is reserved as the null handle.
 // ---------------------------------------------------------------------------
-template <typename T>
-class SlotTable {
-public:
-    // Ensure an immediately undone Add can release its slot without allocating.
-    void PrepareRollback() { if (freeList_.empty()) freeList_.reserve(1); }
-
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-    template <typename F>
-    void ForEachOccupied(F&& visit) {
-        for (auto& slot : slots_)
-            if (slot.occupied) visit(slot.value);
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 // Everything destroyable hangs off one retirement object so the fence-tagged
 // policy (same semantics as the D3D12 backend) can free any of them.
@@ -1456,8 +1404,8 @@ public:
         width_ = desc.surfaceWidth;
         height_ = desc.surfaceHeight;
         vsync_ = desc.vsync;
-        if (!CreateSurface()) return Handle{};
-        if (!CreateSwapChainObjects(width_, height_)) return Handle{};
+        if (!CreateSurface()) return {};
+        if (!CreateSwapChainObjects(width_, height_)) return {};
         swapChainHandle_ = SwapChainHandle(Handle{1, 1});
         return swapChainHandle_;
     }
@@ -4021,7 +3969,7 @@ public:
         }
         if (!spirv) {
             lastError_ = "CreateShader: source/stage is not in the build-time-compiled Vulkan shader set";
-            return Handle{};
+            return {};
         }
         VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
         info.codeSize = spirvWords * sizeof(std::uint32_t);
@@ -7028,9 +6976,9 @@ private:
         return false;
     }
 
-    Handle FailHandle(const char* text) {
+    InvalidSlotHandle FailHandle(const char* text) {
         lastError_ = text;
-        return Handle{};
+        return {};
     }
 
     void AdvanceFrame() { currentFrame_ = (currentFrame_ + 1) % kFramesInFlight; }
@@ -7103,7 +7051,7 @@ private:
     bool injectedAcquireTimeoutConsumed_ = false;
     bool injectedSubmitFailureConsumed_ = false;
 
-    SlotTable<BufferEntry> buffers_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
     // 4.1 Vulkan parity (open tasks §4.1, contract v1.7): device-local
     // sub-allocated slab + staging ring, mirroring the D3D12 design. Reuse
     // tags ride submittedFrames_ / the conservative CompletedValue() rule —
@@ -7139,11 +7087,11 @@ private:
     std::vector<GpuObject> recordedOverflowUploads_;
     PFN_vkCmdCopyBuffer vkCmdCopyBuffer_ = nullptr;
     PFN_vkCmdCopyImage vkCmdCopyImage_ = nullptr;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<TextureHeapEntry> textureHeaps_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
-    SlotTable<ComputePipelineEntry> computePipelines_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<TextureHeapEntry, TextureHeapHandle> textureHeaps_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
+    SlotTable<ComputePipelineEntry, ComputePipelineHandle> computePipelines_;
     ComputePipelineHandle activeComputePipeline_{};
     std::vector<BufferHandle> pendingBufferWrites_;
     struct TextureStateUndo { TextureHandle handle; TextureState state; bool laidOut; };

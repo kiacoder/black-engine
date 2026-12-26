@@ -10,6 +10,7 @@
 // Article Zero: platform APIs only.
 
 #include "rhi_d3d12.h"
+#include "rhi_slot_table.h"
 
 #include "deferred_retirement.h"
 #include "crash_diagnostics.h"
@@ -55,73 +56,8 @@ constexpr UINT kCommandAllocatorCount = 3;
 // ---------------------------------------------------------------------------
 // Generation-checked slot storage. Index 0 is reserved as the null handle.
 // ---------------------------------------------------------------------------
-template <typename T>
-class SlotTable {
-public:
-    // Ensure an immediately undone Add can release its slot without allocating.
-    void PrepareRollback() { if (freeList_.empty()) freeList_.reserve(1); }
-
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    const T* Get(Handle handle) const {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        const Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-    template<class Visitor>
-    void ForEachLive(Visitor&& visit) noexcept {
-        for (auto& slot : slots_)
-            if (slot.occupied) visit(slot.value);
-    }
-
-    void Clear() noexcept {
-        slots_.clear();
-        freeList_.clear();
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 struct BufferEntry {
     ComPtr<ID3D12Resource> resource;
@@ -1744,7 +1680,7 @@ public:
                 message += "\n" + std::string(static_cast<const char*>(errors->GetBufferPointer()),
                                               errors->GetBufferSize());
             lastError_ = message;
-            return Handle{};
+            return {};
         }
         if(offline){
             if(!compiled||compiled->GetBufferSize()!=blob->GetBufferSize()||
@@ -2460,7 +2396,7 @@ public:
         // allocator. The allocator ring is independent from the swapchain and
         // sized for the renderer's current three-submission frame.
         if (CompletedValue() < frameFenceValues_[allocatorFrame_]) {
-            if (!WaitForValue(frameFenceValues_[allocatorFrame_])) return Handle{};
+            if (!WaitForValue(frameFenceValues_[allocatorFrame_])) return {};
         }
         LastGpuTimeNanoseconds(); // harvest this slot before its query pairs are reused
         timestampSlot_ = allocatorFrame_;
@@ -3537,14 +3473,14 @@ private:
         return false;
     }
 
-    Handle FailHandle(const char* text) {
+    InvalidSlotHandle FailHandle(const char* text) {
         lastError_ = text;
-        return Handle{};
+        return {};
     }
 
-    Handle FailHandle(const char* what, HRESULT hr) {
+    InvalidSlotHandle FailHandle(const char* what, HRESULT hr) {
         lastError_ = std::string(what) + " failed (HRESULT 0x" + Hex(hr) + ")";
-        return Handle{};
+        return {};
     }
 
     void HarvestGpuTimestamps() const noexcept {
@@ -3772,13 +3708,13 @@ private:
     bool arenaTestModeRead_ = false, arenaTestSmall_ = false;
     bool offscreenPassActive_ = false;
     TextureHandle activeOffscreenTexture_{};
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<TextureHeapEntry> textureHeaps_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
-    SlotTable<ComputePipelineEntry> computePipelines_;
-    SlotTable<SwapChainEntry> swapChains_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<TextureHeapEntry, TextureHeapHandle> textureHeaps_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
+    SlotTable<ComputePipelineEntry, ComputePipelineHandle> computePipelines_;
+    SlotTable<SwapChainEntry, SwapChainHandle> swapChains_;
     DeferredRetirement<ComPtr<ID3D12DeviceChild>> retired_;
     SwapChainHandle swapChainHandle_;
     bool injectedDeviceLossConsumed_ = false;

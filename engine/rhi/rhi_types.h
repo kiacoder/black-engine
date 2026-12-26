@@ -114,43 +114,43 @@ struct Handle {
     friend constexpr bool operator==(Handle, Handle) = default;
 };
 
-// Typed handle wrappers. Implicitly constructible from a base Handle so
-// backend-internal helpers can return failures uniformly.
+// Typed handle wrappers. Recovering a typed handle from an untyped Handle
+// requires an explicit conversion. Backend tables return the correct type.
 struct BufferHandle : Handle {
     BufferHandle() = default;
-    constexpr BufferHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr BufferHandle(Handle h) noexcept : Handle(h) {}
 };
 struct ComputePipelineHandle : Handle {
     ComputePipelineHandle() = default;
-    constexpr ComputePipelineHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr ComputePipelineHandle(Handle h) noexcept : Handle(h) {}
 };
 struct TextureHandle : Handle {
     TextureHandle() = default;
-    constexpr TextureHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr TextureHandle(Handle h) noexcept : Handle(h) {}
 };
 struct TextureHeapHandle : Handle {
     TextureHeapHandle() = default;
-    constexpr TextureHeapHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr TextureHeapHandle(Handle h) noexcept : Handle(h) {}
 };
 struct ShaderHandle : Handle {
     ShaderHandle() = default;
-    constexpr ShaderHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr ShaderHandle(Handle h) noexcept : Handle(h) {}
 };
 struct PipelineHandle : Handle {
     PipelineHandle() = default;
-    constexpr PipelineHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr PipelineHandle(Handle h) noexcept : Handle(h) {}
 };
 struct SwapChainHandle : Handle {
     SwapChainHandle() = default;
-    constexpr SwapChainHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr SwapChainHandle(Handle h) noexcept : Handle(h) {}
 };
 struct FenceHandle : Handle {
     FenceHandle() = default;
-    constexpr FenceHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr FenceHandle(Handle h) noexcept : Handle(h) {}
 };
 struct CommandListHandle : Handle {
     CommandListHandle() = default;
-    constexpr CommandListHandle(Handle h) noexcept : Handle(h) {}
+    explicit constexpr CommandListHandle(Handle h) noexcept : Handle(h) {}
 };
 
 // ---------------------------------------------------------------------------

@@ -1,11 +1,66 @@
 #include "rhi/rhi_capabilities.h"
 #include "rhi/rhi_device.h"
+#include "rhi/rhi_slot_table.h"
 #include <cstdlib>
 #include <iostream>
 #include <type_traits>
 #include <utility>
 
 using namespace black::rhi;
+
+// All nine typed handle families reject implicit raw/other-resource conversion.
+template<class T, class... Other>
+constexpr bool typedHandleContract =
+    sizeof(T) == sizeof(Handle) && std::is_trivially_copyable_v<T> &&
+    std::is_constructible_v<T,Handle> && !std::is_convertible_v<Handle,T> &&
+    ((!std::is_convertible_v<Other,T> || std::is_same_v<Other,T>) && ...) &&
+    ((!std::is_assignable_v<T&,Other> || std::is_same_v<Other,T>) && ...);
+template<class... H>
+constexpr bool allTypedHandleContracts = (typedHandleContract<H,H...> && ...);
+static_assert(allTypedHandleContracts<BufferHandle,TextureHandle,TextureHeapHandle,
+    ShaderHandle,PipelineHandle,ComputePipelineHandle,SwapChainHandle,FenceHandle,
+    CommandListHandle>);
+using TestSlots = detail::SlotTable<int,BufferHandle,2>;
+template<class H> concept CanLookupBuffer = requires(TestSlots& t, H h) { t.Get(h); };
+static_assert(CanLookupBuffer<BufferHandle> && !CanLookupBuffer<TextureHandle> &&
+              !CanLookupBuffer<Handle>);
+constexpr BufferHandle failedBuffer = detail::InvalidSlotHandle{};
+constexpr TextureHandle failedTexture = detail::InvalidSlotHandle{};
+static_assert(!failedBuffer &&
+              !failedTexture);
+
+static bool slotTableOracle() {
+    TestSlots table;
+    table.PrepareRollback();
+    const auto first=table.Add(11);
+    const auto second=table.Add(22);
+    int result=-1;
+    if (!first || !second || first.index==second.index || !table.Get(first) ||
+        *table.Get(first)!=11 || table.Get(BufferHandle{}) ||
+        table.Get(BufferHandle{Handle{first.index,0}})) return false;
+    if (!table.Take(first,result) || result!=11 || table.Get(first) ||
+        table.Take(first,result) || result!=11) return false;
+    table.PrepareRollback();
+    const auto reused=table.Add(33);
+    if (reused.index!=first.index || reused.generation!=2 || table.Get(first) ||
+        !table.Get(reused) || *table.Get(reused)!=33 ||
+        !table.Take(reused,result) || result!=33) return false;
+    // The test generation limit equals two. Exhaustion must retire the slot,
+    // never wrap to a previously issued handle, even after another Add.
+    const auto third=table.Add(44);
+    const auto& view=table;
+    if (third.index==first.index || view.Get(first) || view.Get(reused) ||
+        !view.Get(second) || *view.Get(second)!=22 || !view.Get(third)) return false;
+    int live=0;
+    table.ForEachLive([&](int& n) noexcept { live+=n; });
+    if (live!=66) return false;
+    int occupied=0;
+    table.ForEachOccupied([&](int&) { ++occupied; });
+    if (occupied!=2) return false;
+    table.Clear(); // terminal teardown
+    return !table.Get(second) && !table.Get(third);
+}
+
 
 // RHI v2.1 compile-time contract locks: physical transient heaps/alias
 // barriers, GPU timestamps, and the initial compute/storage/fixed-indirect path.
@@ -55,6 +110,8 @@ static_assert(std::is_same_v<decltype(std::declval<IDevice&>().DrawIndexedIndire
     std::declval<BufferHandle>(), std::uint64_t{}, std::uint32_t{}, std::uint32_t{})), bool>);static_assert(MemoryResidency::Readback != MemoryResidency::HostVisible);
 
 int main() {
+    if (!slotTableOracle()) { std::cerr << "Shared RHI slot table oracle failed\n"; return EXIT_FAILURE; }
+    std::cout << "Typed handles and shared slot table reuse/retirement oracle passed\n";
     int failures = 0;
     auto check = [&](bool v, const char* m) {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }

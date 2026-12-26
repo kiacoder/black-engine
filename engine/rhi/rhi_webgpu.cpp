@@ -20,6 +20,7 @@
 // accumulate per actual draw and each used page is written before submit.
 
 #include "rhi_webgpu.h"
+#include "rhi_slot_table.h"
 
 #include "rhi_webgpu_abi.h"
 #include "rhi_capabilities.h"
@@ -63,52 +64,8 @@ fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
 
 // Generation-checked slot storage (index 0 = null handle) — same pattern as
 // the shipped backends (contract §3.1 tracks graduating this shared type).
-template <typename T>
-class SlotTable {
-public:
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 // Sixteen aligned slots per page, not per frame. Grow by a page on demand
 // and reuse those allocations across queue-ordered frames.
@@ -161,7 +118,7 @@ public:
         height_ = desc.surfaceHeight;
         if (!BE_WGPU_Configure(static_cast<int>(width_), static_cast<int>(height_))) {
             CopyShimError();
-            return Handle{};
+            return {};
         }
         return SwapChainHandle(Handle{1, 1}); // the configured canvas IS the surface
     }
@@ -190,14 +147,14 @@ public:
         const int id = BE_WGPU_CreateBuffer(static_cast<std::uint32_t>(desc.sizeBytes), flags);
         if (!id) {
             CopyShimError();
-            return Handle{};
+            return {};
         }
         if (desc.initialData &&
             !BE_WGPU_WriteBuffer(id, static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(desc.initialData)),
                                  static_cast<std::uint32_t>(desc.sizeBytes))) {
             CopyShimError();
             BE_WGPU_DestroyBuffer(id);
-            return Handle{};
+            return {};
         }
         return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id)});
     }
@@ -219,7 +176,7 @@ public:
         const int id = BE_WGPU_CreateDepth(static_cast<int>(desc.width), static_cast<int>(desc.height));
         if (!id) {
             CopyShimError();
-            return Handle{};
+            return {};
         }
         return textures_.Add(TextureEntry{static_cast<std::uint32_t>(id)});
     }
@@ -236,14 +193,14 @@ public:
         if ((sourceSize == length + 1 && text[length] != '\0') ||
             std::memcmp(text, kCanonicalWgsl, length) != 0) {
             lastError_ = "CreateShader: source is not the canonical WebGPU WGSL v1 module";
-            return Handle{};
+            return {};
         }
         const int id = BE_WGPU_CreateShaderModule(
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(text)),
             static_cast<std::uint32_t>(length));
         if (!id) {
             CopyShimError();
-            return Handle{};
+            return {};
         }
         // WGSL compilation is asynchronous in WebGPU: the module handle is
         // live, but errors surface via the device-error path and the harness
@@ -269,7 +226,7 @@ public:
         const int id = BE_WGPU_CreatePipeline(static_cast<int>(vertex->shimId));
         if (!id) {
             CopyShimError();
-            return Handle{};
+            return {};
         }
         return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id)});
     }
@@ -500,7 +457,7 @@ private:
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
-    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
+    InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
 
     void CopyShimError() {
         char buffer[512]{};
@@ -548,10 +505,10 @@ private:
     std::vector<PendingDestroy> pendingDestroys_;
     std::string lastError_;
 
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
 };
 
 } // namespace

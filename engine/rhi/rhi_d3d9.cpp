@@ -24,6 +24,7 @@
 //    A8R8G8B8 sysmem surface → LockRect; ARGB bytes are reordered to RGBA.
 
 #include "rhi_d3d9.h"
+#include "rhi_slot_table.h"
 #include "rhi_capabilities.h"
 
 #include <d3d9.h>
@@ -78,52 +79,8 @@ std::string WideToUtf8(const wchar_t* text) {
 
 // Generation-checked slot storage (index 0 = null handle) — same pattern as
 // the shipped backends (contract §3.1 tracks graduating this shared type).
-template <typename T>
-class SlotTable {
-public:
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 class D3D9Device final : public IDevice {
 public:
@@ -293,7 +250,7 @@ public:
         const char* canonical = stage == ShaderStage::Vertex ? kCanonicalVertex : kCanonicalPixel;
         if (length != std::strlen(canonical) || std::memcmp(text, canonical, length) != 0) {
             lastError_ = "CreateShader: source is not the canonical D3D9 HLSL v1 shader";
-            return Handle{};
+            return {};
         }
         // SM 3.0 first (the OS compiler supports 3_0 on any D3D9 HAL that can
         // run it); SM 2.0 fallback keeps truly ancient hardware honest.
@@ -322,7 +279,7 @@ public:
                 message += std::string(static_cast<const char*>(errors->GetBufferPointer()),
                                        std::min<size_t>(errors->GetBufferSize(), 400));
             lastError_ = message;
-            return Handle{};
+            return {};
         }
         return shaders_.Add(ShaderEntry{blob, stage});
     }
@@ -576,8 +533,8 @@ private:
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
-    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
-    Handle FailHandle(const char* text, HRESULT) { lastError_ = text; return Handle{}; }
+    InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
+    InvalidSlotHandle FailHandle(const char* text, HRESULT) { lastError_ = text; return {}; }
 
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
@@ -594,10 +551,10 @@ private:
     D3DPRESENT_PARAMETERS presentParams_{};
     PipelineHandle activePipeline_{};
 
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
 
     const std::uint8_t* vertexData_ = nullptr;
     std::uint32_t vertexStride_ = 0;

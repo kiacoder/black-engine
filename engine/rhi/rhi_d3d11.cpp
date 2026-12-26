@@ -19,6 +19,7 @@
 // honestly in CreateSwapChain.
 
 #include "rhi_d3d11.h"
+#include "rhi_slot_table.h"
 #include "rhi_capabilities.h"
 
 #include <d3d11.h>
@@ -79,52 +80,8 @@ DXGI_FORMAT ToDxgiFormat(TextureFormat format) {
 
 // Generation-checked slot storage (index 0 = null handle) — same pattern as
 // the shipped backends (contract §3.1 tracks graduating this shared type).
-template <typename T>
-class SlotTable {
-public:
-    Handle Add(T&& value) {
-        std::uint32_t slotIndex;
-        if (!freeList_.empty()) {
-            slotIndex = freeList_.back();
-            freeList_.pop_back();
-        } else {
-            slotIndex = static_cast<std::uint32_t>(slots_.size());
-            slots_.emplace_back();
-        }
-        Slot& slot = slots_[slotIndex];
-        slot.value = std::move(value);
-        slot.occupied = true;
-        return Handle{slotIndex + 1, slot.generation};
-    }
-
-    T* Get(Handle handle) {
-        if (handle.index == 0 || handle.index > slots_.size()) return nullptr;
-        Slot& slot = slots_[handle.index - 1];
-        if (!slot.occupied || slot.generation != handle.generation) return nullptr;
-        return &slot.value;
-    }
-
-    bool Take(Handle handle, T& out) {
-        T* value = Get(handle);
-        if (!value) return false;
-        out = std::move(*value);
-        Slot& slot = slots_[handle.index - 1];
-        slot.occupied = false;
-        slot.value = T{};
-        ++slot.generation;
-        freeList_.push_back(handle.index - 1);
-        return true;
-    }
-
-private:
-    struct Slot {
-        T value{};
-        std::uint32_t generation = 1;
-        bool occupied = false;
-    };
-    std::vector<Slot> slots_;
-    std::vector<std::uint32_t> freeList_;
-};
+using detail::SlotTable;
+using detail::InvalidSlotHandle;
 
 class D3D11Device final : public IDevice {
 public:
@@ -292,7 +249,7 @@ public:
         height_ = desc.surfaceHeight;
         vsync_ = desc.vsync;
 
-        if (!CreateBackBufferViews()) return Handle{};
+        if (!CreateBackBufferViews()) return {};
         return SwapChainHandle(Handle{1, 1});
     }
 
@@ -429,7 +386,7 @@ public:
                 message += std::string(static_cast<const char*>(errors->GetBufferPointer()),
                                        std::min<size_t>(errors->GetBufferSize(), 400));
             lastError_ = message;
-            return Handle{};
+            return {};
         }
         return shaders_.Add(ShaderEntry{blob, stage});
     }
@@ -709,12 +666,12 @@ private:
         return initialized_ && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
-    Handle FailHandle(const char* text) { lastError_ = text; return Handle{}; }
-    Handle FailHandle(const char* text, HRESULT hr) {
+    InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
+    InvalidSlotHandle FailHandle(const char* text, HRESULT hr) {
         char code[16]{};
         sprintf_s(code, "0x%08X", static_cast<unsigned>(hr));
         lastError_ = std::string(text) + " (hr=" + std::string(code) + ")";
-        return Handle{};
+        return {};
     }
     bool Fail(const char* text, HRESULT hr) { FailHandle(text, hr); return false; }
 
@@ -788,10 +745,10 @@ private:
     std::array<ComPtr<ID3D11RenderTargetView>, kBackBufferCount> renderTargetViews_;
     std::uint64_t backBufferViewCreations_ = 0;
 
-    SlotTable<BufferEntry> buffers_;
-    SlotTable<TextureEntry> textures_;
-    SlotTable<ShaderEntry> shaders_;
-    SlotTable<PipelineEntry> pipelines_;
+    SlotTable<BufferEntry, BufferHandle> buffers_;
+    SlotTable<TextureEntry, TextureHandle> textures_;
+    SlotTable<ShaderEntry, ShaderHandle> shaders_;
+    SlotTable<PipelineEntry, PipelineHandle> pipelines_;
 };
 
 } // namespace
