@@ -291,6 +291,68 @@ int main(){
         Check(foundAttributedMidpoint,"attribute-aware stitch inserts the expected seam midpoint");
     }
 
+    // Linear spatial skin weights give an independent exact interpolation
+    // oracle for each original, inserted edge and generated fan-center vertex.
+    auto eightCoarse=attributedCoarse,eightFine=attributedFine;
+    const auto addEight=[](black::MeshData& mesh) {
+        mesh.dualQuaternionSkinning=true;
+        mesh.jointIndices.assign(mesh.vertices.size(),{0,1,2,3});
+        mesh.jointWeights.assign(mesh.vertices.size(),{.125f,.125f,.125f,.125f});
+        mesh.jointIndices1.assign(mesh.vertices.size(),{4,5,6,7});
+        mesh.jointWeights1.resize(mesh.vertices.size());
+        for(std::size_t i=0;i<mesh.vertices.size();++i) {
+            const float dy=.03125f*mesh.vertices[i].position[1];
+            mesh.jointWeights1[i]={.125f+dy,.125f-dy,.125f,.125f};
+        }
+    };
+    addEight(eightCoarse);addEight(eightFine);
+    // Equivalent weight moved across the primary/secondary boundary must
+    // canonicalize by joint identity, not slot index.
+    std::swap(eightFine.jointIndices[0][0],eightFine.jointIndices1[0][0]);
+    std::swap(eightFine.jointWeights[0][0],eightFine.jointWeights1[0][0]);
+    black::MeshData eightA,eightB;
+    const auto eightResult=StitchLodBoundaries(eightCoarse,eightFine,eightA,eightB);
+    Check(eightResult&&eightResult.insertedVerticesA==1&&eightResult.tJunctionsAfter==0&&
+          eightA.dualQuaternionSkinning&&eightB.dualQuaternionSkinning&&
+          black::ValidateMeshAttributeStreams(eightA)&&black::ValidateMeshAttributeStreams(eightB),
+          "eight-influence seam canonicalizes reordered slots and eliminates the T-junction");
+    const auto exactSkin=[](const black::MeshData& mesh) {
+        if(mesh.jointIndices.size()!=mesh.vertices.size()||mesh.jointWeights.size()!=mesh.vertices.size()||
+           mesh.jointIndices1.size()!=mesh.vertices.size()||mesh.jointWeights1.size()!=mesh.vertices.size())
+            return false;
+        for(std::size_t i=0;i<mesh.vertices.size();++i) {
+            std::array<double,8> weights{};
+            for(std::size_t k=0;k<4;++k) {
+                const auto j0=mesh.jointIndices[i][k],j1=mesh.jointIndices1[i][k];
+                if(j0>=8||j1>=8) return false;
+                weights[j0]+=mesh.jointWeights[i][k];weights[j1]+=mesh.jointWeights1[i][k];
+            }
+            const double dy=.03125*mesh.vertices[i].position[1];
+            for(std::size_t j=0;j<8;++j) {
+                const double expected=.125+(j==4?dy:j==5?-dy:0.);
+                if(std::abs(weights[j]-expected)>1e-6||weights[j]<=0.) return false;
+            }
+        }
+        return !mesh.vertices.empty();
+    };
+    Check(exactSkin(eightA)&&exactSkin(eightB),"both stitched meshes preserve all eight analytic weight fields");
+    auto secondaryConflict=eightFine;
+    secondaryConflict.jointWeights1[1][0]+=.03125f;
+    secondaryConflict.jointWeights1[1][1]-=.03125f;
+    auto eightUnchangedA=eightCoarse,eightUnchangedB=eightFine;
+    const auto rejectedSecondary=StitchLodBoundaries(eightCoarse,secondaryConflict,eightUnchangedA,eightUnchangedB);
+    Check(rejectedSecondary.error==LodTransitionError::incompatibleBoundaryAttributes&&
+          eightUnchangedA.indices==eightCoarse.indices&&eightUnchangedB.indices==eightFine.indices&&
+          eightUnchangedA.jointWeights1==eightCoarse.jointWeights1&&eightUnchangedB.jointWeights1==eightFine.jointWeights1,
+          "secondary-only midpoint incompatibility rejects without mutating outputs");
+    auto policyConflict=eightFine;policyConflict.dualQuaternionSkinning=false;
+    Check(StitchLodBoundaries(eightCoarse,policyConflict,eightUnchangedA,eightUnchangedB).error==
+          LodTransitionError::incompatibleBoundaryAttributes,
+          "mismatched skin deformation policy rejected");
+    auto malformedEight=eightFine;malformedEight.jointWeights1.pop_back();
+    Check(StitchLodBoundaries(eightCoarse,malformedEight,eightUnchangedA,eightUnchangedB).error==
+          LodTransitionError::invalidMesh,"malformed secondary seam rejected");
+    std::cout<<"Eight-influence parent seam fixture: exact analytic weights and rollback\n";
     auto endpointNormalConflict=attributedFine;
     endpointNormalConflict.normals[0]={1.0f,0.0f,0.0f};
     black::MeshData preservedAttrA=attributedCoarse,preservedAttrB=attributedFine;

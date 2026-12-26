@@ -43,7 +43,6 @@ bool TriangleHasArea(const MeshVertex& a,const MeshVertex& b,const MeshVertex& c
 }
 bool ValidMesh(const MeshData& mesh) {
     if(mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size()%3 ||
-       !mesh.jointIndices1.empty()||!mesh.jointWeights1.empty()||
        !ValidateMeshAttributeStreams(mesh)) return false;
     for(const auto& v:mesh.vertices) for(int c=0;c<3;++c)
         if(!std::isfinite(v.position[c]) || !std::isfinite(v.color[c])) return false;
@@ -64,7 +63,11 @@ bool CompatibleAttributeLayout(const MeshData& a,const MeshData& b) {
            a.tangents.empty()==b.tangents.empty() &&
            a.texcoords0.empty()==b.texcoords0.empty() &&
            a.jointIndices.empty()==b.jointIndices.empty() &&
-           a.jointWeights.empty()==b.jointWeights.empty();
+           a.jointWeights.empty()==b.jointWeights.empty() &&
+           a.jointIndices1.empty()==b.jointIndices1.empty() &&
+           a.jointWeights1.empty()==b.jointWeights1.empty() &&
+           a.jointInverseTransposeNormals==b.jointInverseTransposeNormals &&
+           a.dualQuaternionSkinning==b.dualQuaternionSkinning;
 }
 
 template<std::size_t N>
@@ -100,53 +103,91 @@ void NormalizeTangent(MeshTangent& value) {
     for(int c=0;c<3;++c) value[c]=xyz[c];
 }
 
-void AddSkinSample(std::map<std::uint16_t,double>& accumulated,
-                   const MeshJointIndices& joints,const MeshJointWeights& weights,
-                   double scale) {
-    for(int i=0;i<4;++i)
-        if(weights[i]>0.0f) accumulated[joints[i]]+=scale*weights[i];
+struct SkinSample {
+    MeshJointIndices joints{},joints1{};
+    MeshJointWeights weights{},weights1{};
+    bool extended=false;
+};
+
+SkinSample SkinAt(const MeshData& mesh,std::size_t index) {
+    SkinSample sample;
+    sample.joints=mesh.jointIndices[index];
+    sample.weights=mesh.jointWeights[index];
+    sample.extended=!mesh.jointIndices1.empty();
+    if(sample.extended) {
+        sample.joints1=mesh.jointIndices1[index];
+        sample.weights1=mesh.jointWeights1[index];
+    }
+    return sample;
 }
 
-void FinalizeSkinSample(const std::map<std::uint16_t,double>& accumulated,
-                        MeshJointIndices& joints,MeshJointWeights& weights) {
+void StoreSkinSample(MeshData& mesh,std::size_t index,const SkinSample& sample) {
+    mesh.jointIndices[index]=sample.joints;
+    mesh.jointWeights[index]=sample.weights;
+    if(sample.extended) {
+        mesh.jointIndices1[index]=sample.joints1;
+        mesh.jointWeights1[index]=sample.weights1;
+    }
+}
+
+void AppendSkinSample(MeshData& mesh,const SkinSample& sample) {
+    mesh.jointIndices.push_back(sample.joints);
+    mesh.jointWeights.push_back(sample.weights);
+    if(sample.extended) {
+        mesh.jointIndices1.push_back(sample.joints1);
+        mesh.jointWeights1.push_back(sample.weights1);
+    }
+}
+
+void AddSkinSample(std::map<std::uint16_t,double>& accumulated,
+                   const SkinSample& sample,double scale) {
+    for(int i=0;i<4;++i)
+        if(sample.weights[i]>0.0f) accumulated[sample.joints[i]]+=scale*sample.weights[i];
+    if(sample.extended)
+        for(int i=0;i<4;++i)
+            if(sample.weights1[i]>0.0f) accumulated[sample.joints1[i]]+=scale*sample.weights1[i];
+}
+
+SkinSample FinalizeSkinSample(const std::map<std::uint16_t,double>& accumulated,bool extended) {
     std::vector<std::pair<std::uint16_t,double>> influences(
         accumulated.begin(),accumulated.end());
     std::sort(influences.begin(),influences.end(),[](const auto& a,const auto& b) {
         if(a.second!=b.second) return a.second>b.second;
         return a.first<b.first;
     });
-    joints={0,0,0,0};
-    weights={0.0f,0.0f,0.0f,0.0f};
-    const auto count=(std::min<std::size_t>)(4,influences.size());
+    SkinSample result;result.extended=extended;
+    const auto count=(std::min<std::size_t>)(extended?8:4,influences.size());
     double sum=0.0;
     for(std::size_t i=0;i<count;++i) sum+=influences[i].second;
     if(sum<=0.0 || !std::isfinite(sum)) {
-        joints[0]=0;
-        weights[0]=1.0f;
-        return;
+        result.joints[0]=0;
+        result.weights[0]=1.0f;
+        return result;
     }
     for(std::size_t i=0;i<count;++i) {
-        joints[i]=influences[i].first;
-        weights[i]=static_cast<float>(influences[i].second/sum);
+        if(i<4) {
+            result.joints[i]=influences[i].first;
+            result.weights[i]=static_cast<float>(influences[i].second/sum);
+        } else {
+            result.joints1[i-4]=influences[i].first;
+            result.weights1[i-4]=static_cast<float>(influences[i].second/sum);
+        }
     }
+    return result;
 }
 
-void BlendSkinSamples(const MeshJointIndices& jointsA,const MeshJointWeights& weightsA,
-                      const MeshJointIndices& jointsB,const MeshJointWeights& weightsB,
-                      double t,MeshJointIndices& joints,MeshJointWeights& weights) {
+SkinSample BlendSkinSamples(const SkinSample& a,const SkinSample& b,double t) {
     std::map<std::uint16_t,double> accumulated;
-    AddSkinSample(accumulated,jointsA,weightsA,1.0-t);
-    AddSkinSample(accumulated,jointsB,weightsB,t);
-    FinalizeSkinSample(accumulated,joints,weights);
+    AddSkinSample(accumulated,a,1.0-t);
+    AddSkinSample(accumulated,b,t);
+    return FinalizeSkinSample(accumulated,a.extended);
 }
 
-bool SkinSamplesNear(const MeshJointIndices& jointsA,const MeshJointWeights& weightsA,
-                     const MeshJointIndices& jointsB,const MeshJointWeights& weightsB,
-                     double tolerance) {
+bool SkinSamplesNear(const SkinSample& a,const SkinSample& b,double tolerance) {
+    if(a.extended!=b.extended) return false;
     std::map<std::uint16_t,double> delta;
-    AddSkinSample(delta,jointsA,weightsA,1.0);
-    for(int i=0;i<4;++i)
-        if(weightsB[i]>0.0f) delta[jointsB[i]]-=weightsB[i];
+    AddSkinSample(delta,a,1.0);
+    AddSkinSample(delta,b,-1.0);
     for(const auto& [joint,value]:delta) {
         (void)joint;
         if(std::abs(value)>tolerance) return false;
@@ -262,9 +303,7 @@ bool CanonicalizeNearBoundaryPairs(
            !AttributesNear(a.texcoords0[ia],b.texcoords0[ib],texcoordTolerance))
             return false;
         if(!a.jointIndices.empty() &&
-           !SkinSamplesNear(a.jointIndices[ia],a.jointWeights[ia],
-                            b.jointIndices[ib],b.jointWeights[ib],
-                            skinWeightTolerance))
+           !SkinSamplesNear(SkinAt(a,ia),SkinAt(b,ib),skinWeightTolerance))
             return false;
 
         MeshVertex canonical=a.vertices[ia];
@@ -293,13 +332,9 @@ bool CanonicalizeNearBoundaryPairs(
             a.texcoords0[ia]=uv; b.texcoords0[ib]=uv;
         }
         if(!a.jointIndices.empty()) {
-            MeshJointIndices joints{};
-            MeshJointWeights weights{};
-            BlendSkinSamples(a.jointIndices[ia],a.jointWeights[ia],
-                             b.jointIndices[ib],b.jointWeights[ib],
-                             0.5,joints,weights);
-            a.jointIndices[ia]=joints; b.jointIndices[ib]=joints;
-            a.jointWeights[ia]=weights; b.jointWeights[ib]=weights;
+            const auto sample=BlendSkinSamples(SkinAt(a,ia),SkinAt(b,ib),0.5);
+            StoreSkinSample(a,ia,sample);
+            StoreSkinSample(b,ib,sample);
         }
     }
     return true;
@@ -470,10 +505,7 @@ bool SplitOneSide(const MeshData& target,const MeshData& other,double positionTo
                !AttributesNear(candidate.texcoords0[localIndex],other.texcoords0[otherIndex],
                                texcoordTolerance)) return false;
             if(!candidate.jointIndices.empty() &&
-               !SkinSamplesNear(candidate.jointIndices[localIndex],
-                                candidate.jointWeights[localIndex],
-                                other.jointIndices[otherIndex],
-                                other.jointWeights[otherIndex],
+               !SkinSamplesNear(SkinAt(candidate,localIndex),SkinAt(other,otherIndex),
                                 skinWeightTolerance)) return false;
         } else {
             MeshVertex insertedVertex{};
@@ -517,16 +549,9 @@ bool SplitOneSide(const MeshData& target,const MeshData& other,double positionTo
                     return false;
             }
 
-            MeshJointIndices skinJoints{};
-            MeshJointWeights skinWeights{};
             if(!candidate.jointIndices.empty()) {
-                BlendSkinSamples(target.jointIndices[a],target.jointWeights[a],
-                                 target.jointIndices[b],target.jointWeights[b],
-                                 t,skinJoints,skinWeights);
-                if(!SkinSamplesNear(skinJoints,skinWeights,
-                                    other.jointIndices[otherIndex],
-                                    other.jointWeights[otherIndex],
-                                    skinWeightTolerance))
+                const auto interpolated=BlendSkinSamples(SkinAt(target,a),SkinAt(target,b),t);
+                if(!SkinSamplesNear(interpolated,SkinAt(other,otherIndex),skinWeightTolerance))
                     return false;
             }
 
@@ -538,10 +563,8 @@ bool SplitOneSide(const MeshData& target,const MeshData& other,double positionTo
                 candidate.tangents.push_back(other.tangents[otherIndex]);
             if(!candidate.texcoords0.empty())
                 candidate.texcoords0.push_back(other.texcoords0[otherIndex]);
-            if(!candidate.jointIndices.empty()) {
-                candidate.jointIndices.push_back(other.jointIndices[otherIndex]);
-                candidate.jointWeights.push_back(other.jointWeights[otherIndex]);
-            }
+            if(!candidate.jointIndices.empty())
+                AppendSkinSample(candidate,SkinAt(other,otherIndex));
             existing.emplace(key,localIndex);
             ++inserted;
         }
@@ -641,17 +664,10 @@ bool SplitOneSide(const MeshData& target,const MeshData& other,double positionTo
         }
         if(!candidate.jointIndices.empty()) {
             std::map<std::uint16_t,double> accumulated;
-            AddSkinSample(accumulated,candidate.jointIndices[v[0]],
-                          candidate.jointWeights[v[0]],1.0/3.0);
-            AddSkinSample(accumulated,candidate.jointIndices[v[1]],
-                          candidate.jointWeights[v[1]],1.0/3.0);
-            AddSkinSample(accumulated,candidate.jointIndices[v[2]],
-                          candidate.jointWeights[v[2]],1.0/3.0);
-            MeshJointIndices joints{};
-            MeshJointWeights weights{};
-            FinalizeSkinSample(accumulated,joints,weights);
-            candidate.jointIndices.push_back(joints);
-            candidate.jointWeights.push_back(weights);
+            AddSkinSample(accumulated,SkinAt(candidate,v[0]),1.0/3.0);
+            AddSkinSample(accumulated,SkinAt(candidate,v[1]),1.0/3.0);
+            AddSkinSample(accumulated,SkinAt(candidate,v[2]),1.0/3.0);
+            AppendSkinSample(candidate,FinalizeSkinSample(accumulated,!candidate.jointIndices1.empty()));
         }
         for(std::size_t i=0;i<perimeter.size();++i) {
             const auto a=perimeter[i],b=perimeter[(i+1)%perimeter.size()];

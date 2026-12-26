@@ -12,9 +12,9 @@
 namespace black::mesh {
 namespace {
 
-bool ValidSource(const MeshData& source) {
+bool ValidSource(const MeshData& source,bool preserveExtended) {
     if(source.indices.empty() || source.indices.size()%3!=0 ||
-       !source.jointIndices1.empty()||!source.jointWeights1.empty()||
+       (!preserveExtended&&(!source.jointIndices1.empty()||!source.jointWeights1.empty()))||
        !ValidateMeshAttributeStreams(source)) return false;
     for(const auto& vertex:source.vertices) {
         for(float value:vertex.position) if(!std::isfinite(value)) return false;
@@ -47,7 +47,8 @@ ParentBuildResult BuildParentRepresentation(
         result.error=ParentBuildError::emptySource;
         return result;
     }
-    if(!ValidSource(source)) {
+    const bool preserveExtended=options.parentClustering.preserveSecondarySkinning;
+    if(!ValidSource(source,preserveExtended)) {
         result.error=ParentBuildError::invalidSourceMesh;
         return result;
     }
@@ -55,9 +56,27 @@ ParentBuildResult BuildParentRepresentation(
         result.error=ParentBuildError::emptyChildSet;
         return result;
     }
-    if(childGeometry.RequiresExtendedSkinning() || childGeometry.sourceTriangleIds.empty()) {
+    if((!preserveExtended&&childGeometry.RequiresExtendedSkinning()) ||
+       childGeometry.sourceTriangleIds.empty()) {
         result.error=ParentBuildError::invalidChildCluster;
         return result;
+    }
+
+    // Extended child clusters must carry both exact source sidecars and the
+    // policy flags. Reject mismatches before building any output topology.
+    if(preserveExtended) {
+        const auto aligned=[&](std::size_t count,bool present) {
+            return count==(present?childGeometry.vertices.size():0u);
+        };
+        if(!aligned(childGeometry.jointIndices.size(),!source.jointIndices.empty())||
+           !aligned(childGeometry.jointWeights.size(),!source.jointWeights.empty())||
+           !aligned(childGeometry.jointIndices1.size(),!source.jointIndices1.empty())||
+           !aligned(childGeometry.jointWeights1.size(),!source.jointWeights1.empty())||
+           childGeometry.jointInverseTransposeNormals!=source.jointInverseTransposeNormals||
+           childGeometry.dualQuaternionSkinning!=source.dualQuaternionSkinning) {
+            result.error=ParentBuildError::invalidChildCluster;
+            return result;
+        }
     }
 
     const bool profile = std::getenv("BLACK_MESH_PROFILE") != nullptr;
@@ -113,6 +132,22 @@ ParentBuildResult BuildParentRepresentation(
                 result.offendingElement=childId;
                 return result;
             }
+            if(preserveExtended&&!source.jointIndices.empty()) {
+                for(std::uint32_t corner=0;corner<3;++corner) {
+                    const auto src=source.indices[static_cast<std::size_t>(sourceTriangle)*3+corner];
+                    const auto dst=static_cast<std::size_t>(cluster.vertexOffset)+
+                        childGeometry.indices[static_cast<std::size_t>(cluster.indexOffset)+3u*i+corner];
+                    if(childGeometry.jointIndices[dst]!=source.jointIndices[src]||
+                       childGeometry.jointWeights[dst]!=source.jointWeights[src]||
+                       (!source.jointIndices1.empty()&&
+                        (childGeometry.jointIndices1[dst]!=source.jointIndices1[src]||
+                         childGeometry.jointWeights1[dst]!=source.jointWeights1[src]))) {
+                        result.error=ParentBuildError::invalidChildCluster;
+                        result.offendingElement=childId;
+                        return result;
+                    }
+                }
+            }
             represented.push_back(sourceTriangle);
         }
     }
@@ -140,6 +175,10 @@ ParentBuildResult BuildParentRepresentation(
         return result;
     }
     MeshData group;
+    if(preserveExtended) {
+        group.jointInverseTransposeNormals=source.jointInverseTransposeNormals;
+        group.dualQuaternionSkinning=source.dualQuaternionSkinning;
+    }
     std::vector<std::vector<std::uint32_t>> groupAncestry;
     std::map<std::uint32_t,std::uint32_t> remap;
     group.indices.reserve(represented.size()*3);
@@ -171,6 +210,10 @@ ParentBuildResult BuildParentRepresentation(
                 if(!source.jointIndices.empty()) {
                     group.jointIndices.push_back(source.jointIndices[sourceVertex]);
                     group.jointWeights.push_back(source.jointWeights[sourceVertex]);
+                    if(!source.jointIndices1.empty()) {
+                        group.jointIndices1.push_back(source.jointIndices1[sourceVertex]);
+                        group.jointWeights1.push_back(source.jointWeights1[sourceVertex]);
+                    }
                 }
                 found=remap.emplace(sourceVertex,local).first;
             }

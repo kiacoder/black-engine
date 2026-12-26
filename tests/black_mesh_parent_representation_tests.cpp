@@ -129,6 +129,60 @@ int main() {
           parent.geometricErrorUpperBound==repeated.geometricErrorUpperBound,
           "parent representation is deterministic regardless of child input order");
 
+    // Explicit extended pipeline opt-in: lossless child sidecars must match
+    // the source corner exactly, and QEM's reduced parent must preserve them.
+    auto eightSource=source;
+    eightSource.jointIndices.assign(source.vertices.size(),{0,1,2,3});
+    eightSource.jointWeights.assign(source.vertices.size(),{.125f,.125f,.125f,.125f});
+    eightSource.jointIndices1.assign(source.vertices.size(),{4,5,6,7});
+    eightSource.jointWeights1.assign(source.vertices.size(),{.125f,.125f,.125f,.125f});
+    eightSource.dualQuaternionSkinning=true;
+    auto eightLeafOptions=leafOptions;
+    eightLeafOptions.preserveSecondarySkinning=true;
+    auto eightOptions=options;
+    eightOptions.parentClustering.preserveSecondarySkinning=true;
+    ClusteredMesh eightLeaves;
+    const auto eightBuilt=BuildClusters(eightSource,eightLeaves,eightLeafOptions);
+    ParentRepresentation eightParent;
+    const auto eightResult=BuildParentRepresentation(eightSource,eightLeaves,childIds,eightParent,eightOptions);
+    Check(eightBuilt&&eightResult&&eightResult.parentTriangleCount==64&&
+          eightParent.parentMesh.dualQuaternionSkinning&&eightParent.parentGeometry.dualQuaternionSkinning&&
+          black::ValidateMeshAttributeStreams(eightParent.parentMesh),
+          "extended parent opt-in reduces 128 to 64 and carries skinning policy");
+    const auto& pm=eightParent.parentMesh;
+    const auto& pg=eightParent.parentGeometry;
+    if(eightResult&&pg.jointIndices1.size()==pg.vertices.size()&&pg.jointWeights1.size()==pg.vertices.size()&&
+       pm.jointIndices1.size()==pm.vertices.size()&&pm.jointWeights1.size()==pm.vertices.size()) {
+        for(const auto& cluster:pg.clusters) {
+            for(std::size_t t=0;t<cluster.triangleCount;++t) {
+                const auto tri=pg.sourceTriangleIds[cluster.sourceTriangleOffset+t];
+                for(std::size_t c=0;c<3;++c) {
+                    const auto src=pm.indices[tri*3+c];
+                    const auto dst=cluster.vertexOffset+pg.indices[cluster.indexOffset+t*3+c];
+                    Check(pg.jointIndices[dst]==pm.jointIndices[src]&&pg.jointWeights[dst]==pm.jointWeights[src]&&
+                          pg.jointIndices1[dst]==pm.jointIndices1[src]&&pg.jointWeights1[dst]==pm.jointWeights1[src]&&
+                          pg.jointWeights1[dst]==black::MeshJointWeights{.125f,.125f,.125f,.125f},
+                          "parent clustered corner preserves all eight weights");
+                }
+            }
+        }
+        Check(!pg.indices.empty(),"parent clustered corner proof executed");
+    } else Check(false,"eight-slot parent arrays aligned");
+    ParentRepresentation eightSentinel;eightSentinel.childClusterIds={777};
+    Check(BuildParentRepresentation(eightSource,eightLeaves,childIds,eightSentinel,options).error==
+          ParentBuildError::invalidSourceMesh&&eightSentinel.childClusterIds==std::vector<std::uint32_t>{777},
+          "legacy parent mode refuses extended source without publication");
+    if(eightBuilt&&!eightLeaves.jointIndices1.empty()) {
+        auto wrongCorner=eightLeaves;
+        wrongCorner.jointIndices1[0][0]=42;
+        Check(BuildParentRepresentation(eightSource,wrongCorner,childIds,eightSentinel,eightOptions).error==
+              ParentBuildError::invalidChildCluster&&eightSentinel.childClusterIds==std::vector<std::uint32_t>{777},
+              "mismatched extended child corner rejected transactionally");
+        auto missingSidecar=eightLeaves;missingSidecar.jointWeights1.pop_back();
+        Check(BuildParentRepresentation(eightSource,missingSidecar,childIds,eightSentinel,eightOptions).error==
+              ParentBuildError::invalidChildCluster&&eightSentinel.childClusterIds==std::vector<std::uint32_t>{777},
+              "misaligned secondary parent input rejected transactionally");
+    }
     ParentRepresentation sentinel;
     sentinel.childClusterIds={777};
     auto extendedChild=leaves;
