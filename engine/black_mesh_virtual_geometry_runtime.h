@@ -23,6 +23,13 @@ struct BlackMeshResidentDrawBatch {
     BlackMeshPackedPageLayoutV1 packedLayout{};
     std::vector<std::uint32_t> clusterIds;
     std::vector<rhi::DrawIndexedIndirectArgs> arguments;
+    rhi::BufferHandle jointIndices1{};
+    rhi::BufferHandle jointWeights1{};
+    bool extendedSkinning=false;
+    bool jointInverseTransposeNormals=false;
+    bool dualQuaternionSkinning=false;
+    BlackMeshPackedPageLayoutV2 packedLayoutV2{};
+    std::array<std::uint64_t,10> streamBytes{};
 };
 
 enum class BlackMeshDrawPlanResult : std::uint8_t {
@@ -30,6 +37,7 @@ enum class BlackMeshDrawPlanResult : std::uint8_t {
     missingResidency,
     invalidCluster,
     allocationFailed,
+    unsupportedSkinning,
 };
 
 class BlackMeshVirtualGeometryRuntime {
@@ -44,6 +52,9 @@ public:
         // Recently visible pages stay warm (but not protected) for a short
         // grace window. They are never reloaded solely for warmth.
         std::uint32_t temporalWarmFrames = 3;
+        // Opt-in staging for a consumer that understands all ten streams;
+        // does not independently enable animated rasterization.
+        bool allowExtendedPageUpload=false;
     };
 
     enum class RequestResult : std::uint8_t {
@@ -102,7 +113,8 @@ public:
     BlackMeshDrawPlanResult BuildResidentDrawPlan(
         std::span<const std::uint32_t> clusterIds,
         std::uint64_t frameSerial,
-        std::vector<BlackMeshResidentDrawBatch>& output);
+        std::vector<BlackMeshResidentDrawBatch>& output,
+        bool allowExtendedDrawPlan=false);
 
     std::uint32_t CpuReadyPages() const noexcept {
         return cpu_.ReadyPageCount();

@@ -262,6 +262,8 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
     const std::uint64_t materialBytes =
         static_cast<std::uint64_t>(payload.geometry.triangleMaterialIds.size()) *
         sizeof(std::uint32_t);
+    const std::array<std::uint64_t,10> streamBytes{vertexBytes,indexBytes,normalBytes,tangentBytes,
+        texcoordBytes,jointIndexBytes,jointWeightBytes,materialBytes,jointIndex1Bytes,jointWeight1Bytes};
     std::uint64_t gpuBytes = 0;
     const auto addGpuBytes = [&](std::uint64_t bytes) {
         std::uint64_t next = 0u;
@@ -390,7 +392,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
         if(!buffer)return {BlackMeshGpuPageError::allocationFailed};
         PendingPage pending;pending.id=pageId;
         auto& e=pending.entry;e.packedBuffer=buffer;e.packedLayout=packedLayout;
-        e.packedLayoutV2=packedLayoutV2;e.extendedSkinning=extended;
+        e.packedLayoutV2=packedLayoutV2;e.extendedSkinning=extended;e.streamBytes=streamBytes;
         e.jointInverseTransposeNormals=layout_.jointInverseTransposeNormals;
         e.dualQuaternionSkinning=layout_.dualQuaternionSkinning;
         e.vertices=e.indices=buffer;
@@ -506,7 +508,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
     entry.tangents=tangents;entry.texcoords0=texcoords0;
     entry.jointIndices=jointIndices;entry.jointWeights=jointWeights;
     entry.jointIndices1=jointIndices1;entry.jointWeights1=jointWeights1;
-    entry.extendedSkinning=extended;
+    entry.extendedSkinning=extended;entry.streamBytes=streamBytes;
     entry.jointInverseTransposeNormals=layout_.jointInverseTransposeNormals;
     entry.dualQuaternionSkinning=layout_.dualQuaternionSkinning;
     entry.triangleMaterialIds=triangleMaterialIds;
@@ -648,7 +650,7 @@ BlackMeshGpuPageView BlackMeshGpuPageCache::PageView(
         static_cast<std::uint32_t>(e.draws.size()),
         e.gpuBytes, e.pinned,e.packedBuffer,e.packedLayout,
         e.jointIndices1,e.jointWeights1,e.extendedSkinning,
-        e.jointInverseTransposeNormals,e.dualQuaternionSkinning,e.packedLayoutV2
+        e.jointInverseTransposeNormals,e.dualQuaternionSkinning,e.packedLayoutV2,e.streamBytes
     };
 }
 

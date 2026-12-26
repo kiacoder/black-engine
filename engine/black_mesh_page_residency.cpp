@@ -194,10 +194,13 @@ BlackMeshPageLayoutResult BuildBlackMeshPinnedFallbackClusterSet(
 BlackMeshPageLayoutResult BuildBlackMeshRefinementPrefetchMap(
     const GpuLodHierarchy& hierarchy,
     const BlackMeshPageLayout& layout,
-    BlackMeshRefinementPrefetchMap& output) {
+    BlackMeshRefinementPrefetchMap& output,bool allowExtendedCpuLayout) {
     BlackMeshPageLayoutResult result;
-    if (!ValidateGpuLodHierarchy(hierarchy) ||
+    if (!ValidateGpuLodHierarchy(hierarchy,allowExtendedCpuLayout) ||
         !ValidLayout(layout) ||
+        layout.extendedSkinning!=hierarchy.geometry.RequiresExtendedSkinning() ||
+        layout.jointInverseTransposeNormals!=hierarchy.geometry.jointInverseTransposeNormals ||
+        layout.dualQuaternionSkinning!=hierarchy.geometry.dualQuaternionSkinning ||
         layout.clusterToPage.size() != hierarchy.geometry.clusters.size()) {
         result.error = BlackMeshPageLayoutError::invalidHierarchy;
         return result;

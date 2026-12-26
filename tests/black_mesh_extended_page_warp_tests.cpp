@@ -1,5 +1,10 @@
 // Software-only Direct3D12 WARP qualification; never select a physical adapter.
 #include "black_mesh_gpu_page_cache.h"
+#include "black_mesh_virtual_geometry_runtime.h"
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <thread>
 #include <array>
 #include <cstring>
 #include <iostream>
@@ -96,6 +101,152 @@ bool ExactReadback(IDevice& device,const BlackMeshGpuPageView& view,const BlackM
     }
     device.Destroy(read);return ok;
 }
+
+// Actual cooked BSX, independent disk page reads, GPU uploads, and the
+// consumer-facing resident draw plan on the same verified WARP device.
+bool ExactBatchSkin(IDevice& device,const BlackMeshResidentDrawBatch& batch,const BlackMeshPagePayload& page) {
+    const auto& g=page.geometry;
+    if(!batch.extendedSkinning || !batch.dualQuaternionSkinning || batch.jointInverseTransposeNormals ||
+       !batch.jointIndices || !batch.jointWeights || !batch.jointIndices1 || !batch.jointWeights1) return false;
+    const std::array<BufferHandle,4> handles{batch.jointIndices,batch.jointWeights,batch.jointIndices1,batch.jointWeights1};
+    const std::array<const void*,4> data{g.jointIndices.data(),g.jointWeights.data(),g.jointIndices1.data(),g.jointWeights1.data()};
+    const std::array<std::size_t,4> slots{5,6,8,9};
+    const std::array<std::uint64_t,4> sizes{g.jointIndices.size()*sizeof(MeshJointIndices),
+        g.jointWeights.size()*sizeof(MeshJointWeights),g.jointIndices1.size()*sizeof(MeshJointIndices),
+        g.jointWeights1.size()*sizeof(MeshJointWeights)};
+    std::uint64_t total=0;
+    for(std::size_t i=0;i<4;++i){
+        if(!sizes[i] || batch.streamBytes[slots[i]]!=sizes[i])return false;
+        total+=sizes[i];
+    }
+    if(batch.streamBytes[0]!=g.vertices.size()*sizeof(MeshVertex) ||
+       batch.streamBytes[1]!=g.indices.size()*sizeof(std::uint32_t) ||
+       (batch.packedBuffer && (batch.packedLayout.bytes!=0 || !batch.packedLayoutV2.bytes)))return false;
+    BufferDesc d{};d.sizeBytes=total;d.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    d.residency=MemoryResidency::Readback;
+    const auto read=device.CreateBuffer(d);
+    if(!read)return false;
+    const auto cmd=device.BeginCommandList();
+    bool copied=cmd&&device.TransitionBuffer(cmd,read,BufferState::CopyDestination);
+    std::uint64_t dest=0;
+    for(std::size_t i=0;copied&&i<4;++i) {
+        const auto srcOffset=batch.packedBuffer?batch.packedLayoutV2.streams[slots[i]].offset:0;
+        copied=device.TransitionBuffer(cmd,handles[i],BufferState::CopySource)&&
+               device.CopyBuffer(cmd,handles[i],srcOffset,read,dest,sizes[i]);
+        dest+=sizes[i];
+    }
+    copied=copied&&device.TransitionBuffer(cmd,read,BufferState::HostRead);
+    if(!copied){if(cmd)device.AbortCommandList(cmd);device.Destroy(read);return false;}
+    device.EndCommandList(cmd);
+    const auto serial=device.Submit(cmd);
+    std::vector<std::uint8_t> actual(static_cast<std::size_t>(total));
+    bool ok=serial&&device.WaitForValue(serial)&&device.ReadBuffer(read,0,actual.data(),actual.size());
+    dest=0;
+    for(std::size_t i=0;ok&&i<4;++i){ok=std::memcmp(actual.data()+dest,data[i],static_cast<std::size_t>(sizes[i]))==0;dest+=sizes[i];}
+    device.Destroy(read);return ok;
+}
+
+bool RunResidentBatches(IDevice& device) {
+    MeshData source;
+    constexpr std::uint32_t width=8,height=8;
+    for(std::uint32_t y=0;y<=height;++y)for(std::uint32_t x=0;x<=width;++x) {
+        source.vertices.push_back({{float(x),float(y),0.f},{.3f,.6f,.9f}});
+        source.normals.push_back({0.f,0.f,1.f});
+        source.tangents.push_back({1.f,0.f,0.f,1.f});
+        source.texcoords0.push_back({float(x)/width,float(y)/height});
+        source.jointIndices.push_back({0,1,2,3});
+        source.jointWeights.push_back({.125f,.125f,.125f,.125f});
+        source.jointIndices1.push_back({4,5,6,7});
+        source.jointWeights1.push_back({.125f,.125f,.125f,.125f});
+    }
+    for(std::uint32_t y=0;y<height;++y)for(std::uint32_t x=0;x<width;++x) {
+        const auto a=y*(width+1)+x,b=a+1,c=a+width+1,d=c+1;
+        source.indices.insert(source.indices.end(),{a,b,d,a,d,c});
+    }
+    source.dualQuaternionSkinning=true;
+    RecursiveSpatialLodOptions options;
+    options.maximumLevels=2;options.minimumTriangles=8;
+    options.mergedClustering.maxTrianglesPerCluster=16;
+    options.mergedClustering.preserveSecondarySkinning=true;
+    options.spatial.maximumTrianglesPerGroup=32;options.spatial.targetTriangleRatio=.6;
+    options.spatial.parent.parentClustering.maxTrianglesPerCluster=16;
+    options.spatial.parent.parentClustering.preserveSecondarySkinning=true;
+    options.spatial.parent.geometricError.subdivisionDepth=2;
+    RecursiveSpatialLodHierarchy recursive;
+    std::vector<RecursiveSpatialLodGroupLink> links;
+    GpuLodHierarchy atlas;
+    BlackMeshPageLayout layout;
+    BlackMeshPageLayoutOptions pageOptions;pageOptions.targetPageBytes=2048;pageOptions.preserveSecondarySkinning=true;
+    if(!BuildRecursiveSpatialLodHierarchy(source,recursive,options) ||
+       !BuildRecursiveSpatialLodGroupLinks(recursive,links) ||
+       !BuildGpuLodHierarchy(recursive,links,atlas,true) ||
+       !BuildBlackMeshPageLayout(atlas,layout,pageOptions)) return false;
+    std::vector<std::uint32_t> fallback;
+    BlackMeshRefinementPrefetchMap refinement;
+    if(!BuildBlackMeshPinnedFallbackClusterSet(atlas,layout,fallback,true) || fallback.empty() ||
+       BuildBlackMeshRefinementPrefetchMap(atlas,layout,refinement) ||
+       !BuildBlackMeshRefinementPrefetchMap(atlas,layout,refinement,true) ||
+       refinement.clusterOffsets.size()!=atlas.geometry.clusters.size()+1) return false;
+    const auto token=std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto path=std::filesystem::temp_directory_path()/("black_mesh_warp_batch_"+std::to_string(token)+".bsx");
+    struct Cleanup{std::filesystem::path path;~Cleanup(){std::error_code e;std::filesystem::remove(path,e);}} cleanup{path};
+    std::string error;
+    if(!WriteBlackMeshAsset(path.wstring(),source,atlas,error,&layout))return false;
+    MappedBsxAsset mapped;
+    if(!mapped.Open(path.wstring(),error))return false;
+    BlackMeshRuntimeAsset loaded;
+    if(!LoadBlackMeshRuntimeAsset(mapped,loaded,error,true)||!loaded.pageLayout)return false;
+    std::vector<BlackMeshPageFileRange> ranges(layout.pages.size());
+    for(std::uint32_t id=0;id<ranges.size();++id)
+        if(!GetBlackMeshPagePayloadFileRange(mapped,*loaded.pageLayout,id,ranges[id],error))return false;
+    BlackMeshVirtualGeometryRuntime runtime;
+    BlackMeshVirtualGeometryRuntime::Options opts;
+    opts.cpuBudgetBytes=layout.totalPayloadBytes;opts.gpuBudgetBytes=2u*1024u*1024u;
+    opts.packGpuPageStreams=true;opts.prefetchRadiusPages=0;
+    if(runtime.Initialize(device,path.wstring(),*loaded.pageLayout,ranges,opts,error))return false;
+    opts.allowExtendedPageUpload=true;
+    if(!runtime.Initialize(device,path.wstring(),*loaded.pageLayout,ranges,opts,error))return false;
+    std::uint64_t frame=0;
+    const auto await=[&](auto ready){
+        for(unsigned i=0;i<2000;++i){runtime.Pump(++frame);if(ready())return true;std::this_thread::sleep_for(std::chrono::milliseconds(1));}
+        return false;
+    };
+    if(!await([&](){return runtime.FallbackReady();})){
+        std::cerr<<"fallback: "<<runtime.LastError()<<'\n';return false;
+    }
+    std::vector<BlackMeshResidentDrawBatch> plan;
+    if(runtime.BuildResidentDrawPlan(fallback,++frame,plan)!=BlackMeshDrawPlanResult::unsupportedSkinning || !plan.empty())return false;
+    if(runtime.BuildResidentDrawPlan(fallback,++frame,plan,true)!=BlackMeshDrawPlanResult::ready || plan.empty())return false;
+    auto fine=UINT32_MAX;
+    for(std::uint32_t id=0;id<layout.pages.size();++id)if(!layout.pages[id].pinned){fine=id;break;}
+    if(fine==UINT32_MAX)return false;
+    const auto cluster=layout.pageClusterIds[layout.pages[fine].firstClusterRef];
+    if(runtime.BuildResidentDrawPlan(std::span(&cluster,1),++frame,plan,true)!=BlackMeshDrawPlanResult::missingResidency || !plan.empty())return false;
+    const auto queued=runtime.RequestCluster(cluster,++frame,false);
+    if(queued==BlackMeshVirtualGeometryRuntime::RequestResult::failed ||
+       !await([&](){return runtime.IsClusterReady(cluster);}))return false;
+    auto wanted=fallback;wanted.push_back(cluster);wanted.push_back(cluster);
+    std::reverse(wanted.begin(),wanted.end());
+    if(runtime.BuildResidentDrawPlan(wanted,++frame,plan,true)!=BlackMeshDrawPlanResult::ready)return false;
+    std::size_t draws=0,vertices=0;
+    for(const auto& batch:plan) {
+        BlackMeshPagePayload page;
+        if(!LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,batch.pageId,page,error) ||
+           !ExactBatchSkin(device,batch,page))return false;
+        if(batch.arguments.size()!=batch.clusterIds.size())return false;
+        for(std::size_t i=0;i<batch.clusterIds.size();++i) {
+            const auto* draw=runtime.ClusterDraw(batch.clusterIds[i]);
+            const auto& arg=batch.arguments[i];
+            if(!draw || arg.indexCountPerInstance!=draw->indexCount || arg.firstIndex!=draw->firstIndex ||
+               arg.vertexOffset!=draw->vertexOffset)return false;
+        }
+        draws+=batch.clusterIds.size();vertices+=page.geometry.vertices.size();
+    }
+    if(draws!=fallback.size()+1 || runtime.FailureCount()!=0)return false;
+    std::cout<<"WARP streamed batch plan: "<<plan.size()<<" pages, "<<draws<<" unique draws, "
+             <<vertices<<" vertices; both joint pairs read back exactly\n";
+    runtime.Stop();mapped.Close();return true;
+}
 }
 
 int main() {
@@ -142,6 +293,7 @@ int main() {
           cache.WaitPageReady(0)&&ExactReadback(*device,cache.PageView(0),p0,false),
           "tight budget uses ten separate buffers, not lossy packed fallback");
     cache.Reset();
+    Check(RunResidentBatches(*device),"actual paged BSX to resident extended batch plan");
     if(failures)return 1;
     std::cout<<"PASS: WARP eight-influence page upload, 10 streams; separate "<<gpuBytes
              <<" bytes, packed "<<packedBytes<<" bytes; fence, evict/reload, exact readback\n";

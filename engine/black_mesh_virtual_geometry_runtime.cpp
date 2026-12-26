@@ -33,7 +33,8 @@ bool BlackMeshVirtualGeometryRuntime::Initialize(
         return false;
     }
 
-    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes,options.packGpuPageStreams);
+    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes,
+        options.packGpuPageStreams,options.allowExtendedPageUpload);
     if (!gpuResult) {
         error = BlackMeshGpuPageErrorMessage(gpuResult.error);
         Stop();
@@ -394,10 +395,12 @@ std::uint32_t BlackMeshVirtualGeometryRuntime::TemporalWarmResidentPages() const
 BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
     std::span<const std::uint32_t> clusterIds,
     std::uint64_t frameSerial,
-    std::vector<BlackMeshResidentDrawBatch>& output) {
+    std::vector<BlackMeshResidentDrawBatch>& output,bool allowExtendedDrawPlan) {
     output.clear();
     if (!initialized_)
         return BlackMeshDrawPlanResult::missingResidency;
+    if(layout_.extendedSkinning && !allowExtendedDrawPlan)
+        return BlackMeshDrawPlanResult::unsupportedSkinning;
 
     struct Requested {
         std::uint32_t pageId = 0;
@@ -435,7 +438,14 @@ BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
         for (const auto& item : requested) {
             if (output.empty() || output.back().pageId != item.pageId) {
                 const auto view = gpu_.PageView(item.pageId);
-                if (!view.vertices || !view.indices) {
+                if (!view.vertices || !view.indices ||
+                    view.extendedSkinning!=layout_.extendedSkinning ||
+                    (layout_.extendedSkinning &&
+                     (!view.jointIndices || !view.jointWeights || !view.jointIndices1 || !view.jointWeights1 ||
+                      !view.streamBytes[8] || !view.streamBytes[9] ||
+                      view.jointInverseTransposeNormals!=layout_.jointInverseTransposeNormals ||
+                      view.dualQuaternionSkinning!=layout_.dualQuaternionSkinning ||
+                      (view.packedBuffer && !view.packedLayoutV2.bytes)))) {
                     output.clear();
                     return BlackMeshDrawPlanResult::missingResidency;
                 }
@@ -450,6 +460,12 @@ BlackMeshDrawPlanResult BlackMeshVirtualGeometryRuntime::BuildResidentDrawPlan(
                 batch.jointWeights = view.jointWeights;
                 batch.triangleMaterialIds = view.triangleMaterialIds;
                 batch.packedBuffer=view.packedBuffer;batch.packedLayout=view.packedLayout;
+                batch.jointIndices1=view.jointIndices1;batch.jointWeights1=view.jointWeights1;
+                batch.extendedSkinning=view.extendedSkinning;
+                batch.jointInverseTransposeNormals=view.jointInverseTransposeNormals;
+                batch.dualQuaternionSkinning=view.dualQuaternionSkinning;
+                batch.packedLayoutV2=view.packedLayoutV2;
+                batch.streamBytes=view.streamBytes;
                 output.push_back(std::move(batch));
             }
 

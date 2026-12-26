@@ -78,7 +78,7 @@ struct BlackMeshRefinementPrefetchMap {
 BlackMeshPageLayoutResult BuildBlackMeshRefinementPrefetchMap(
     const GpuLodHierarchy& hierarchy,
     const BlackMeshPageLayout& layout,
-    BlackMeshRefinementPrefetchMap& output);
+    BlackMeshRefinementPrefetchMap& output,bool allowExtendedCpuLayout=false);
 
 enum class BlackMeshPageState : std::uint8_t {
     nonResident,

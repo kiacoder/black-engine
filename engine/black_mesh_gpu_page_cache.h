@@ -59,6 +59,8 @@ struct BlackMeshGpuPageView {
     bool jointInverseTransposeNormals=false;
     bool dualQuaternionSkinning=false;
     BlackMeshPackedPageLayoutV2 packedLayoutV2{};
+    // Logical byte extents are available even when buffers are separate.
+    std::array<std::uint64_t,10> streamBytes{};
 };
 
 enum class BlackMeshGpuPageError : std::uint8_t {
@@ -148,6 +150,7 @@ private:
         bool jointInverseTransposeNormals=false;
         bool dualQuaternionSkinning=false;
         BlackMeshPackedPageLayoutV2 packedLayoutV2{};
+        std::array<std::uint64_t,10> streamBytes{};
         std::vector<BlackMeshGpuClusterDraw> draws;
         std::uint64_t gpuBytes = 0;
         std::uint64_t lastTouch = 0;

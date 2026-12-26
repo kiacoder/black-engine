@@ -1166,7 +1166,7 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     add_test(NAME rhi_d3d12_arena_recovery COMMAND rhi_d3d12_cache_lifetime_tests --arena-recovery-only)
     set_tests_properties(rhi_d3d12_arena_recovery PROPERTIES TIMEOUT 45 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
     add_executable(black_mesh_extended_page_warp_tests tests/black_mesh_extended_page_warp_tests.cpp)
-    target_link_libraries(black_mesh_extended_page_warp_tests PRIVATE black_mesh_gpu_page_cache black_rhi)
+    target_link_libraries(black_mesh_extended_page_warp_tests PRIVATE black_mesh_virtual_geometry_runtime black_mesh_gpu_page_cache black_rhi)
     add_test(NAME black_mesh_extended_page_warp COMMAND black_mesh_extended_page_warp_tests)
     set_tests_properties(black_mesh_extended_page_warp PROPERTIES
         TIMEOUT 90 RUN_SERIAL TRUE LABELS "software-graphics"
