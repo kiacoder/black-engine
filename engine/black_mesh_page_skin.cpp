@@ -129,7 +129,10 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         const std::uint32_t flags=1u|(batch.tangents?2u:0u)|(batch.jointInverseTransposeNormals?8u:0u)|
                                   (batch.dualQuaternionSkinning?16u:0u);
         const std::array<std::uint32_t,4> meta{static_cast<std::uint32_t>(count),flags,static_cast<std::uint32_t>(palette.size()),0u};
-        const auto packedBytes=(4u+count*29u)*4u,paletteBytes=prepared.palette.size()*4u;
+        // The serialized count is uint64_t while vector::size_type is
+        // 32-bit on WASM. Keep both buffer byte extents explicitly 64-bit.
+        const std::uint64_t packedBytes=(4u+count*29u)*4u;
+        const std::uint64_t paletteBytes=static_cast<std::uint64_t>(prepared.palette.size())*4u;
         Temporary temp{device_};
         auto& m=temp.handles[0];auto& packed=temp.handles[1];auto& p=temp.handles[2];auto& status=temp.handles[3];
         m=Create(device_,sizeof(meta),read,meta.data());
