@@ -20,6 +20,7 @@ bool ClusterPayloadBytes(const GpuLodHierarchy& hierarchy,
                          const MeshCluster& cluster,
                          std::uint64_t& output) noexcept {
     const auto& geometry = hierarchy.geometry;
+    if (geometry.RequiresExtendedSkinning()) return false;
     std::uint64_t bytes = sizeof(MeshCluster);
     auto addProduct = [&](std::uint64_t count,
                           std::uint64_t stride) {

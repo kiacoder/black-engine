@@ -131,6 +131,13 @@ int main() {
 
     ParentRepresentation sentinel;
     sentinel.childClusterIds={777};
+    auto extendedChild=leaves;
+    extendedChild.jointIndices1.assign(extendedChild.vertices.size(),{8,9,10,11});
+    extendedChild.jointWeights1.assign(extendedChild.vertices.size(),{0,0,0,0});
+    result=BuildParentRepresentation(source,extendedChild,childIds,sentinel,options);
+    Check(result.error==ParentBuildError::invalidChildCluster&&
+          sentinel.childClusterIds==std::vector<std::uint32_t>{777},
+          "parent conversion refuses unsupported secondary sidecars without publication");
     auto invalidChildren=std::vector<std::uint32_t>{0,0};
     result=BuildParentRepresentation(source,leaves,invalidChildren,sentinel,options);
     Check(result.error==ParentBuildError::invalidChildCluster &&

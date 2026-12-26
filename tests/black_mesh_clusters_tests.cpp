@@ -207,6 +207,77 @@ int main() {
           black::mesh::BuildClusters(extended,rejected).error==black::mesh::ClusterBuildError::invalidAttributeData&&
           black::mesh::BuildConnectedClusters(extended,rejected).error==black::mesh::ClusterBuildError::invalidAttributeData,
           "legacy clustering explicitly rejects secondary influences");
+    // Explicit lossless CPU-only contract. Each source vertex has distinct
+    // joint IDs, all eight nonzero weights, and exact original corner identity.
+    auto eight=MakeWavyGrid(18);
+    eight.dualQuaternionSkinning=true;
+    for(std::size_t i=0;i<eight.vertices.size();++i) {
+        const auto j=static_cast<std::uint16_t>(i*8);
+        eight.jointIndices.push_back({j,static_cast<std::uint16_t>(j+1),
+            static_cast<std::uint16_t>(j+2),static_cast<std::uint16_t>(j+3)});
+        eight.jointIndices1.push_back({static_cast<std::uint16_t>(j+4),static_cast<std::uint16_t>(j+5),
+            static_cast<std::uint16_t>(j+6),static_cast<std::uint16_t>(j+7)});
+        eight.jointWeights.push_back({.25f,.125f,.0625f,.0625f});
+        eight.jointWeights1.push_back({.0625f,.0625f,.125f,.25f});
+    }
+    const auto exactClusteredSkin=[&](const black::mesh::ClusteredMesh& c) {
+        if(!c.RequiresExtendedSkinning()||!c.dualQuaternionSkinning||c.jointInverseTransposeNormals||
+           c.jointIndices.size()!=c.vertices.size()||c.jointWeights.size()!=c.vertices.size()||
+           c.jointIndices1.size()!=c.vertices.size()||c.jointWeights1.size()!=c.vertices.size()||
+           c.indices.size()!=eight.indices.size()||c.sourceTriangleIds.size()!=eight.indices.size()/3)
+            return false;
+        std::vector<unsigned> seen(eight.indices.size()/3,0);
+        std::size_t corners=0;
+        for(const auto& cluster:c.clusters) {
+            if(cluster.vertexOffset>c.vertices.size()||cluster.vertexCount>c.vertices.size()-cluster.vertexOffset||
+               cluster.indexOffset>c.indices.size()||cluster.indexCount>c.indices.size()-cluster.indexOffset||
+               cluster.sourceTriangleOffset>c.sourceTriangleIds.size()||
+               cluster.triangleCount>c.sourceTriangleIds.size()-cluster.sourceTriangleOffset||
+               cluster.indexCount!=cluster.triangleCount*3u) return false;
+            for(std::size_t t=0;t<cluster.triangleCount;++t) {
+                const auto tri=c.sourceTriangleIds[cluster.sourceTriangleOffset+t];
+                if(tri>=seen.size()||++seen[tri]!=1) return false;
+                for(std::size_t k=0;k<3;++k) {
+                    const auto local=c.indices[cluster.indexOffset+t*3+k];
+                    if(local>=cluster.vertexCount) return false;
+                    const auto v=cluster.vertexOffset+local, old=eight.indices[tri*3u+k];
+                    if(c.jointIndices[v]!=eight.jointIndices[old]||c.jointWeights[v]!=eight.jointWeights[old]||
+                       c.jointIndices1[v]!=eight.jointIndices1[old]||c.jointWeights1[v]!=eight.jointWeights1[old]||
+                       std::memcmp(&c.vertices[v],&eight.vertices[old],sizeof(black::MeshVertex))!=0)
+                        return false;
+                    ++corners;
+                }
+            }
+        }
+        return corners==eight.indices.size()&&std::all_of(seen.begin(),seen.end(),[](auto n){return n==1;});
+    };
+    black::mesh::ClusterBuildOptions eightOptions;
+    eightOptions.maxTrianglesPerCluster=32;
+    eightOptions.preserveSecondarySkinning=true;
+    black::mesh::ClusteredMesh spatialEight,fastEight,connectedEight,linearEight;
+    check(black::ValidateMeshAttributeStreams(eight)&&
+          black::mesh::BuildClusters(eight,spatialEight,eightOptions)&&exactClusteredSkin(spatialEight),
+          "spatial cluster CPU opt-in preserves all eight weights at every source corner");
+    eightOptions.fastMortonBuilder=true;
+    check(black::mesh::BuildClusters(eight,fastEight,eightOptions)&&exactClusteredSkin(fastEight)&&
+          spatialEight.jointIndices1==fastEight.jointIndices1&&spatialEight.jointWeights1==fastEight.jointWeights1&&
+          spatialEight.indices==fastEight.indices&&spatialEight.sourceTriangleIds==fastEight.sourceTriangleIds,
+          "fast Morton remap preserves exact secondary streams and stable order");
+    eightOptions.fastMortonBuilder=false;
+    eightOptions.spatialSort=false;
+    check(black::mesh::BuildClusters(eight,linearEight,eightOptions)&&exactClusteredSkin(linearEight),
+          "unsorted remap preserves exact secondary streams");
+    eightOptions.spatialSort=true;
+    check(black::mesh::BuildConnectedClusters(eight,connectedEight,eightOptions)&&exactClusteredSkin(connectedEight),
+          "connected clustering preserves exact secondary streams");
+    auto malformedEight=eight;malformedEight.jointWeights1.pop_back();
+    check(black::mesh::BuildClusters(malformedEight,rejected,eightOptions).error==black::mesh::ClusterBuildError::invalidAttributeData&&
+          black::mesh::BuildConnectedClusters(malformedEight,rejected,eightOptions).error==black::mesh::ClusterBuildError::invalidAttributeData,
+          "explicit opt-in still rejects malformed secondary streams");
+    black::MeshData rejectedRaster;
+    check(!black::mesh::PackNativeClusterRasterV1(eight,spatialEight,rejectedRaster),
+          "unsupported native raster cannot silently drop eight-influence sidecars");
+    std::cout<<"Eight-influence cluster corner checks: "<<eight.indices.size()<<" per builder mode\n";
     black::mesh::ClusteredMesh clustered, second;
     auto result = black::mesh::BuildClusters(grid, clustered);
     check(static_cast<bool>(result), "build spatial clusters from grid");

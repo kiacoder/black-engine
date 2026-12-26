@@ -95,6 +95,7 @@ bool ExpectedClusterPayloadBytes(
     const MeshCluster& cluster,
     std::uint64_t& output) noexcept {
     const auto& geometry = hierarchy.geometry;
+    if (geometry.RequiresExtendedSkinning()) return false;
     std::uint64_t bytes = sizeof(MeshCluster);
 
     const auto addProduct =
@@ -527,6 +528,7 @@ bool BuildSerializedPagePayloads(
     std::vector<std::uint8_t>& outData) {
     const auto& geometry = hierarchy.geometry;
 
+    if (geometry.RequiresExtendedSkinning()) return false;
     outDirectory.clear();
     outData.clear();
 

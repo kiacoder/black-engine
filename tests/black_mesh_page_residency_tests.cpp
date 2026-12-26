@@ -117,6 +117,15 @@ int main() {
     Check(static_cast<bool>(layoutResult) &&
           static_cast<bool>(repeatedResult),
           "GPU hierarchy packs into deterministic virtual pages");
+    {
+        auto extended=hierarchy;
+        extended.geometry.jointIndices1.assign(extended.geometry.vertices.size(),{8,9,10,11});
+        extended.geometry.jointWeights1.assign(extended.geometry.vertices.size(),{0,0,0,0});
+        auto untouched=layout;
+        const auto result=BuildBlackMeshPageLayout(extended,untouched,options);
+        Check(!result&&result.error==BlackMeshPageLayoutError::invalidHierarchy&&SameLayout(layout,untouched),
+              "legacy page budget refuses secondary sidecars before accounting");
+    }
     Check(SameLayout(layout,repeated),
           "virtual page layout is byte-for-byte deterministic");
     Check(layout.pages.size() > 2u,

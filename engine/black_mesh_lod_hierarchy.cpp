@@ -9,7 +9,8 @@ namespace black::mesh {
 namespace {
 
 bool ValidMesh(const MeshData& mesh) noexcept {
-    if(mesh.indices.empty() || mesh.indices.size()%3!=0) return false;
+    if(mesh.indices.empty() || mesh.indices.size()%3!=0 ||
+       !mesh.jointIndices1.empty() || !mesh.jointWeights1.empty()) return false;
     for(const auto& vertex:mesh.vertices) {
         for(float value:vertex.position) if(!std::isfinite(value)) return false;
         for(float value:vertex.color) if(!std::isfinite(value)) return false;
@@ -78,7 +79,7 @@ bool SameSourceOwnership(const std::vector<std::uint32_t>& a,
 bool ValidateRecursiveLodChain(const MeshData& source,
                                const ClusteredMesh& losslessLeaves,
                                const RecursiveLodChain& chain) {
-    if(!ValidMesh(source) || losslessLeaves.clusters.empty() || chain.levels.empty() ||
+    if(!ValidMesh(source) || losslessLeaves.RequiresExtendedSkinning() || losslessLeaves.clusters.empty() || chain.levels.empty() ||
        chain.levels.size()>8 || source.indices.size()/3>UINT32_MAX ||
        chain.baseTriangleCount!=source.indices.size()/3 ||
        chain.baseClusterCount!=losslessLeaves.clusters.size()) return false;
@@ -112,7 +113,7 @@ bool ValidateRecursiveLodChain(const MeshData& source,
         for(std::uint32_t i=0;i<previousTriangles;++i)
             if(rep.representedSourceTriangleIds[i]!=i) return false;
         std::vector<std::uint32_t> parentCoverage;
-        if(rep.parentGeometry.clusters.empty() ||
+        if(rep.parentGeometry.RequiresExtendedSkinning() || rep.parentGeometry.clusters.empty() ||
            !BuildIdentityCoverage(rep.parentGeometry,
                static_cast<std::uint32_t>(rep.parentMesh.indices.size()/3),parentCoverage))
             return false;
@@ -140,7 +141,7 @@ RecursiveLodResult BuildRecursiveLodChain(
         return result;
     }
     if(!ValidMesh(source) || source.indices.size()/3>UINT32_MAX ||
-       losslessLeaves.clusters.empty()) {
+       losslessLeaves.RequiresExtendedSkinning() || losslessLeaves.clusters.empty()) {
         result.error=RecursiveLodError::invalidBaseMesh;
         return result;
     }

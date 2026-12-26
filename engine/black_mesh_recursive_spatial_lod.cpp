@@ -25,7 +25,8 @@ VertexKey MakeVertexKey(const MeshVertex& vertex) {
 }
 
 bool ValidClusterCoverage(const ClusteredMesh& geometry, std::uint32_t triangleCount) {
-    if (geometry.clusters.empty() || geometry.sourceTriangleIds.size() != triangleCount) return false;
+    if (geometry.RequiresExtendedSkinning() || geometry.clusters.empty() ||
+        geometry.sourceTriangleIds.size() != triangleCount) return false;
     std::vector<std::uint32_t> ownership(triangleCount, 0);
     for (const auto& cluster : geometry.clusters) {
         if (cluster.triangleCount == 0 || cluster.indexCount != cluster.triangleCount * 3ull ||
@@ -86,7 +87,7 @@ bool BuildBaseGroupMesh(
     const ClusteredMesh& baseGeometry,
     const std::vector<std::uint32_t>& childClusterIds,
     MeshData& output) {
-    if (childClusterIds.empty()) return false;
+    if (childClusterIds.empty() || baseGeometry.RequiresExtendedSkinning()) return false;
     if ((!baseGeometry.normals.empty() &&
          baseGeometry.normals.size()!=baseGeometry.vertices.size()) ||
         (!baseGeometry.tangents.empty() &&

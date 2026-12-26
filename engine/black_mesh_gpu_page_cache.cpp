@@ -145,7 +145,7 @@ BlackMeshGpuPageResult BlackMeshGpuPageCache::QueueUploadPage(
     const auto validVertexSidecar = [vertexCount](std::size_t count) {
         return count == 0u || count == vertexCount;
     };
-    if (payload.pinned != page.pinned ||
+    if (payload.geometry.RequiresExtendedSkinning() || payload.pinned != page.pinned ||
         payload.residentBytes != page.payloadBytes ||
         payload.clusterIds.size() != page.clusterRefCount ||
         payload.geometry.clusters.size() != page.clusterRefCount ||

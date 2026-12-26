@@ -55,7 +55,7 @@ ParentBuildResult BuildParentRepresentation(
         result.error=ParentBuildError::emptyChildSet;
         return result;
     }
-    if(childGeometry.sourceTriangleIds.empty()) {
+    if(childGeometry.RequiresExtendedSkinning() || childGeometry.sourceTriangleIds.empty()) {
         result.error=ParentBuildError::invalidChildCluster;
         return result;
     }

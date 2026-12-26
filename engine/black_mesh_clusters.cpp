@@ -97,6 +97,8 @@ void AppendVertexAttributes(const MeshData& source, std::uint32_t sourceIndex,
     if (!source.texcoords0.empty()) output.texcoords0.push_back(source.texcoords0[sourceIndex]);
     if (!source.jointIndices.empty()) output.jointIndices.push_back(source.jointIndices[sourceIndex]);
     if (!source.jointWeights.empty()) output.jointWeights.push_back(source.jointWeights[sourceIndex]);
+    if (!source.jointIndices1.empty()) output.jointIndices1.push_back(source.jointIndices1[sourceIndex]);
+    if (!source.jointWeights1.empty()) output.jointWeights1.push_back(source.jointWeights1[sourceIndex]);
 }
 
 void AppendTriangleAttributes(const MeshData& source, std::uint32_t sourceTriangle,
@@ -116,8 +118,9 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
-    // ClusteredMesh's legacy layout cannot retain the secondary pair.
-    if (!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+    // Existing consumers opt in only once they can retain both sidecars.
+    if ((!options.preserveSecondarySkinning &&
+         (!source.jointIndices1.empty() || !source.jointWeights1.empty())) ||
         !ValidateMeshAttributeStreams(source))
         return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
@@ -173,6 +176,10 @@ ClusterBuildResult BuildClusters(const MeshData& source, ClusteredMesh& output,
         });
     }
 
+    if(options.preserveSecondarySkinning) {
+        output.jointInverseTransposeNormals=source.jointInverseTransposeNormals;
+        output.dualQuaternionSkinning=source.dualQuaternionSkinning;
+    }
     output.clusters.reserve((triangleCount + options.maxTrianglesPerCluster - 1) / options.maxTrianglesPerCluster);
     output.sourceTriangleIds.reserve(triangleCount);
     ClusterLocalRemap localRemap;
@@ -256,8 +263,9 @@ ClusterBuildResult BuildConnectedClusters(
         return {ClusterBuildError::emptyMesh, 0};
     if (source.indices.size() % 3 != 0)
         return {ClusterBuildError::incompleteTriangleList, 0};
-    // ClusteredMesh's legacy layout cannot retain the secondary pair.
-    if (!source.jointIndices1.empty() || !source.jointWeights1.empty() ||
+    // Existing consumers opt in only once they can retain both sidecars.
+    if ((!options.preserveSecondarySkinning &&
+         (!source.jointIndices1.empty() || !source.jointWeights1.empty())) ||
         !ValidateMeshAttributeStreams(source))
         return {ClusterBuildError::invalidAttributeData, 0};
     if (source.vertices.size() > UINT32_MAX)
@@ -674,6 +682,10 @@ ClusterBuildResult BuildConnectedClusters(
     }
 
     ClusteredMesh candidate;
+    if(options.preserveSecondarySkinning) {
+        candidate.jointInverseTransposeNormals=source.jointInverseTransposeNormals;
+        candidate.dualQuaternionSkinning=source.dualQuaternionSkinning;
+    }
     candidate.clusters.reserve(groups.size());
     candidate.sourceTriangleIds.reserve(triangleCount);
     candidate.indices.reserve(source.indices.size());

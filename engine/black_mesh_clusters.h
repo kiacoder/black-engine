@@ -15,6 +15,9 @@ struct ClusterBuildOptions {
     std::uint32_t maxTrianglesPerCluster = 64;
     bool spatialSort = true;
     bool fastMortonBuilder = false; // BEP004 exact stable order and bounded remap
+    // Opt in only at a consumer that understands both skinning sidecar pairs.
+    // Legacy GPU/BSX/LOD consumers remain fail-closed until migrated.
+    bool preserveSecondarySkinning = false;
 };
 
 struct ClusterBounds {
@@ -53,6 +56,15 @@ struct ClusteredMesh {
     // Optional per-triangle material IDs stay aligned with sourceTriangleIds.
     std::vector<std::uint32_t> triangleMaterialIds;
     std::vector<MeshCluster> clusters;
+    // Appended sidecars keep the established local vertex and cluster ABI.
+    std::vector<MeshJointIndices> jointIndices1;
+    std::vector<MeshJointWeights> jointWeights1;
+    bool jointInverseTransposeNormals = false;
+    bool dualQuaternionSkinning = false;
+    bool RequiresExtendedSkinning() const noexcept {
+        return !jointIndices1.empty() || !jointWeights1.empty() ||
+               jointInverseTransposeNormals || dualQuaternionSkinning;
+    }
 };
 
 enum class ClusterBuildError {

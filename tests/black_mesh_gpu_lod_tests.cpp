@@ -109,6 +109,24 @@ int main() {
     Check(static_cast<bool>(result), "persistent GPU LOD cluster atlas builds");
     if (!result) return 1;
     Check(ValidateGpuLodHierarchy(gpu), "GPU LOD hierarchy validator accepts generated tree");
+    // Until the GPU atlas streams are migrated, even a structurally valid
+    // secondary sidecar must not disappear during atlas assembly/validation.
+    {
+        auto extended=recursive;
+        auto& g=extended.baseGeometry;
+        for(auto& w:g.jointWeights) for(auto& value:w) value*=.5f;
+        g.jointIndices1.assign(g.vertices.size(),{8,9,10,11});
+        g.jointWeights1.assign(g.vertices.size(),{.125f,.125f,.125f,.125f});
+        GpuLodHierarchy untouched=gpu;
+        Check(!BuildGpuLodHierarchy(extended,links,untouched)&&
+              untouched.geometry.indices==gpu.geometry.indices&&
+              untouched.geometry.jointIndices1.empty(),
+              "GPU atlas refuses secondary streams rather than dropping them");
+        auto injected=gpu;
+        injected.geometry.jointIndices1.assign(injected.geometry.vertices.size(),{8,9,10,11});
+        injected.geometry.jointWeights1.assign(injected.geometry.vertices.size(),{0,0,0,0});
+        Check(!ValidateGpuLodHierarchy(injected),"GPU atlas validator rejects unsupported secondary sidecars");
+    }
     Check(gpu.baseClusterCount == recursive.baseGeometry.clusters.size(),
           "base cluster range remains first and contiguous");
     Check(gpu.geometry.clusters.size() > gpu.baseClusterCount,

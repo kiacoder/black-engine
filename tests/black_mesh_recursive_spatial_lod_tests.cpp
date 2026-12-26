@@ -92,6 +92,11 @@ int main() {
                       "recursive connected cluster respects configured triangle budget");
         }
         Check(ValidateRecursiveSpatialLodHierarchy(source,first),"hierarchy and ancestry validator");
+        auto extendedBase=first;
+        extendedBase.baseGeometry.jointIndices1.assign(extendedBase.baseGeometry.vertices.size(),{8,9,10,11});
+        extendedBase.baseGeometry.jointWeights1.assign(extendedBase.baseGeometry.vertices.size(),{0,0,0,0});
+        Check(!ValidateRecursiveSpatialLodHierarchy(source,extendedBase),
+              "legacy recursive spatial validator rejects extended base sidecars");
         for(const auto& level:first.levels) {
             Check(!level.groups.empty(),"each level has spatial parent groups");
             if (level.level == 1) Check(level.groups.size()>1,"finest parent level has multiple spatial groups");

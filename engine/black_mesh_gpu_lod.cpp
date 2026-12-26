@@ -10,7 +10,7 @@ namespace black::mesh {
 namespace {
 
 bool ValidClusteredMesh(const ClusteredMesh& mesh) noexcept {
-    if (mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
+    if (mesh.RequiresExtendedSkinning() || mesh.vertices.empty() || mesh.indices.empty() || mesh.indices.size() % 3 != 0 ||
         mesh.clusters.empty() || mesh.sourceTriangleIds.empty()) return false;
     if ((!mesh.normals.empty() && mesh.normals.size()!=mesh.vertices.size()) ||
         (!mesh.tangents.empty() && mesh.tangents.size()!=mesh.vertices.size()) ||

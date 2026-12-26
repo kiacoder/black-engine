@@ -133,6 +133,11 @@ int main() {
     }
     Check(ValidateRecursiveLodChain(source,leaves,chain),
           "generated chain passes independent structural/provenance validation");
+    auto extendedLeaves=leaves;
+    extendedLeaves.jointIndices1.assign(extendedLeaves.vertices.size(),{8,9,10,11});
+    extendedLeaves.jointWeights1.assign(extendedLeaves.vertices.size(),{0,0,0,0});
+    Check(!ValidateRecursiveLodChain(source,extendedLeaves,chain),
+          "legacy recursive chain validator rejects extended base sidecars");
 
     RecursiveLodChain repeated;
     result=BuildRecursiveLodChain(source,leaves,repeated,options);

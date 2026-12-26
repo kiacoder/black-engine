@@ -18,7 +18,7 @@ inline bool PackNativeClusterRasterV1(const MeshData& source,const ClusteredMesh
        clusters.normals.size()!=clusters.vertices.size()||clusters.texcoords0.size()!=clusters.vertices.size()||
        (source.tangents.empty()? !clusters.tangents.empty():clusters.tangents.size()!=clusters.vertices.size())||
        clusters.triangleMaterialIds.size()!=source.triangleMaterialIds.size()||
-       !clusters.jointIndices.empty()||!clusters.jointWeights.empty())return false;
+       clusters.RequiresExtendedSkinning()||!clusters.jointIndices.empty()||!clusters.jointWeights.empty())return false;
     if(!source.triangleMaterialIds.empty())for(auto id:source.triangleMaterialIds)
         if(id!=source.triangleMaterialIds.front())return false;
     try {
