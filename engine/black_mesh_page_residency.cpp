@@ -20,7 +20,6 @@ bool ClusterPayloadBytes(const GpuLodHierarchy& hierarchy,
                          const MeshCluster& cluster,
                          std::uint64_t& output) noexcept {
     const auto& geometry = hierarchy.geometry;
-    if (geometry.RequiresExtendedSkinning()) return false;
     std::uint64_t bytes = sizeof(MeshCluster);
     auto addProduct = [&](std::uint64_t count,
                           std::uint64_t stride) {
@@ -48,6 +47,10 @@ bool ClusterPayloadBytes(const GpuLodHierarchy& hierarchy,
         !addProduct(cluster.vertexCount, sizeof(MeshJointIndices))) return false;
     if (!geometry.jointWeights.empty() &&
         !addProduct(cluster.vertexCount, sizeof(MeshJointWeights))) return false;
+    if (!geometry.jointIndices1.empty() &&
+        !addProduct(cluster.vertexCount, sizeof(MeshJointIndices))) return false;
+    if (!geometry.jointWeights1.empty() &&
+        !addProduct(cluster.vertexCount, sizeof(MeshJointWeights))) return false;
     if (!geometry.triangleMaterialIds.empty() &&
         !addProduct(cluster.triangleCount, sizeof(std::uint32_t))) return false;
 
@@ -56,7 +59,9 @@ bool ClusterPayloadBytes(const GpuLodHierarchy& hierarchy,
 }
 
 bool ValidLayout(const BlackMeshPageLayout& layout) {
-    if (layout.pages.empty() ||
+    if ((!layout.extendedSkinning && (layout.jointInverseTransposeNormals || layout.dualQuaternionSkinning)) ||
+        (layout.jointInverseTransposeNormals && layout.dualQuaternionSkinning) ||
+        layout.pages.empty() ||
         layout.clusterToPage.empty() ||
         layout.clusterPayloadBytes.size() != layout.clusterToPage.size())
         return false;
@@ -103,10 +108,13 @@ bool ValidLayout(const BlackMeshPageLayout& layout) {
 BlackMeshPageLayoutResult BuildBlackMeshPinnedFallbackClusterSet(
     const GpuLodHierarchy& hierarchy,
     const BlackMeshPageLayout& layout,
-    std::vector<std::uint32_t>& output) {
+    std::vector<std::uint32_t>& output,bool allowExtendedCpuLayout) {
     BlackMeshPageLayoutResult result;
-    if (!ValidateGpuLodHierarchy(hierarchy) ||
+    if (!ValidateGpuLodHierarchy(hierarchy,allowExtendedCpuLayout) ||
         !ValidLayout(layout) ||
+        layout.extendedSkinning!=hierarchy.geometry.RequiresExtendedSkinning() ||
+        layout.jointInverseTransposeNormals!=hierarchy.geometry.jointInverseTransposeNormals ||
+        layout.dualQuaternionSkinning!=hierarchy.geometry.dualQuaternionSkinning ||
         layout.clusterToPage.size() != hierarchy.geometry.clusters.size()) {
         result.error = BlackMeshPageLayoutError::invalidHierarchy;
         return result;
@@ -283,13 +291,17 @@ BlackMeshPageLayoutResult BuildBlackMeshPageLayout(
         result.error = BlackMeshPageLayoutError::invalidOptions;
         return result;
     }
-    if (!ValidateGpuLodHierarchy(hierarchy)) {
+    if (!ValidateGpuLodHierarchy(hierarchy,options.preserveSecondarySkinning) ||
+        (hierarchy.geometry.RequiresExtendedSkinning() && hierarchy.geometry.jointIndices1.empty())) {
         result.error = BlackMeshPageLayoutError::invalidHierarchy;
         return result;
     }
 
     try {
         BlackMeshPageLayout candidate;
+        candidate.extendedSkinning=hierarchy.geometry.RequiresExtendedSkinning();
+        candidate.jointInverseTransposeNormals=hierarchy.geometry.jointInverseTransposeNormals;
+        candidate.dualQuaternionSkinning=hierarchy.geometry.dualQuaternionSkinning;
         const auto clusterCount =
             static_cast<std::uint32_t>(hierarchy.geometry.clusters.size());
         candidate.clusterToPage.assign(clusterCount, UINT32_MAX);
@@ -386,7 +398,7 @@ BlackMeshPageLayoutResult BuildBlackMeshPageLayout(
         std::vector<std::uint32_t> fallback;
         const auto fallbackResult =
             BuildBlackMeshPinnedFallbackClusterSet(
-                hierarchy, candidate, fallback);
+                hierarchy, candidate, fallback,options.preserveSecondarySkinning);
         if (!fallbackResult) {
             result.error = fallbackResult.error;
             return result;

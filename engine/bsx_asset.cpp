@@ -49,7 +49,7 @@ bool ExactSectionBytes(std::uint32_t count, std::uint32_t stride,
 }
 
 // Generic BSX v3 may carry Black-Mesh only with its explicitly versioned
-// extended CPU atlas envelope. Page schema v1 remains incompatible.
+// extended CPU atlas envelope. Page schema v1 remains incompatible with v3.
 bool ExtendedBlackMeshHeader(const void* data,std::uint32_t count,
                              std::uint32_t stride,mesh::BsxBlackMeshHeader& header) noexcept {
     if(!data || count!=1u || stride!=sizeof(header)) return false;
@@ -59,6 +59,14 @@ bool ExtendedBlackMeshHeader(const void* data,std::uint32_t count,
            header.geometryVertexCount!=0u &&
            (header.flags&~mesh::kBlackMeshSkinningFlags)==0u &&
            header.flags!=mesh::kBlackMeshSkinningFlags;
+}
+
+bool ExtendedBlackMeshPageHeader(const void* data,std::uint32_t count,
+                                 std::uint32_t stride,std::uint32_t expectedFlags) noexcept {
+    if(!data || count!=1u || stride!=48u || std::memcmp(data,"BLKPAGE1",8)!=0) return false;
+    std::uint32_t fields[2]{};
+    std::memcpy(fields,static_cast<const std::uint8_t*>(data)+8u,sizeof(fields));
+    return fields[0]==mesh::kBlackMeshExtendedPageLayoutVersion && fields[1]==expectedFlags;
 }
 
 static_assert(std::endian::native==std::endian::little,
@@ -574,21 +582,33 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
         Close();outError="MappedBsxAsset: invalid secondary joint sections or BSX version";return false;
     }
     if(h->version==kBsxVersion3) {
-        bool hasHierarchy=false,hasPages=false;
+        bool hasHierarchy=false,hasPages=false,unknownPages=false;
         for(std::uint32_t i=0;i<directory->entryCount;++i) {
             hasHierarchy|=entries[i].type>=0x1000u&&entries[i].type<0x1100u;
             hasPages|=entries[i].type>=0x1020u&&entries[i].type<0x1100u;
+            unknownPages|=entries[i].type>0x1026u&&entries[i].type<0x1100u;
         }
         if(hasHierarchy) {
             const auto* entry=FindSection(BsxSectionType::blackMeshHeader);
             black::mesh::BsxBlackMeshHeader header{};
-            if(hasPages || !entry || entry->version!=1u ||
+            if(unknownPages || !entry || entry->version!=1u ||
                !ExtendedBlackMeshHeader(SectionData(entry),entry->elementCount,entry->elementStride,header) ||
                !FindSection(BsxSectionType::blackMeshGeometryJointIndices1) ||
                !FindSection(BsxSectionType::blackMeshGeometryJointWeights1) ||
                !validateKnown(BsxSectionType::blackMeshGeometryJointIndices1,header.geometryVertexCount,sizeof(MeshJointIndices)) ||
                !validateKnown(BsxSectionType::blackMeshGeometryJointWeights1,header.geometryVertexCount,sizeof(MeshJointWeights))) {
                 Close();outError="MappedBsxAsset: invalid extended CPU BlackMesh envelope";return false;
+            }
+            if(hasPages) {
+                const auto* pageHeader=FindSection(BsxSectionType::blackMeshPageHeader);
+                bool valid=pageHeader && pageHeader->version==1u &&
+                    ExtendedBlackMeshPageHeader(SectionData(pageHeader),pageHeader->elementCount,
+                                                pageHeader->elementStride,header.flags);
+                for(std::uint32_t type=0x1021u;type<=0x1026u;++type)
+                    valid=valid && FindSection(static_cast<BsxSectionType>(type));
+                if(!valid) {
+                    Close();outError="MappedBsxAsset: invalid extended CPU page envelope";return false;
+                }
             }
         }
     }
@@ -678,7 +698,7 @@ bool MappedBsxAsset::WriteFileWithSections(
         append(BsxSectionType::triangleMaterialIds,mesh.triangleMaterialIds);
         append(BsxSectionType::jointIndices1,mesh.jointIndices1);
         append(BsxSectionType::jointWeights1,mesh.jointWeights1);
-        bool extendedHierarchy=false;
+        bool extendedHierarchy=false,extendedPages=false;
         if(secondary) {
             const auto findExtra=[&](BsxSectionType type) {
                 return std::find_if(extraSections.begin(),extraSections.end(),
@@ -700,6 +720,13 @@ bool MappedBsxAsset::WriteFileWithSections(
                     weights->elementStride==sizeof(MeshJointWeights) &&
                     ((header.flags&black::mesh::kBlackMeshInverseTransposeFlag)!=0u)==mesh.jointInverseTransposeNormals &&
                     ((header.flags&black::mesh::kBlackMeshDualQuaternionFlag)!=0u)==mesh.dualQuaternionSkinning;
+                const auto pageHeader=findExtra(BsxSectionType::blackMeshPageHeader);
+                extendedPages=extendedHierarchy && pageHeader!=extraSections.end() &&
+                    pageHeader->version==1u &&
+                    ExtendedBlackMeshPageHeader(pageHeader->data,pageHeader->elementCount,
+                                                pageHeader->elementStride,header.flags);
+                for(std::uint32_t type=0x1021u;type<=0x1026u;++type)
+                    extendedPages=extendedPages && findExtra(static_cast<BsxSectionType>(type))!=extraSections.end();
             }
         }
         for(const auto& section:extraSections) {
@@ -707,8 +734,8 @@ bool MappedBsxAsset::WriteFileWithSections(
             if(type<=8u||!section.version||!section.data||!section.elementCount||!section.elementStride)
                 return fail("BSX invalid or reserved caller section");
             if(secondary&&type>=0x1000u&&type<0x1100u &&
-               (!extendedHierarchy || type>=0x1020u))
-                return fail("BSX v3 requires a valid extended CPU BlackMesh hierarchy without pages");
+               (!extendedHierarchy || (type>=0x1020u && (!extendedPages || type>0x1026u))))
+                return fail("BSX v3 requires valid extended CPU BlackMesh hierarchy and page envelopes");
             sections.push_back(section);
         }
         if(sections.size()>1024u)return fail("BSX too many sections");

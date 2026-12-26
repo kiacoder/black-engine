@@ -14,6 +14,7 @@ struct BlackMeshPageLayout;
 
 inline constexpr std::uint32_t kBlackMeshAssetPayloadVersion = 1u;
 inline constexpr std::uint32_t kBlackMeshExtendedAssetPayloadVersion = 2u;
+inline constexpr std::uint32_t kBlackMeshExtendedPageLayoutVersion = 2u;
 inline constexpr std::uint32_t kBlackMeshInverseTransposeFlag = 1u << 0;
 inline constexpr std::uint32_t kBlackMeshDualQuaternionFlag = 1u << 1;
 inline constexpr std::uint32_t kBlackMeshSkinningFlags =
@@ -95,7 +96,7 @@ struct BlackMeshAssetResult {
 
 // Persists the original source mesh as the normal BSX base payload plus a
 // flattened, validated GPU-LOD hierarchy in typed BSX v2 extension sections.
-// Extended CPU assets use outer BSX v3 and hierarchy v2, without pages.
+// Extended CPU assets use outer BSX v3, hierarchy v2 and optional page schema v2.
 BlackMeshAssetResult WriteBlackMeshAsset(
     const std::wstring& path,
     const MeshData& sourceMesh,
@@ -119,7 +120,8 @@ BlackMeshAssetResult LoadBlackMeshPageLayout(
     const MappedBsxAsset& asset,
     const GpuLodHierarchy& hierarchy,
     BlackMeshPageLayout& output,
-    std::string& outError);
+    std::string& outError,
+    bool allowExtendedCpuAsset = false);
 // Exact file byte range of one serialized Black-Mesh page payload.
 // offset is absolute from the beginning of the BSX file, ready for later
 // asynchronous random-access reads.

@@ -12,6 +12,7 @@ namespace black::mesh {
 // later streaming layer moves whole draw-ready payloads in and out of memory.
 struct BlackMeshPageLayoutOptions {
     std::uint64_t targetPageBytes = 64u * 1024u;
+    bool preserveSecondarySkinning = false; // CPU layout/codec opt-in only
 };
 
 struct BlackMeshPage {
@@ -29,6 +30,9 @@ struct BlackMeshPageLayout {
     std::vector<std::uint64_t> clusterPayloadBytes;
     std::uint64_t totalPayloadBytes = 0;
     std::uint64_t pinnedPayloadBytes = 0;
+    bool extendedSkinning = false;
+    bool jointInverseTransposeNormals = false;
+    bool dualQuaternionSkinning = false;
 };
 
 enum class BlackMeshPageLayoutError : std::uint8_t {
@@ -60,7 +64,8 @@ BlackMeshPageLayoutResult BuildBlackMeshPageLayout(
 BlackMeshPageLayoutResult BuildBlackMeshPinnedFallbackClusterSet(
     const GpuLodHierarchy& hierarchy,
     const BlackMeshPageLayout& layout,
-    std::vector<std::uint32_t>& output);
+    std::vector<std::uint32_t>& output,
+    bool allowExtendedCpuLayout = false);
 
 // Compact CSR map from a selected logical cluster to pages containing its
 // immediate finer hierarchy representation. Base clusters have empty ranges.

@@ -18,7 +18,10 @@ bool CheckedAdd(std::uint64_t a, std::uint64_t b,
 }
 
 bool ValidLayout(const BlackMeshPageLayout& layout) {
-    if (layout.pages.empty() || layout.clusterToPage.empty() ||
+    // The CPU codec can now load eight-weight pages. Native upload and
+    // packed GPU streams remain v1-only until the full path is migrated.
+    if (layout.extendedSkinning || layout.jointInverseTransposeNormals ||
+        layout.dualQuaternionSkinning || layout.pages.empty() || layout.clusterToPage.empty() ||
         layout.pageClusterIds.size() != layout.clusterToPage.size())
         return false;
     std::vector<std::uint8_t> seen(layout.clusterToPage.size(), 0u);

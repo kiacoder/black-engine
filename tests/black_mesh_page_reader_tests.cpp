@@ -58,6 +58,42 @@ std::array<std::uint8_t, kPageSize> Page(std::uint32_t id) {
     return bytes;
 }
 
+constexpr std::uint64_t kExtendedResident=kResident+
+    6*(sizeof(black::MeshJointIndices)+sizeof(black::MeshJointWeights));
+constexpr std::size_t kExtendedPageSize=512;
+std::array<std::uint8_t,kExtendedPageSize> ExtendedPage(std::uint32_t id) {
+    std::array<std::uint8_t,kExtendedPageSize> bytes{};
+    auto put=[&](std::size_t offset,const auto& value) {
+        std::memcpy(bytes.data()+offset,&value,sizeof(value));
+    };
+    static_assert(sizeof(black::MeshJointIndices)==8 && sizeof(black::MeshJointWeights)==16);
+    std::memcpy(bytes.data(),"BLKPGP01",8);
+    put(8,std::uint32_t{2}); put(12,id); put(16,std::uint32_t{1});
+    put(20,std::uint32_t{80}); put(24,std::uint32_t{(1u<<3)|(1u<<5)|(1u<<7)});
+    put(28,std::uint32_t{3}); put(32,std::uint32_t{3}); put(36,std::uint32_t{1});
+    put(48,kExtendedResident); put(56,std::uint64_t{kExtendedPageSize});
+    put(64,std::uint64_t{160}); put(72,std::uint64_t{240});
+    put(80,std::uint64_t{320}); put(88,std::uint64_t{336});
+    put(120,std::uint64_t{352}); put(128,std::uint64_t{384});
+    put(144,std::uint64_t{432}); put(152,std::uint64_t{464});
+    put(160,id); put(168,std::uint32_t{3}); put(176,std::uint32_t{3});
+    put(184,std::uint32_t{1});
+    ClusterBounds bounds{};
+    bounds.max[0]=1; bounds.max[1]=1; bounds.sphereCenter[0]=.5f;
+    bounds.sphereCenter[1]=.5f; bounds.sphereRadius=.71f; bounds.maxEdgeLength=1.42f;
+    put(192,bounds); put(240,kVertices); put(320,kIndices); put(336,id);
+    const auto joint=static_cast<std::uint16_t>(8u+4u*id);
+    const black::MeshJointIndices q{joint,static_cast<std::uint16_t>(joint+1),
+        static_cast<std::uint16_t>(joint+2),static_cast<std::uint16_t>(joint+3)};
+    for(std::size_t i=0;i<3;++i) {
+        put(352+i*8,black::MeshJointIndices{0,1,2,3});
+        put(384+i*16,black::MeshJointWeights{.125f,.125f,.125f,.125f});
+        put(432+i*8,q);
+        put(464+i*16,black::MeshJointWeights{.125f,.125f,.125f,.125f});
+    }
+    return bytes;
+}
+
 bool Await(Reader& reader, Reader::Completion& result) {
     for (unsigned i = 0; i < 2000; ++i) {
         if (reader.Poll(result)) return true;
@@ -72,6 +108,79 @@ struct FixtureFile {
     std::filesystem::path path;
     ~FixtureFile() { std::error_code ec; std::filesystem::remove(path, ec); }
 };
+
+bool RunExtended() {
+    BlackMeshPageLayout layout;
+    layout.extendedSkinning=true;
+    layout.dualQuaternionSkinning=true;
+    layout.pages={{0,1,kExtendedResident,true},{1,1,kExtendedResident,false},
+                  {2,1,kExtendedResident,false}};
+    layout.pageClusterIds={0,1,2}; layout.clusterToPage={0,1,2};
+    layout.clusterPayloadBytes.assign(3,kExtendedResident);
+    layout.totalPayloadBytes=3*kExtendedResident;
+    layout.pinnedPayloadBytes=kExtendedResident;
+    std::vector<BlackMeshPageFileRange> ranges;
+    FixtureFile fixture{std::filesystem::temp_directory_path()/
+        ("black-extended-page-reader-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bin")};
+    {
+        std::ofstream file(fixture.path,std::ios::binary);
+        for(std::uint32_t id=0;id<3;++id) {
+            const auto bytes=ExtendedPage(id);
+            file.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+            ranges.push_back({id*kExtendedPageSize,kExtendedPageSize,kExtendedResident,id==0});
+        }
+        if(!Check(bool(file),"write three extended page fixtures")) return false;
+    }
+    const auto path=fixture.path.wstring();
+    Reader::Limits limits;
+    limits.maxPending=1;
+    limits.maxBufferedBytes=4096;
+    BlackMeshStreamingRuntime streaming;
+    std::string error;
+    if(!Check(streaming.Initialize(path,layout,ranges,2*kExtendedResident,limits,error),
+              "extended CPU stream runtime with bounded residency")) return false;
+    std::uint64_t serial=0;
+    const auto awaitPage=[&](std::uint32_t id) {
+        for(unsigned i=0;i<2000;++i) {
+            const auto count=streaming.Pump(++serial);
+            if(!Check(!Reader::kCooperative || count<=1,"extended cooperative pump bound")) return false;
+            if(streaming.IsPageReady(id)) return true;
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+        }
+        return false;
+    };
+    const auto exactPage=[&](std::uint32_t id) {
+        const auto* payload=streaming.PagePayload(id);
+        if(!payload || !payload->geometry.dualQuaternionSkinning ||
+           payload->residentBytes!=kExtendedResident ||
+           payload->geometry.jointIndices1.size()!=3 || payload->geometry.jointWeights1.size()!=3 ||
+           payload->geometry.jointIndices.size()!=3 || payload->geometry.jointWeights.size()!=3) return false;
+        for(std::size_t i=0;i<3;++i) {
+            const auto joint=static_cast<std::uint16_t>(8u+4u*id);
+            if(payload->geometry.jointIndices[i]!=black::MeshJointIndices{0,1,2,3} ||
+               payload->geometry.jointIndices1[i]!=black::MeshJointIndices{joint,static_cast<std::uint16_t>(joint+1),
+                   static_cast<std::uint16_t>(joint+2),static_cast<std::uint16_t>(joint+3)} ||
+               payload->geometry.jointWeights[i]!=black::MeshJointWeights{.125f,.125f,.125f,.125f} ||
+               payload->geometry.jointWeights1[i]!=black::MeshJointWeights{.125f,.125f,.125f,.125f}) return false;
+        }
+        return true;
+    };
+    if(!Check(awaitPage(0)&&streaming.FallbackReady()&&exactPage(0),"extended pinned fallback exact")) return false;
+    streaming.RequestPage(1,++serial);
+    if(!Check(awaitPage(1)&&exactPage(1)&&streaming.ReadyPayloadBytes()==2*kExtendedResident,
+              "extended fine page reaches CPU residency under budget")) return false;
+    streaming.RequestPage(2,++serial);
+    if(!Check(awaitPage(2)&&exactPage(2)&&!streaming.IsPageReady(1)&&exactPage(0),
+              "second fine page evicts first, exact pinned page survives")) return false;
+    streaming.RequestPage(1,++serial);
+    if(!Check(awaitPage(1)&&exactPage(1)&&!streaming.IsPageReady(2)&&
+              streaming.ReadyPayloadBytes()==2*kExtendedResident && streaming.FailureCount()==0,
+              "evicted eight-influence page reloads exactly without budget drift")) return false;
+    streaming.Stop();
+    return true;
+}
 
 bool Run() {
     BlackMeshPageLayout layout;
@@ -182,8 +291,8 @@ bool Run() {
 }
 
 int main() {
-    if (!Run()) return 1;
+    if (!Run() || !RunExtended()) return 1;
     std::cout << "PASS: " << (Reader::kCooperative ? "cooperative" : "native worker")
-              << " page reader; exact payload, budgets, cancellation, restart, failure, fallback\n";
+              << " page reader; exact legacy/extended payload, budgets, cancellation, restart, failure, fallback, eviction/reload\n";
     return 0;
 }

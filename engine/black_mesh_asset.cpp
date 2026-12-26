@@ -3,6 +3,7 @@
 #include "scene.h"
 
 #include <cstring>
+#include <cmath>
 #include <limits>
 #include <new>
 #include <utility>
@@ -123,7 +124,6 @@ bool ExpectedClusterPayloadBytes(
     const MeshCluster& cluster,
     std::uint64_t& output) noexcept {
     const auto& geometry = hierarchy.geometry;
-    if (geometry.RequiresExtendedSkinning()) return false;
     std::uint64_t bytes = sizeof(MeshCluster);
 
     const auto addProduct =
@@ -161,6 +161,10 @@ bool ExpectedClusterPayloadBytes(
     if (!geometry.jointWeights.empty() &&
         !addProduct(cluster.vertexCount, sizeof(MeshJointWeights)))
         return false;
+    if (!geometry.jointIndices1.empty() &&
+        !addProduct(cluster.vertexCount, sizeof(MeshJointIndices))) return false;
+    if (!geometry.jointWeights1.empty() &&
+        !addProduct(cluster.vertexCount, sizeof(MeshJointWeights))) return false;
     if (!geometry.triangleMaterialIds.empty() &&
         !addProduct(cluster.triangleCount, sizeof(std::uint32_t)))
         return false;
@@ -172,7 +176,11 @@ bool ExpectedClusterPayloadBytes(
 bool ValidatePageLayoutForHierarchy(
     const BlackMeshPageLayout& layout,
     const GpuLodHierarchy& hierarchy) {
-    if (!ValidateGpuLodHierarchy(hierarchy))
+    if (!ValidateGpuLodHierarchy(hierarchy,layout.extendedSkinning) ||
+        layout.extendedSkinning!=hierarchy.geometry.RequiresExtendedSkinning() ||
+        layout.jointInverseTransposeNormals!=hierarchy.geometry.jointInverseTransposeNormals ||
+        layout.dualQuaternionSkinning!=hierarchy.geometry.dualQuaternionSkinning ||
+        (layout.extendedSkinning && hierarchy.geometry.jointIndices1.empty()))
         return false;
 
     const auto clusterCount = hierarchy.geometry.clusters.size();
@@ -276,7 +284,7 @@ bool ValidatePageLayoutForHierarchy(
     // that pin root clusters but fail exact original-source coverage.
     std::vector<std::uint32_t> fallbackClusters;
     if (!BuildBlackMeshPinnedFallbackClusterSet(
-            hierarchy, layout, fallbackClusters))
+            hierarchy, layout, fallbackClusters,layout.extendedSkinning))
         return false;
 
     return true;
@@ -288,9 +296,12 @@ bool HasAnyPageSection(const MappedBsxAsset& asset) noexcept {
         asset.FindSection(BsxSectionType::blackMeshPageDirectory) ||
         asset.FindSection(BsxSectionType::blackMeshPageClusterIds) ||
         asset.FindSection(BsxSectionType::blackMeshClusterToPage) ||
-        asset.FindSection(BsxSectionType::blackMeshClusterPageBytes);
+        asset.FindSection(BsxSectionType::blackMeshClusterPageBytes) ||
+        asset.FindSection(BsxSectionType::blackMeshPagePayloadDirectory) ||
+        asset.FindSection(BsxSectionType::blackMeshPagePayloadData);
 }
 inline constexpr std::uint32_t kBlackMeshStreamPageVersion = 1u;
+inline constexpr std::uint32_t kBlackMeshExtendedStreamPageVersion = 2u;
 
 inline constexpr std::uint32_t kPageAttributeNormals =
     1u << 0;
@@ -302,6 +313,11 @@ inline constexpr std::uint32_t kPageAttributeJoints =
     1u << 3;
 inline constexpr std::uint32_t kPageAttributeMaterials =
     1u << 4;
+inline constexpr std::uint32_t kPageAttributeSecondaryJoints = 1u << 5;
+inline constexpr std::uint32_t kPageAttributeInverseTranspose = 1u << 6;
+inline constexpr std::uint32_t kPageAttributeDualQuaternion = 1u << 7;
+inline constexpr std::uint32_t kPageAttributeExtendedMask =
+    kPageAttributeSecondaryJoints | kPageAttributeInverseTranspose | kPageAttributeDualQuaternion;
 inline constexpr std::uint32_t kPageAttributeMask =
     kPageAttributeNormals |
     kPageAttributeTangents |
@@ -360,6 +376,13 @@ struct BsxBlackMeshPagePayloadHeader {
     std::uint64_t materialIdsOffset = 0;
 };
 static_assert(sizeof(BsxBlackMeshPagePayloadHeader) == 144u);
+// v2 appends secondary offsets. The v1 prefix and all v1 payload bytes
+// remain unchanged; old readers reject v2 rather than drop the extra pair.
+struct BsxBlackMeshPagePayloadExtendedOffsets {
+    std::uint64_t jointIndices1Offset=0;
+    std::uint64_t jointWeights1Offset=0;
+};
+static_assert(sizeof(BsxBlackMeshPagePayloadExtendedOffsets)==16u);
 
 bool AlignPagePayload16(
     std::uint64_t value,
@@ -446,6 +469,9 @@ std::uint32_t PageAttributeMask(
     if (!geometry.triangleMaterialIds.empty())
         mask |= kPageAttributeMaterials;
 
+    if (!geometry.jointIndices1.empty()) mask|=kPageAttributeSecondaryJoints;
+    if (geometry.jointInverseTransposeNormals) mask|=kPageAttributeInverseTranspose;
+    if (geometry.dualQuaternionSkinning) mask|=kPageAttributeDualQuaternion;
     return mask;
 }
 
@@ -494,6 +520,9 @@ bool ClusterPayloadBytesFromMask(
          !addProduct(vertexCount, sizeof(MeshJointWeights))))
         return false;
 
+    if ((attributeMask & kPageAttributeSecondaryJoints) != 0u &&
+        (!addProduct(vertexCount,sizeof(MeshJointIndices)) ||
+         !addProduct(vertexCount,sizeof(MeshJointWeights)))) return false;
     if ((attributeMask & kPageAttributeMaterials) != 0u &&
         !addProduct(triangleCount, sizeof(std::uint32_t)))
         return false;
@@ -556,7 +585,8 @@ bool BuildSerializedPagePayloads(
     std::vector<std::uint8_t>& outData) {
     const auto& geometry = hierarchy.geometry;
 
-    if (geometry.RequiresExtendedSkinning()) return false;
+    const bool extended=layout.extendedSkinning;
+    if(extended!=geometry.RequiresExtendedSkinning()) return false;
     outDirectory.clear();
     outData.clear();
 
@@ -586,6 +616,8 @@ bool BuildSerializedPagePayloads(
         std::vector<MeshTexcoord> pageTexcoords0;
         std::vector<MeshJointIndices> pageJointIndices;
         std::vector<MeshJointWeights> pageJointWeights;
+        std::vector<MeshJointIndices> pageJointIndices1;
+        std::vector<MeshJointWeights> pageJointWeights1;
         std::vector<std::uint32_t> pageMaterialIds;
 
         pageClusters.reserve(page.clusterRefCount);
@@ -738,6 +770,15 @@ bool BuildSerializedPagePayloads(
                         source.vertexCount);
             }
 
+            if(extended) {
+                if(vertexEnd>geometry.jointIndices1.size() || vertexEnd>geometry.jointWeights1.size()) return false;
+                pageJointIndices1.insert(pageJointIndices1.end(),
+                    geometry.jointIndices1.begin()+source.vertexOffset,
+                    geometry.jointIndices1.begin()+source.vertexOffset+source.vertexCount);
+                pageJointWeights1.insert(pageJointWeights1.end(),
+                    geometry.jointWeights1.begin()+source.vertexOffset,
+                    geometry.jointWeights1.begin()+source.vertexOffset+source.vertexCount);
+            }
             if (!geometry.triangleMaterialIds.empty()) {
                 if (triangleEnd >
                     geometry.triangleMaterialIds.size())
@@ -767,8 +808,8 @@ bool BuildSerializedPagePayloads(
 
         BsxBlackMeshPagePayloadHeader header{};
         std::memcpy(header.magic, "BLKPGP01", 8);
-        header.version =
-            kBlackMeshStreamPageVersion;
+        header.version = extended?kBlackMeshExtendedStreamPageVersion:kBlackMeshStreamPageVersion;
+        BsxBlackMeshPagePayloadExtendedOffsets extension{};
         header.pageId = pageId;
         header.clusterCount =
             static_cast<std::uint32_t>(
@@ -791,7 +832,7 @@ bool BuildSerializedPagePayloads(
             page.payloadBytes;
 
         std::vector<std::uint8_t> pageData(
-            sizeof(BsxBlackMeshPagePayloadHeader),
+            sizeof(BsxBlackMeshPagePayloadHeader)+(extended?sizeof(extension):0u),
             0u);
 
         if (!AppendPagePayloadArray(
@@ -834,6 +875,9 @@ bool BuildSerializedPagePayloads(
                 pageData,
                 pageMaterialIds,
                 header.materialIdsOffset) ||
+            (extended &&
+             (!AppendPagePayloadArray(pageData,pageJointIndices1,extension.jointIndices1Offset) ||
+              !AppendPagePayloadArray(pageData,pageJointWeights1,extension.jointWeights1Offset))) ||
             !PadPagePayload16(pageData))
             return false;
 
@@ -845,6 +889,7 @@ bool BuildSerializedPagePayloads(
             pageData.data(),
             &header,
             sizeof(header));
+        if(extended) std::memcpy(pageData.data()+sizeof(header),&extension,sizeof(extension));
 
         if (!PadPagePayload16(outData))
             return false;
@@ -898,10 +943,11 @@ BlackMeshAssetResult WriteBlackMeshAsset(
     const bool extended=hierarchy.geometry.RequiresExtendedSkinning() ||
         !sourceMesh.jointIndices1.empty() || !sourceMesh.jointWeights1.empty() ||
         sourceMesh.jointInverseTransposeNormals || sourceMesh.dualQuaternionSkinning;
-    if (extended && (pageLayout || sourceMesh.jointIndices1.empty() ||
-                     hierarchy.geometry.jointIndices1.empty())) {
+    if (extended && (sourceMesh.jointIndices1.empty() ||
+                     hierarchy.geometry.jointIndices1.empty() ||
+                     (pageLayout && !pageLayout->extendedSkinning))) {
         result.error = BlackMeshAssetError::invalidSourceMesh;
-        outError = "WriteBlackMeshAsset: extended CPU hierarchy requires both skinning streams and no page layout";
+        outError = "WriteBlackMeshAsset: extended CPU hierarchy requires both skinning streams and compatible page layout";
         return result;
     }
     if (!Scene::ValidateMeshData(sourceMesh)) {
@@ -1059,8 +1105,8 @@ BlackMeshAssetResult WriteBlackMeshAsset(
 
         if (pageLayout) {
             std::memcpy(pageHeader.magic, "BLKPAGE1", 8);
-            pageHeader.version = kBlackMeshPagePayloadVersion;
-            pageHeader.flags = 0u;
+            pageHeader.version = extended?kBlackMeshExtendedPageLayoutVersion:kBlackMeshPagePayloadVersion;
+            pageHeader.flags = extended?header.flags:0u;
             pageHeader.pageCount =
                 static_cast<std::uint32_t>(pageLayout->pages.size());
             pageHeader.clusterRefCount =
@@ -1241,7 +1287,7 @@ BlackMeshAssetResult LoadBlackMeshGpuLodHierarchy(
          asset.FindSection(BsxSectionType::blackMeshGeometryJointIndices1) ||
          asset.FindSection(BsxSectionType::blackMeshGeometryJointWeights1))) ||
         (extended && ((diskHeader->flags&~kBlackMeshSkinningFlags)!=0u ||
-         diskHeader->flags==kBlackMeshSkinningFlags || HasAnyPageSection(asset))) ||
+         diskHeader->flags==kBlackMeshSkinningFlags)) ||
         diskHeader->baseClusterCount == 0u ||
         diskHeader->geometryVertexCount == 0u ||
         diskHeader->geometryIndexCount == 0u ||
@@ -1502,12 +1548,13 @@ BlackMeshAssetResult LoadBlackMeshPageLayout(
     const MappedBsxAsset& asset,
     const GpuLodHierarchy& hierarchy,
     BlackMeshPageLayout& output,
-    std::string& outError) {
+    std::string& outError,bool allowExtendedCpuAsset) {
     BlackMeshAssetResult result;
 
     if (!asset.IsOpen() ||
         !asset.Header() ||
-        asset.Header()->version != kBsxVersion2) {
+        (asset.Header()->version != kBsxVersion2 &&
+         !(allowExtendedCpuAsset && asset.Header()->version==kBsxVersion3))) {
         result.error = BlackMeshAssetError::invalidPayload;
         outError =
             "LoadBlackMeshPageLayout: BSX v2 asset is not open";
@@ -1532,9 +1579,12 @@ BlackMeshAssetResult LoadBlackMeshPageLayout(
         static_cast<const BsxBlackMeshPageHeader*>(
             asset.SectionData(headerSection));
 
+    const bool extended=asset.Header()->version==kBsxVersion3;
+    const auto expectedFlags=(hierarchy.geometry.jointInverseTransposeNormals?kBlackMeshInverseTransposeFlag:0u) |
+        (hierarchy.geometry.dualQuaternionSkinning?kBlackMeshDualQuaternionFlag:0u);
     if (!diskHeader ||
         std::memcmp(diskHeader->magic, "BLKPAGE1", 8) != 0 ||
-        diskHeader->flags != 0u ||
+        diskHeader->flags != (extended?expectedFlags:0u) ||
         diskHeader->reserved != 0u ||
         diskHeader->pageCount == 0u ||
         diskHeader->clusterCount == 0u ||
@@ -1549,7 +1599,7 @@ BlackMeshAssetResult LoadBlackMeshPageLayout(
         return result;
     }
 
-    if (diskHeader->version != kBlackMeshPagePayloadVersion) {
+    if (diskHeader->version != (extended?kBlackMeshExtendedPageLayoutVersion:kBlackMeshPagePayloadVersion)) {
         result.error = BlackMeshAssetError::unsupportedVersion;
         outError =
             "LoadBlackMeshPageLayout: unsupported page-layout version";
@@ -1596,6 +1646,9 @@ BlackMeshAssetResult LoadBlackMeshPageLayout(
 
     try {
         BlackMeshPageLayout candidate;
+        candidate.extendedSkinning=extended;
+        candidate.jointInverseTransposeNormals=(diskHeader->flags&kBlackMeshInverseTransposeFlag)!=0u;
+        candidate.dualQuaternionSkinning=(diskHeader->flags&kBlackMeshDualQuaternionFlag)!=0u;
 
         const auto* diskPages =
             static_cast<const BsxBlackMeshPage*>(
@@ -1682,11 +1735,11 @@ BlackMeshAssetResult GetBlackMeshPagePayloadFileRange(
 
     if (!asset.IsOpen() ||
         !asset.Header() ||
-        asset.Header()->version != kBsxVersion2) {
+        asset.Header()->version != (layout.extendedSkinning?kBsxVersion3:kBsxVersion2)) {
         result.error =
             BlackMeshAssetError::invalidPayload;
         outError =
-            "GetBlackMeshPagePayloadFileRange: BSX v2 asset is not open";
+            "GetBlackMeshPagePayloadFileRange: asset version does not match layout";
         return result;
     }
 
@@ -1880,6 +1933,15 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
     }
 
     BsxBlackMeshPagePayloadHeader header{};
+    BsxBlackMeshPagePayloadExtendedOffsets extension{};
+    const bool extended=layout.extendedSkinning;
+    const std::size_t headerBytes=sizeof(header)+(extended?sizeof(extension):0u);
+    if(pageBytes.size()<headerBytes) {
+        result.error=BlackMeshAssetError::invalidPayload;
+        outError="DecodeBlackMeshPagePayload: truncated extended header";
+        return result;
+    }
+    if(extended) std::memcpy(&extension,pageBytes.data()+sizeof(header),sizeof(extension));
 
     std::memcpy(
         &header,
@@ -1890,8 +1952,7 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
             header.magic,
             "BLKPGP01",
             8) != 0 ||
-        header.version !=
-            kBlackMeshStreamPageVersion ||
+        header.version != (extended?kBlackMeshExtendedStreamPageVersion:kBlackMeshStreamPageVersion) ||
         header.pageId != pageId ||
         header.clusterCount !=
             page.clusterRefCount ||
@@ -1899,7 +1960,13 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
             sizeof(
                 BsxBlackMeshPagePayloadCluster) ||
         (header.attributeMask &
-            ~kPageAttributeMask) != 0u ||
+            ~(kPageAttributeMask|(extended?kPageAttributeExtendedMask:0u))) != 0u ||
+        (extended && ((header.attributeMask&kPageAttributeSecondaryJoints)==0u ||
+                      (header.attributeMask&kPageAttributeJoints)==0u ||
+                      ((header.attributeMask&kPageAttributeInverseTranspose)!=0u)!=layout.jointInverseTransposeNormals ||
+                      ((header.attributeMask&kPageAttributeDualQuaternion)!=0u)!=layout.dualQuaternionSkinning ||
+                      (layout.jointInverseTransposeNormals && layout.dualQuaternionSkinning) ||
+                      (layout.jointInverseTransposeNormals && (header.attributeMask&kPageAttributeNormals)==0u))) ||
         header.reserved != 0u ||
         header.vertexCount == 0u ||
         header.indexCount == 0u ||
@@ -1919,8 +1986,7 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
         return result;
     }
 
-    std::uint64_t cursor =
-        sizeof(BsxBlackMeshPagePayloadHeader);
+    std::uint64_t cursor = headerBytes;
 
     auto consume =
         [&](std::uint64_t actualOffset,
@@ -2017,7 +2083,11 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
             kPageAttributeMaterials,
             header.materialIdsOffset,
             header.triangleCount,
-            sizeof(std::uint32_t))) {
+            sizeof(std::uint32_t)) ||
+        !optional(kPageAttributeSecondaryJoints,extension.jointIndices1Offset,
+                  header.vertexCount,sizeof(MeshJointIndices)) ||
+        !optional(kPageAttributeSecondaryJoints,extension.jointWeights1Offset,
+                  header.vertexCount,sizeof(MeshJointWeights))) {
         result.error =
             BlackMeshAssetError::invalidPayload;
         outError =
@@ -2148,6 +2218,32 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
             return result;
         }
 
+        if(extended) {
+            candidate.geometry.jointInverseTransposeNormals=layout.jointInverseTransposeNormals;
+            candidate.geometry.dualQuaternionSkinning=layout.dualQuaternionSkinning;
+            if(!CopyPagePayloadArray(pageBytes,extension.jointIndices1Offset,header.vertexCount,candidate.geometry.jointIndices1) ||
+               !CopyPagePayloadArray(pageBytes,extension.jointWeights1Offset,header.vertexCount,candidate.geometry.jointWeights1)) {
+                result.error=BlackMeshAssetError::invalidPayload;
+                outError="DecodeBlackMeshPagePayload: secondary joint pair copy failed";
+                return result;
+            }
+            for(std::size_t i=0;i<candidate.geometry.jointWeights.size();++i) {
+                double sum=0.0;
+                const auto add=[&](const MeshJointWeights& weights) {
+                    for(float v:weights) {
+                        if(!std::isfinite(v) || v<0.0f || v>1.0f) return false;
+                        sum+=v;
+                    }
+                    return true;
+                };
+                if(!add(candidate.geometry.jointWeights[i]) ||
+                   !add(candidate.geometry.jointWeights1[i]) || std::abs(sum-1.0)>1.0e-4) {
+                    result.error=BlackMeshAssetError::invalidPayload;
+                    outError="DecodeBlackMeshPagePayload: invalid combined skinning weights";
+                    return result;
+                }
+            }
+        }
         if ((header.attributeMask &
                 kPageAttributeMaterials) != 0u &&
             !CopyPagePayloadArray(
@@ -2405,9 +2501,9 @@ BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
 
     const bool extended=asset.Header()->version==kBsxVersion3;
     if((asset.Header()->version!=kBsxVersion2 && !extended) ||
-       (extended && (!allowExtendedCpuAsset || HasAnyPageSection(asset)))) {
+       (extended && !allowExtendedCpuAsset)) {
         result.error=BlackMeshAssetError::invalidPayload;
-        outError="LoadBlackMeshRuntimeAsset: extended CPU assets require opt-in and no page layout";
+        outError="LoadBlackMeshRuntimeAsset: extended CPU assets require opt-in";
         return result;
     }
 
@@ -2479,7 +2575,7 @@ BlackMeshAssetResult LoadBlackMeshRuntimeAsset(
                     asset,
                     *hierarchy,
                     *pageLayout,
-                    outError);
+                    outError,allowExtendedCpuAsset);
 
             if (!pageResult)
                 return pageResult;

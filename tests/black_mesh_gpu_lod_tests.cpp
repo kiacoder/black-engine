@@ -4,6 +4,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <cstring>
 
 #include <algorithm>
 #include <cmath>
@@ -262,6 +263,126 @@ int main() {
                               "invalid persisted atlas weight fails transactionally");
                         mapped.Close();
                     } else Check(false,"generic mapping accepts bounded atlas section for semantic validation");
+                }
+            }
+        }
+        BlackMeshPageLayout layout;
+        BlackMeshPageLayoutOptions pageOptions;
+        pageOptions.targetPageBytes=2048;
+        Check(!BuildBlackMeshPageLayout(eightAtlas,layout,pageOptions),
+              "legacy page planner refuses extended atlas");
+        pageOptions.preserveSecondarySkinning=true;
+        const auto planned=BuildBlackMeshPageLayout(eightAtlas,layout,pageOptions);
+        Check(static_cast<bool>(planned) && layout.extendedSkinning &&
+              layout.dualQuaternionSkinning && layout.pages.size()>1,
+              "extended CPU page planner creates bounded independent chunks");
+        if(planned) {
+            std::uint64_t expectedBytes=0;
+            for(std::size_t cid=0;cid<g.clusters.size();++cid) {
+                const auto& c=g.clusters[cid];
+                const auto bytes=sizeof(MeshCluster)+static_cast<std::uint64_t>(c.vertexCount)*
+                    (sizeof(black::MeshVertex)+sizeof(black::MeshNormal)+sizeof(black::MeshTangent)+
+                     sizeof(black::MeshTexcoord)+2*sizeof(black::MeshJointIndices)+2*sizeof(black::MeshJointWeights))+
+                    static_cast<std::uint64_t>(c.indexCount)*sizeof(std::uint16_t)+
+                    static_cast<std::uint64_t>(c.triangleCount)*2*sizeof(std::uint32_t);
+                Check(layout.clusterPayloadBytes[cid]==bytes,"resident bytes include both joint sidecars");
+                expectedBytes+=bytes;
+            }
+            Check(layout.totalPayloadBytes==expectedBytes,"extended byte accounting exact across atlas");
+            std::vector<std::uint32_t> fallback;
+            Check(!BuildBlackMeshPinnedFallbackClusterSet(eightAtlas,layout,fallback) &&
+                  static_cast<bool>(BuildBlackMeshPinnedFallbackClusterSet(eightAtlas,layout,fallback,true)) &&
+                  !fallback.empty(),"CPU opt-in verifies exact pinned fallback coverage");
+            const auto pagedSaved=WriteBlackMeshAsset(path.wstring(),eight,eightAtlas,error,&layout);
+            if(!pagedSaved) std::cerr<<"PAGED BSX WRITE: "<<error<<'\n';
+            Check(static_cast<bool>(pagedSaved),"write versioned extended streamable BSX");
+            if(pagedSaved) {
+                black::MappedBsxAsset mapped;
+                Check(mapped.Open(path.wstring(),error),"map paged BSX v3");
+                BlackMeshRuntimeAsset loaded;
+                Check(!LoadBlackMeshRuntimeAsset(mapped,loaded,error),"legacy runtime still refuses paged v3");
+                const auto read=LoadBlackMeshRuntimeAsset(mapped,loaded,error,true);
+                if(!read) std::cerr<<"PAGED BSX LOAD: "<<error<<'\n';
+                Check(static_cast<bool>(read) && loaded.pageLayout &&
+                      loaded.pageLayout->extendedSkinning &&
+                      loaded.pageLayout->totalPayloadBytes==expectedBytes &&
+                      loaded.pageLayout->clusterPayloadBytes==layout.clusterPayloadBytes,
+                      "explicit CPU runtime reconstructs extended page topology");
+                if(read && loaded.pageLayout) {
+                    const auto& stored=*loaded.pageLayout;
+                    std::size_t exactVertices=0;
+                    std::vector<std::uint8_t> firstRaw;
+                    BlackMeshPagePayload firstDecoded;
+                    for(std::uint32_t pageId=0;pageId<stored.pages.size();++pageId) {
+                        BlackMeshPageFileRange range;
+                        Check(static_cast<bool>(GetBlackMeshPagePayloadFileRange(mapped,stored,pageId,range,error)),
+                              "extended page has independent exact file range");
+                        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(range.sizeBytes));
+                        std::ifstream file(path,std::ios::binary);
+                        file.seekg(static_cast<std::streamoff>(range.offset));
+                        file.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+                        Check(static_cast<bool>(file),"read only the selected page bytes");
+                        BlackMeshPagePayload decoded,mappedDecoded;
+                        const auto decodedOk=DecodeBlackMeshPagePayload(bytes,stored,pageId,decoded,error);
+                        if(!decodedOk) std::cerr<<"PAGE DECODE: "<<error<<'\n';
+                        Check(static_cast<bool>(decodedOk) &&
+                              static_cast<bool>(LoadBlackMeshPagePayload(mapped,stored,pageId,mappedDecoded,error)),
+                              "raw and mapped independent page decode");
+                        if(!decodedOk) continue;
+                        const auto& pg=decoded.geometry;
+                        Check(pg.dualQuaternionSkinning && decoded.residentBytes==range.residentBytes &&
+                              mappedDecoded.geometry.jointIndices1==pg.jointIndices1 &&
+                              mappedDecoded.geometry.jointWeights1==pg.jointWeights1,
+                              "independent decode retains policy and secondary pair");
+                        for(std::size_t i=0;i<decoded.clusterIds.size();++i) {
+                            const auto& src=g.clusters[decoded.clusterIds[i]];
+                            const auto& dst=pg.clusters[i];
+                            Check(src.vertexCount==dst.vertexCount,"decoded cluster vertex count exact");
+                            for(std::size_t j=0;j<dst.vertexCount;++j) {
+                                const auto a=static_cast<std::size_t>(src.vertexOffset)+j;
+                                const auto b=static_cast<std::size_t>(dst.vertexOffset)+j;
+                                Check(pg.jointIndices[b]==g.jointIndices[a] &&
+                                      pg.jointWeights[b]==g.jointWeights[a] &&
+                                      pg.jointIndices1[b]==g.jointIndices1[a] &&
+                                      pg.jointWeights1[b]==g.jointWeights1[a],
+                                      "each streamed vertex preserves all eight slots");
+                                ++exactVertices;
+                            }
+                        }
+                        if(pageId==0) {firstRaw=std::move(bytes);firstDecoded=std::move(decoded);}
+                    }
+                    Check(exactVertices==g.vertices.size(),"all atlas vertices covered by independent page reads");
+                    mapped.Close();
+                    if(firstRaw.size()>=160u) {
+                        auto badRaw=firstRaw;
+                        std::uint64_t weightOffset=0;
+                        std::memcpy(&weightOffset,badRaw.data()+152u,sizeof(weightOffset));
+                        Check(weightOffset<=badRaw.size()-sizeof(float),"secondary stream offset bounded");
+                        if(weightOffset<=badRaw.size()-sizeof(float)) {
+                            const float wrong=.5f;
+                            std::memcpy(badRaw.data()+weightOffset,&wrong,sizeof(wrong));
+                            const auto before=firstDecoded.geometry.jointWeights1;
+                            Check(!DecodeBlackMeshPagePayload(badRaw,stored,0,firstDecoded,error) &&
+                                  firstDecoded.geometry.jointWeights1==before,
+                                  "invalid page combined weights reject transactionally");
+                        }
+                        badRaw=firstRaw;
+                        std::uint64_t wrongOffset=1;
+                        std::memcpy(badRaw.data()+144u,&wrongOffset,sizeof(wrongOffset));
+                        Check(!DecodeBlackMeshPagePayload(badRaw,stored,0,firstDecoded,error),
+                              "invalid secondary stream offset rejected");
+                        badRaw=firstRaw;
+                        badRaw.resize(159);
+                        Check(!DecodeBlackMeshPagePayload(badRaw,stored,0,firstDecoded,error),
+                              "truncated extended header rejected");
+                        auto legacy=stored;
+                        legacy.extendedSkinning=false;
+                        legacy.dualQuaternionSkinning=false;
+                        Check(!DecodeBlackMeshPagePayload(firstRaw,legacy,0,firstDecoded,error),
+                              "legacy layout cannot decode extended payload");
+                    }
+                    std::cout<<"EIGHT PAGED "<<stored.pages.size()<<" pages, "<<exactVertices
+                             <<" vertices, "<<stored.totalPayloadBytes<<" resident bytes\n";
                 }
             }
         }
