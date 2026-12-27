@@ -407,6 +407,22 @@ try {
     const indirectErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(indirectErrors.result?.value!==0)throw new Error("WebGPU indirect device errors");
     results.push("BE_VERIFY: PASS | actual GPU-generated indirect dispatch and 4 indexed indirect records in one mixed encoder, 3 green/1 clear exact pixels, argument-state/range/stride refusal, all resources retired");
+    const sampled=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifySampledComputeStart()",returnByValue:true});
+    if(sampled.result?.value!==1)throw new Error("actual WebGPU sampled compute did not start");
+    for(const name of ["Poll","Retired"]){
+      let done=false;
+      for(let i=0;i<60;++i){
+        await delay(50);
+        const probe=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifySampledCompute"+name+"()",returnByValue:true});
+        if(probe.result?.value===1){done=true;break;}
+        if(probe.result?.value!==0)throw new Error("actual WebGPU sampled compute "+name+" failed");
+      }
+      if(!done)throw new Error("actual WebGPU sampled compute "+name+" timed out");
+    }
+    const sampledErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
+    if(sampledErrors.result?.value!==0)throw new Error("WebGPU sampled compute device errors");
+    results.push("BE_VERIFY: PASS | actual WebGPU odd-width RGBA8 and SRGB mip uploads, samplerless textureLoad, 14 exact GPU uint32 texels, all resources retired");
+
     results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with exact 16-byte real GPU readback after aligned, unaligned and overlapping updates, zero surviving probe resources and validated independent WGSL stage pipeline");
     const capture = await send("Runtime.evaluate", {
       expression: '(() => {const m=window.__be, format=m._BE_WGPU_GetCanvasFormat(), preferred=navigator.gpu.getPreferredCanvasFormat();const before=m._BE_VerificationSnapshotCopies();const off=m._BE_SetVerificationCapture(0);m._BE_Frame(0);m._BE_Frame(0);const disabled=m._BE_VerificationSnapshotCopies();const noRead=m._BE_ReadPixel(0,0);const on=m._BE_SetVerificationCapture(1);m._BE_Frame(0);return {format,preferred,before,disabled,after:m._BE_VerificationSnapshotCopies(),off,on,noRead};})()',

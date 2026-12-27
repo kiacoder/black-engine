@@ -53,6 +53,10 @@ int BE_WGPU_DispatchStorageComputeIndirect(int,std::uint32_t,std::uint32_t,int,s
 int BE_WGPU_DrawIndexedIndirect(int,std::uint32_t,std::uint32_t,int,int){return recording?1:0;}
 int BE_WGPU_SubmitStorageCompute(){return BE_WGPU_Submit();}
 int BE_WGPU_CopyBufferRange(int,std::uint32_t,int,std::uint32_t,std::uint32_t){recording=true;return 1;}
+int BE_WGPU_CreateSampledTexture2D(std::uint32_t,std::uint32_t,std::uint32_t,int){return nextId++;}
+int BE_WGPU_CopyBufferToSampledTexture2D(int,std::uint32_t,std::uint32_t,int,std::uint32_t){recording=true;return 1;}
+void BE_WGPU_DestroySampledTexture2D(int){}
+
 int fakeReadback=0,fakeReady=0;
 int BE_WGPU_BeginBufferReadback(int,std::uint32_t,std::uint32_t){++issued;fakeReady=0;return fakeReadback=nextId++;}
 int BE_WGPU_PollBufferReadback(int id,std::uint32_t,std::uint32_t){if(id!=fakeReadback)return -2;if(!fakeReady)return 0;fakeReadback=0;return 1;}
@@ -388,7 +392,38 @@ int main(){
     if(computeDevice->PollBufferReadbackV1(readback,32)!=1||computeDevice->PollBufferReadbackV1(readback,32)!=-2||
        !computeDevice->BeginBufferReadbackV1(transfer,0,32))return error("readback consume/reuse");
     computeDevice->CancelBufferReadbackV1();if(fakeReadback||computeDevice->PollBufferReadbackV1(readback,32)!=-2)return error("readback cancel");
+    TextureDesc sampledDesc{};sampledDesc.width=3;sampledDesc.height=2;sampledDesc.mipLevels=2;
+    sampledDesc.format=TextureFormat::RGBA8_Unorm;
+    sampledDesc.usage=static_cast<std::uint16_t>(TextureUsage::Sampled)|static_cast<std::uint16_t>(TextureUsage::CopyDestination);
+    auto sampledTex=computeDevice->CreateTexture(sampledDesc);
+    sampledDesc.mipLevels=3;
+    if(computeDevice->CreateTexture(sampledDesc))return error("invalid texture mip count");
+    BufferDesc uploadDesc{};uploadDesc.sizeBytes=768;uploadDesc.residency=MemoryResidency::HostVisible;
+    uploadDesc.usage=static_cast<std::uint16_t>(BufferUsage::CopySource);
+    auto upload=computeDevice->CreateBuffer(uploadDesc);
+    ComputeStorageBindingDesc textureBinding{3,StorageBufferAccess::ReadOnly,true,false};
+    auto sampledPipeline=computeDevice->CreateComputePipeline({cs,&textureBinding,1});
+    computeCmd=computeDevice->BeginCommandList();
+    if(!computeDevice->SupportsSampledComputeTextureUploadV1()||!sampledTex||!upload||!sampledPipeline||
+       !computeCmd||computeDevice->CopyBufferToTexture2DMipV1(computeCmd,upload,0,256,sampledTex,0)||
+       !computeDevice->TransitionBuffer(computeCmd,upload,BufferState::CopySource)||
+       !computeDevice->TransitionTexture(computeCmd,sampledTex,TextureState::CopyDestination)||
+       computeDevice->CopyBufferToTexture2DMipV1(computeCmd,upload,4,256,sampledTex,0)||
+       computeDevice->CopyBufferToTexture2DMipV1(computeCmd,upload,0,256,sampledTex,2)||
+       !computeDevice->CopyBufferToTexture2DMipV1(computeCmd,upload,0,256,sampledTex,0)||
+       !computeDevice->CopyBufferToTexture2DMipV1(computeCmd,upload,512,256,sampledTex,1)||
+       !computeDevice->BindComputePipeline(computeCmd,sampledPipeline)||
+       computeDevice->BindComputeSampledTexture2D(computeCmd,3,sampledTex)||
+       !computeDevice->TransitionTexture(computeCmd,sampledTex,TextureState::ShaderRead)||
+       !computeDevice->BindComputeSampledTexture2D(computeCmd,3,sampledTex)||
+       !computeDevice->TransitionTexture(computeCmd,sampledTex,TextureState::CopyDestination)||
+       computeDevice->Dispatch(computeCmd,1,1,1)||
+       !computeDevice->TransitionTexture(computeCmd,sampledTex,TextureState::ShaderRead)||
+       !computeDevice->Dispatch(computeCmd,1,1,1))return error("sampled texture upload/state/binding");
+    computeDevice->Destroy(sampledTex);
+    computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("sampled compute submit");
     computeDevice.reset();
+    std::cout<<"PASS: sampled RGBA8 mip upload, texture state and typed binding snapshot\n";
     std::cout<<"PASS: compute uniform binding, aligned GPU copy, asynchronous readback request/poll/cancel\n";
     std::cout<<"PASS: mixed compute/render recording, GPU arguments, explicit state invalidation and shared encoder ownership\n";
     std::cout<<"PASS: standalone storage compute command recording and frozen binding snapshot\n";

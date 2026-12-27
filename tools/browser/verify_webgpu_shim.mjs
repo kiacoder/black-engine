@@ -8,7 +8,7 @@ const lib = {};
 const host = {
   LibraryManager: { library: lib },
   mergeInto: (dst, src) => Object.assign(dst, src),
-  GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, RENDER_ATTACHMENT: 16 },
+  GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, TEXTURE_BINDING: 4, RENDER_ATTACHMENT: 16 },
   GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256 },
   GPUMapMode: { READ: 1 },
   Uint8Array, Promise, Math, TextEncoder, TextDecoder,
@@ -654,3 +654,67 @@ state.device.createBuffer=createReadbackBuffer;
 for(const id of [cpuUniform,transferBuffer])lib.BE_WGPU_DestroyBuffer(id);
 lib.BE_WGPU_DestroyPipeline(uniformPipeline);
 console.log("PASS: compute uniform binding, GPU copy ranges, exact poll delivery, pending/ready cancellation and staging accounting");
+
+
+// Sampled texture ABI fake checks odd row pitch, mip boundaries, typed bind
+// groups, command ordering and actual queue-tail retirement. Real SRGB
+// conversion and textureLoad are independently exercised in the CDP probe.
+state.device.limits.maxTextureDimension2D=4096;
+let sampledDestroyed=0;
+state.device.createTexture=desc=>{
+  const tex={desc,levels:Array.from({length:desc.mipLevelCount},(_,i)=>
+    new Uint8Array(Math.max(1,desc.size[0]>>i)*Math.max(1,desc.size[1]>>i)*4)),
+    createView(view){return {texture:tex,view};},destroy(){++sampledDestroyed;}};
+  return tex;
+};
+assert.equal(lib.BE_WGPU_CreateSampledTexture2D(3,2,3,0),0);
+assert.equal(lib.BE_WGPU_CreateSampledTexture2D(0,2,1,0),0);
+const linTex=lib.BE_WGPU_CreateSampledTexture2D(3,2,2,0),srgbTex=lib.BE_WGPU_CreateSampledTexture2D(3,2,2,1);
+assert.ok(linTex&&srgbTex);
+assert.equal(state.sampledTextures[linTex].texture.desc.format,"rgba8unorm");
+assert.equal(state.sampledTextures[srgbTex].texture.desc.format,"rgba8unorm-srgb");
+const uploadTexture=lib.BE_WGPU_CreateBuffer(768,32);
+assert.ok(uploadTexture);const uploadBytes=state.buffers[uploadTexture].data;
+uploadBytes.fill(0xe7);
+uploadBytes.set(Array.from({length:12},(_,i)=>i),0);uploadBytes.set(Array.from({length:12},(_,i)=>i+12),256);
+uploadBytes.set([31,32,33,34],512);
+state.shaders[804]={};state.shaderStates[804]=1;
+host.HEAPU8.set(new TextEncoder().encode("transform"),4);host.HEAPU32.set([0,3,3,3],4);
+const sampledPipeline=lib.BE_WGPU_CreateStorageComputePipeline(804,4,9,16,2);
+assert.ok(sampledPipeline);await new Promise(setImmediate);
+let sampledGroup;
+state.device.createCommandEncoder=()=>{
+  const steps=[];
+  return {
+    copyBufferToTexture(src,dst,extent){steps.push(()=>{
+      const level=dst.texture.levels[dst.mipLevel];
+      for(let y=0;y<extent[1];++y)level.set(src.buffer.data.subarray(src.offset+y*src.bytesPerRow,
+        src.offset+y*src.bytesPerRow+extent[0]*4),y*extent[0]*4);
+    });},
+    beginComputePass(){return {setPipeline(){},setBindGroup(_,group){sampledGroup=group;},dispatchWorkgroups(){},end(){}};},
+    finish(){return steps;}
+  };
+};
+assert.equal(lib.BE_WGPU_CopyBufferToSampledTexture2D(uploadTexture,4,256,linTex,0),0);
+assert.equal(lib.BE_WGPU_CopyBufferToSampledTexture2D(uploadTexture,0,128,linTex,0),0);
+assert.equal(lib.BE_WGPU_CopyBufferToSampledTexture2D(uploadTexture,0,256,linTex,2),0);
+for(const id of [linTex,srgbTex]){
+  assert.equal(lib.BE_WGPU_CopyBufferToSampledTexture2D(uploadTexture,0,256,id,0),1);
+  assert.equal(lib.BE_WGPU_CopyBufferToSampledTexture2D(uploadTexture,512,256,id,1),1);
+}
+host.HEAPU32.set([linTex,0,4,srgbTex,0,0],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(sampledPipeline,48,2,7,1,1),0);
+host.HEAPU32.set([linTex,0,0,srgbTex,0,0],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(sampledPipeline,48,2,7,1,1),1);
+assert.equal(sampledGroup.entries[0].resource,state.sampledTextures[linTex].view);
+assert.equal(sampledGroup.entries[1].resource,state.sampledTextures[srgbTex].view);
+assert.ok(lib.BE_WGPU_SubmitStorageCompute());
+for(const id of [linTex,srgbTex]){
+  assert.deepEqual(Array.from(state.sampledTextures[id].texture.levels[0]),Array.from({length:24},(_,i)=>i));
+  assert.deepEqual(Array.from(state.sampledTextures[id].texture.levels[1]),[31,32,33,34]);
+  lib.BE_WGPU_RetireResource(4,id);
+}
+assert.equal(sampledDestroyed,0);await new Promise(setImmediate);assert.equal(sampledDestroyed,2);
+assert.equal(state.sampledTextures[linTex],undefined);assert.equal(state.sampledTextures[srgbTex],undefined);
+lib.BE_WGPU_DestroyBuffer(uploadTexture);lib.BE_WGPU_DestroyPipeline(sampledPipeline);
+console.log("PASS: typed sampled texture bindings, odd pitched mip uploads, exact host fixture bytes and queue-tail texture retirement");

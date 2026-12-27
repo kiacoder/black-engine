@@ -31,6 +31,7 @@
 #include <emscripten.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <memory>
@@ -473,6 +474,93 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyStorageComputeRetired() {
     if(gStorageProbe||gStorageProbeFirst<=0||gStorageProbeLast<gStorageProbeFirst)return -1;
     const int live=BE_WGPU_LiveResourcesInRange(gStorageProbeFirst,gStorageProbeLast);
     return live<0?-1:live==0?1:0;
+}
+// Actual sampled 2D fixture: odd-width pitched upload, independent mip 1,
+// linear and SRGB views, samplerless textureLoad and asynchronous GPU bytes.
+static std::unique_ptr<black::rhi::IDevice> gSampledProbe;
+static std::uint64_t gSampledFence=0;
+static int gSampledPipeline=0,gSampledFirst=0,gSampledLast=0;
+static std::uint32_t gSampledExpected[14]{};
+EMSCRIPTEN_KEEPALIVE int BE_VerifySampledComputeStart() {
+    using namespace black::rhi;
+    if(!gRenderer||gSampledProbe)return 0;
+    const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
+    DeviceDesc dd{};std::string error;auto d=CreateWebGPUDevice(dd,error);
+    if(!d||!d->SupportsSampledComputeTextureUploadV1()||d->SupportsComputeSampledTexture2D())return 0;
+    constexpr char code[]=
+        "@group(0) @binding(0) var linearTex:texture_2d<f32>;"
+        "@group(0) @binding(3) var srgbTex:texture_2d<f32>;"
+        "@group(0) @binding(5) var<storage,read_write> output:array<u32>;"
+        "@compute @workgroup_size(1) fn sampleTex(@builtin(global_invocation_id) id:vec3<u32>){"
+        "if(id.x<7u){var xy=vec2<i32>(i32(id.x%3u),i32(id.x/3u));var level=0;"
+        "if(id.x==6u){xy=vec2<i32>(0,0);level=1;}"
+        "output[id.x]=pack4x8unorm(textureLoad(linearTex,xy,level));"
+        "output[id.x+7u]=pack4x8unorm(textureLoad(srgbTex,xy,level));}}";
+    auto shader=d->CreateShader(ShaderStage::Compute,code,sizeof(code)-1,"sampleTex","wgsl");
+    const ComputeStorageBindingDesc layout[]={{0,StorageBufferAccess::ReadOnly,true,false},
+        {3,StorageBufferAccess::ReadOnly,true,false},{5,StorageBufferAccess::ReadWrite}};
+    auto pipeline=d->CreateComputePipeline({shader,layout,3});const int pipelineId=BE_WGPU_LastPipelineId();
+    TextureDesc td{};td.width=3;td.height=2;td.mipLevels=2;td.format=TextureFormat::RGBA8_Unorm;
+    td.usage=static_cast<std::uint16_t>(TextureUsage::Sampled)|static_cast<std::uint16_t>(TextureUsage::CopyDestination);
+    auto linear=d->CreateTexture(td);td.format=TextureFormat::RGBA8_SRGB;auto srgb=d->CreateTexture(td);
+    const std::uint8_t pixels[7][4]={{0,128,255,255},{64,192,32,17},{255,0,128,238},
+      {16,255,0,128},{128,32,192,64},{192,64,16,0},{32,128,64,255}};
+    std::uint8_t upload[768];std::fill_n(upload,sizeof(upload),0xe7);
+    for(std::uint32_t i=0;i<7;++i){
+        std::uint32_t linearValue=0,srgbValue=0;
+        for(std::uint32_t c=0;c<4;++c){
+            const auto v=pixels[i][c];upload[(i/3u)*256u+(i%3u)*4u+c]=v;
+            const double n=static_cast<double>(v)/255.0;
+            const double converted=c==3?n:n<=0.04045?n/12.92:std::pow((n+0.055)/1.055,2.4);
+            linearValue|=static_cast<std::uint32_t>(v)<<(c*8u);
+            srgbValue|=static_cast<std::uint32_t>(std::lround(converted*255.0))<<(c*8u);
+        }
+        gSampledExpected[i]=linearValue;gSampledExpected[i+7]=srgbValue;
+    }
+    BufferDesc bd{};bd.sizeBytes=sizeof(upload);bd.initialData=upload;bd.residency=MemoryResidency::HostVisible;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::CopySource);auto source=d->CreateBuffer(bd);
+    bd.sizeBytes=sizeof(gSampledExpected);bd.initialData=nullptr;bd.residency=MemoryResidency::DeviceLocal;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::Storage)|static_cast<std::uint16_t>(BufferUsage::CopySource);
+    auto output=d->CreateBuffer(bd);
+    if(!shader||!pipeline||!linear||!srgb||!source||!output)return 0;
+    auto cmd=d->BeginCommandList();
+    if(!cmd||d->CopyBufferToTexture2DMipV1(cmd,source,0,256,linear,0)||
+       !d->TransitionBuffer(cmd,source,BufferState::CopySource)||
+       !d->TransitionTexture(cmd,linear,TextureState::CopyDestination)||
+       !d->TransitionTexture(cmd,srgb,TextureState::CopyDestination)||
+       d->CopyBufferToTexture2DMipV1(cmd,source,4,256,linear,0)||
+       d->CopyBufferToTexture2DMipV1(cmd,source,0,128,linear,0)||
+       d->CopyBufferToTexture2DMipV1(cmd,source,0,256,linear,2)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,0,256,linear,0)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,512,256,linear,1)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,0,256,srgb,0)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,512,256,srgb,1)||
+       !d->BindComputePipeline(cmd,pipeline)||d->BindComputeSampledTexture2D(cmd,0,linear)||
+       !d->TransitionTexture(cmd,linear,TextureState::ShaderRead)||!d->TransitionTexture(cmd,srgb,TextureState::ShaderRead)||
+       !d->BindComputeSampledTexture2D(cmd,0,linear)||!d->BindComputeSampledTexture2D(cmd,3,srgb)||
+       !d->BindStorageBuffer(cmd,5,output,0,sizeof(gSampledExpected))||!d->Dispatch(cmd,7,1,1))return 0;
+    // Destroy immediately after recording; WebGPU must keep both textures alive
+    // through the mixed upload/compute submission and queue-tail retirement.
+    d->Destroy(linear);d->Destroy(srgb);d->Destroy(source);
+    d->EndCommandList(cmd);const auto fence=d->Submit(cmd);
+    if(!fence||!d->BeginBufferReadbackV1(output,0,sizeof(gSampledExpected)))return 0;
+    gSampledFirst=prior+1;gSampledLast=BE_WGPU_LastResourceId();gSampledFence=fence;gSampledPipeline=pipelineId;
+    gSampledProbe=std::move(d);return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifySampledComputePoll() {
+    if(!gSampledProbe)return -1;
+    const int pipeline=BE_WGPU_PipelineValidationState(gSampledPipeline);
+    if(pipeline<0){gSampledProbe.reset();return -1;}
+    if(!pipeline||gSampledProbe->CompletedValue()<gSampledFence)return 0;
+    std::uint32_t actual[14]{};
+    const int bytes=gSampledProbe->PollBufferReadbackV1(actual,sizeof(actual));
+    if(bytes==0)return 0;
+    bool same=bytes==1;for(std::uint32_t i=0;i<14&&same;++i)same=actual[i]==gSampledExpected[i];
+    gSampledProbe.reset();return same?1:-1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifySampledComputeRetired() {
+    if(gSampledProbe||gSampledFirst<=0||gSampledLast<gSampledFirst)return -1;
+    const int live=BE_WGPU_LiveResourcesInRange(gSampledFirst,gSampledLast);return live<0?-1:live==0?1:0;
 }
 // GPU generates a nonzero-offset dispatch record, then that indirect dispatch
 // generates four indexed draw records. A single mixed compute/render encoder

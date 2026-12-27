@@ -103,7 +103,7 @@ int BE_WGPU_CreatePipelineStages(int vertexModuleId,int fragmentModuleId,
 int BE_WGPU_CreateInstancePipelineStages(int vertexModuleId,int fragmentModuleId,
     std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
     std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
-// Compute layout: uint32 binding/type pairs (0 read, 1 writable, 2 uniform).
+// Compute layout: uint32 binding/type pairs (0 read, 1 writable, 2 uniform, 3 sampled 2D).
 int BE_WGPU_CreateStorageComputePipeline(int moduleId,std::uint32_t entryPtr,
     std::uint32_t entryBytes,std::uint32_t layoutPtr,std::uint32_t count);
 // Per-dispatch immutable triples of buffer id/byte offset/byte size.
@@ -127,7 +127,7 @@ void BE_WGPU_DestroyBuffer(int bufferId);
 void BE_WGPU_DestroyShaderModule(int shaderModuleId);
 void BE_WGPU_DestroyPipeline(int pipelineId);
 // Async queue-tail retirement, batched by the shim. The kind is
-// 0 buffer, 1 depth, 2 shader, 3 pipeline. No synchronous GPU wait.
+// 0 buffer, 1 depth, 2 shader, 3 pipeline, 4 sampled texture. No synchronous GPU wait.
 void BE_WGPU_RetireResource(int kind, int resourceId);
 // Only the C++ owner of a configured canvas calls this.
 void BE_WGPU_ReleaseSurface();
@@ -189,6 +189,9 @@ double BE_WGPU_ReadbackResult();
 // Creates the frame's depth attachment ('depth32float', RENDER_ATTACHMENT).
 // Returns texture id or 0.
 int BE_WGPU_CreateDepth(int width, int height);
+int BE_WGPU_CreateSampledTexture2D(std::uint32_t width,std::uint32_t height,std::uint32_t mips,int srgb);
+int BE_WGPU_CopyBufferToSampledTexture2D(int src,std::uint32_t offset,std::uint32_t pitch,int texture,std::uint32_t mip);
+void BE_WGPU_DestroySampledTexture2D(int texture);
 
 // Frees a depth texture created by BE_WGPU_CreateDepth. The device calls this
 // only after fence-safe retirement (resize path).

@@ -58,6 +58,7 @@ mergeInto(LibraryManager.library, {
     probeSurfaceRetired: 1,
     lastPipelineId: 0,
     depths: {},
+    sampledTextures: {},
     uniformLayout: null,
     uniformBindGroups: {},
     lastDrawCount: 0,
@@ -706,9 +707,11 @@ mergeInto(LibraryManager.library, {
     var entries=[], seen={};
     for(var i=0;i<count;++i){
       var binding=HEAPU32[layout.start/4+i*2],access=HEAPU32[layout.start/4+i*2+1];
-      if(binding>=8||seen[binding]||access>2)return 0;
+      if(binding>=8||seen[binding]||access>3)return 0;
       seen[binding]=true;
-      entries.push({binding:binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:access===2?'uniform':access?'storage':'read-only-storage'}});
+      entries.push(access===3?{binding:binding,visibility:GPUShaderStage.COMPUTE,
+        texture:{sampleType:'float',viewDimension:'2d',multisampled:false}}:
+        {binding:binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:access===2?'uniform':access?'storage':'read-only-storage'}});
     }
     var id=s.allocateResourceId();if(!id)return 0;
     if(!s.computeLayouts)s.computeLayouts={};
@@ -756,6 +759,11 @@ mergeInto(LibraryManager.library, {
     var bindings=[], used=[];
     for(var i=0;i<count;++i){
       var word=span.start/4+i*3,bufferId=HEAPU32[word],offset=HEAPU32[word+1],size=HEAPU32[word+2];
+      if(layout.entries[i].texture){
+        var tex=s.sampledTextures[bufferId];
+        if(!tex||offset||size)return 0;
+        bindings.push({binding:layout.entries[i].binding,resource:tex.view});continue;
+      }
       var buffer=s.buffers[bufferId],kind=layout.entries[i].buffer.type,writable=kind==='storage',uniform=kind==='uniform';
       var logical=s.updateableBuffers[bufferId]?s.updateableBuffers[bufferId].logicalBytes:buffer&&buffer.size;
       if(!buffer||!size||size%4||offset>logical||size>logical-offset||
@@ -932,11 +940,46 @@ mergeInto(LibraryManager.library, {
     return id;
   },
 
+  BE_WGPU_CreateSampledTexture2D__deps: ['$BE_WGPU'],
+  BE_WGPU_CreateSampledTexture2D: function(width,height,mips,srgb) {
+    var s=BE_WGPU,device=s.device;
+    width=s.u32(width);height=s.u32(height);mips=s.u32(mips);
+    if(s.ready!==1||!device||!width||!height||!mips||mips>1+Math.floor(Math.log2(Math.max(width,height)))||
+       Math.max(width,height)>device.limits.maxTextureDimension2D||(srgb!==0&&srgb!==1))return 0;
+    var id=s.allocateResourceId();if(!id)return 0;
+    var texture=null;
+    try{
+      texture=device.createTexture({size:[width,height],mipLevelCount:mips,format:srgb?'rgba8unorm-srgb':'rgba8unorm',
+        usage:GPUTextureUsage.COPY_DST|GPUTextureUsage.TEXTURE_BINDING});
+      var view=texture.createView({dimension:'2d',baseMipLevel:0,mipLevelCount:mips});
+      s.sampledTextures[id]={texture:texture,view:view,width:width,height:height,mips:mips};return id;
+    }catch(error){if(texture)texture.destroy();s.lastError='sampled texture creation failed: '+String(error);return 0;}
+  },
+  BE_WGPU_CopyBufferToSampledTexture2D__deps: ['$BE_WGPU'],
+  BE_WGPU_CopyBufferToSampledTexture2D: function(srcId,offset,pitch,textureId,mip) {
+    var s=BE_WGPU,src=s.buffers[srcId],entry=s.sampledTextures[textureId],shadow=s.updateableBuffers[srcId];
+    offset=s.u32(offset);pitch=s.u32(pitch);mip=s.u32(mip);
+    if(s.ready!==1||!s.device||!src||!entry||!(src.usage&GPUBufferUsage.COPY_SRC)||mip>=entry.mips||
+       offset%512||pitch%256||s.pass||(s.encoder&&!s.computeRecording))return 0;
+    var width=Math.max(1,Math.floor(entry.width/Math.pow(2,mip))),height=Math.max(1,Math.floor(entry.height/Math.pow(2,mip)));
+    var logical=shadow?shadow.logicalBytes:src.size;
+    if(pitch<width*4||offset>logical||pitch*height>logical-offset)return 0;
+    try{
+      if(!s.encoder){s.encoder=s.device.createCommandEncoder();s.computeRecording=true;}
+      s.encoder.copyBufferToTexture({buffer:src,offset:offset,bytesPerRow:pitch,rowsPerImage:height},
+        {texture:entry.texture,mipLevel:mip},[width,height,1]);return 1;
+    }catch(error){s.lastError='sampled texture upload failed: '+String(error);return 0;}
+  },
+  BE_WGPU_DestroySampledTexture2D__deps: ['$BE_WGPU'],
+  BE_WGPU_DestroySampledTexture2D: function(id) {
+    var entry=BE_WGPU.sampledTextures[id];
+    if(entry){entry.texture.destroy();delete BE_WGPU.sampledTextures[id];}
+  },
   BE_WGPU_RetireResource__deps: ['$BE_WGPU', 'BE_WGPU_DestroyBuffer', 'BE_WGPU_DestroyDepth',
-    'BE_WGPU_DestroyShaderModule', 'BE_WGPU_DestroyPipeline'],
+    'BE_WGPU_DestroyShaderModule', 'BE_WGPU_DestroyPipeline','BE_WGPU_DestroySampledTexture2D'],
   BE_WGPU_RetireResource: function(kind, resourceId) {
     var s = BE_WGPU;
-    var tables = [s.buffers,s.depths,s.shaders,s.pipelines];
+    var tables = [s.buffers,s.depths,s.shaders,s.pipelines,s.sampledTextures];
     var table = tables[kind], resource = table && table[resourceId];
     if (!resource || !s.device) return;
     s.retireQueue.push({kind:kind,id:resourceId,table:table,resource:resource,device:s.device});
@@ -960,6 +1003,7 @@ mergeInto(LibraryManager.library, {
             else if (item.kind === 1) _BE_WGPU_DestroyDepth(item.id);
             else if (item.kind === 2) _BE_WGPU_DestroyShaderModule(item.id);
             else if (item.kind === 3) _BE_WGPU_DestroyPipeline(item.id);
+            else if (item.kind === 4) _BE_WGPU_DestroySampledTexture2D(item.id);
           }
         }
         function failed(error) {
@@ -979,7 +1023,7 @@ mergeInto(LibraryManager.library, {
     var s = BE_WGPU;
     if (!Number.isInteger(first)||!Number.isInteger(last)||first<=0||last<first||last>=s.nextId) return -1;
     var count=0;
-    for (var table of [s.buffers,s.depths,s.shaders,s.pipelines,s.asyncReadbacks||{}])
+    for (var table of [s.buffers,s.depths,s.shaders,s.pipelines,s.sampledTextures,s.asyncReadbacks||{}])
       for (var raw of Object.keys(table)) {
         var id=Number(raw);
         if (id>=first && id<=last) ++count;

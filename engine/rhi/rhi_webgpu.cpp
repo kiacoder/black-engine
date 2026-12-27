@@ -58,7 +58,7 @@ public:
         CancelBufferReadbackV1();
         FlushRecordedDestroys();
         buffers_.ForEachLive([](const auto& entry){Retire(Kind::Buffer,entry.shimId);});
-        textures_.ForEachLive([](const auto& entry){Retire(Kind::Depth,entry.shimId);});
+        textures_.ForEachLive([](const auto& entry){Retire(entry.sampled?Kind::SampledTexture:Kind::Depth,entry.shimId);});
         shaders_.ForEachLive([](const auto& entry){Retire(Kind::Shader,entry.shimId);});
         pipelines_.ForEachLive([](const auto& entry){Retire(Kind::Pipeline,entry.shimId);});
         computePipelines_.ForEachLive([](const auto& entry){Retire(Kind::Pipeline,entry.shimId);});
@@ -103,6 +103,7 @@ public:
     bool SupportsStorageComputeV1() const noexcept override { return true; }
     bool SupportsStorageComputeIndirectV1() const noexcept override { return true; }
     bool SupportsComputeUniformTransferV1() const noexcept override { return true; }
+    bool SupportsSampledComputeTextureUploadV1() const noexcept override { return true; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
@@ -183,7 +184,7 @@ public:
             }
         }
         try {
-            return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id),size,desc.persistentMap,desc.usage});
+            return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id),size,desc.persistentMap,desc.usage,desc.residency});
         } catch (const std::exception&) {
             Retire(Kind::Buffer,static_cast<std::uint32_t>(id));
             return FailHandle("CreateBuffer: unable to retain WebGPU buffer handle");
@@ -231,20 +232,44 @@ public:
 
     TextureHandle CreateTexture(const TextureDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        // H0.2B is native D3D12/Vulkan only; do not silently convert a
-        // requested cube or mip chain into a single-layer legacy texture.
-        if (desc.dimension != TextureDimensionV1::Texture2D || desc.mipLevels != 1)
-            return FailHandle("CreateTexture: cube/mip resources unsupported on this backend");
-        if (!(desc.usage & static_cast<std::uint16_t>(TextureUsage::DepthStencil)))
-            return FailHandle("CreateTexture: only DepthStencil supported in v1");
-        if (desc.format != TextureFormat::Depth32_Float)
-            return FailHandle("CreateTexture: only Depth32_Float supported in v1");
-        const int id = BE_WGPU_CreateDepth(static_cast<int>(desc.width), static_cast<int>(desc.height));
-        if (!id) {
-            CopyShimError();
-            return {};
-        }
-        return textures_.Add(TextureEntry{static_cast<std::uint32_t>(id)});
+        if(!ValidateTextureShapeV1(desc)||desc.dimension!=TextureDimensionV1::Texture2D||
+           desc.residency!=MemoryResidency::DeviceLocal||desc.width>16384||desc.height>16384)
+            return FailHandle("CreateTexture: invalid preview texture shape/residency");
+        constexpr auto depthUsage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+        constexpr auto colorUsage=static_cast<std::uint16_t>(TextureUsage::Sampled)|static_cast<std::uint16_t>(TextureUsage::CopyDestination);
+        const bool sampled=(desc.format==TextureFormat::RGBA8_Unorm||desc.format==TextureFormat::RGBA8_SRGB)&&desc.usage==colorUsage;
+        const bool depth=desc.format==TextureFormat::Depth32_Float&&desc.usage==depthUsage&&desc.mipLevels==1;
+        if(!sampled&&!depth)return FailHandle("CreateTexture: only D32 depth or sampled RGBA8 upload supported");
+        const int id=sampled?BE_WGPU_CreateSampledTexture2D(desc.width,desc.height,desc.mipLevels,
+            desc.format==TextureFormat::RGBA8_SRGB):BE_WGPU_CreateDepth(static_cast<int>(desc.width),static_cast<int>(desc.height));
+        if(!id){CopyShimError();return {};}
+        try{return textures_.Add(TextureEntry{static_cast<std::uint32_t>(id),desc.width,desc.height,desc.mipLevels,sampled});}
+        catch(const std::exception&){Retire(sampled?Kind::SampledTexture:Kind::Depth,static_cast<std::uint32_t>(id));
+            return FailHandle("CreateTexture: slot allocation failed");}
+    }
+
+    bool TransitionTexture(CommandListHandle cmd,TextureHandle texture,TextureState state) override {
+        auto* t=textures_.Get(texture);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||!t||!t->sampled||
+           (state!=TextureState::CopyDestination&&state!=TextureState::ShaderRead))
+            return FailText("TransitionTexture: unsupported preview texture state");
+        t->state=state;t->stateEpoch=recordingEpoch_;return true;
+    }
+    bool CopyBufferToTexture2DMipV1(CommandListHandle cmd,BufferHandle upload,std::uint64_t offset,
+                                      std::uint32_t pitch,TextureHandle texture,std::uint32_t mip) override {
+        auto* b=buffers_.Get(upload);auto* t=textures_.Get(texture);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||recordingFailed_||!b||!t||!t->sampled||
+           t->state!=TextureState::CopyDestination||t->stateEpoch!=recordingEpoch_||mip>=t->mips||
+           b->residency!=MemoryResidency::HostVisible||b->copyState!=BufferState::CopySource||b->copyEpoch!=recordingEpoch_||
+           !(b->usage&static_cast<std::uint16_t>(BufferUsage::CopySource))||offset%512||pitch%256)
+            return FailText("CopyBufferToTexture2DMip: invalid resource, state or alignment");
+        const std::uint64_t width=(std::max)(1u,t->width>>mip),height=(std::max)(1u,t->height>>mip);
+        if(pitch<width*4||offset>b->logicalBytes||height*pitch>b->logicalBytes-offset)
+            return FailText("CopyBufferToTexture2DMip: source span too small");
+        computeRecording_=true;
+        if(!BE_WGPU_CopyBufferToSampledTexture2D(static_cast<int>(b->shimId),static_cast<std::uint32_t>(offset),pitch,
+                 static_cast<int>(t->shimId),mip)){CopyShimError();recordingFailed_=true;return false;}
+        b->recordedUseEpoch=recordingEpoch_;return true;
     }
 
     ShaderHandle CreateShader(ShaderStage stage, const void* source, std::uint64_t sourceSize,
@@ -344,7 +369,7 @@ public:
     }
     void Destroy(ComputePipelineHandle handle) override { DestroyEntry<ComputeEntry>(computePipelines_,handle,Kind::Pipeline); }
     void Destroy(BufferHandle handle) override { DestroyEntry<BufferEntry>(buffers_,handle,Kind::Buffer); }
-    void Destroy(TextureHandle handle) override { DestroyEntry<TextureEntry>(textures_,handle,Kind::Depth); }
+    void Destroy(TextureHandle handle) override { const auto* t=textures_.Get(handle);if(t)DestroyEntry<TextureEntry>(textures_,handle,t->sampled?Kind::SampledTexture:Kind::Depth); }
     void Destroy(ShaderHandle handle) override { DestroyEntry<ShaderEntry>(shaders_,handle,Kind::Shader); }
     void Destroy(PipelineHandle handle) override { DestroyEntry<PipelineEntry>(pipelines_,handle,Kind::Pipeline); }
 
@@ -359,13 +384,13 @@ public:
         std::array<std::uint32_t,16> layout{};
         for(std::uint32_t i=0;i<entry.count;++i){
             const auto& b=desc.storageBindings[i];
-            if(b.sampledTexture2D||(b.uniformBuffer&&b.access!=StorageBufferAccess::ReadOnly)||b.binding>=8||
+            if((b.sampledTexture2D&&b.uniformBuffer)||((b.sampledTexture2D||b.uniformBuffer)&&b.access!=StorageBufferAccess::ReadOnly)||b.binding>=8||
                static_cast<unsigned>(b.access)>static_cast<unsigned>(StorageBufferAccess::ReadWrite))
                 return FailHandle("CreateComputePipeline: unsupported binding");
             for(std::uint32_t j=0;j<i;++j)if(entry.layout[j].binding==b.binding)
                 return FailHandle("CreateComputePipeline: duplicate binding");
             entry.layout[i]=b;layout[i*2]=b.binding;
-            layout[i*2+1]=b.uniformBuffer?2u:b.access==StorageBufferAccess::ReadOnly?0u:1u;
+            layout[i*2+1]=b.sampledTexture2D?3u:b.uniformBuffer?2u:b.access==StorageBufferAccess::ReadOnly?0u:1u;
         }
         const int id=BE_WGPU_CreateStorageComputePipeline(static_cast<int>(shader->shimId),
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(shader->entry.data())),shader->entryBytes,
@@ -388,7 +413,7 @@ public:
            b->updateable||!bytes||offset%256||bytes%4||offset>b->logicalBytes||bytes>b->logicalBytes-offset)
             return FailText("BindStorageBuffer: invalid handle, alignment, range or frozen bindings");
         for(std::uint32_t i=0;i<pipeline->count;++i)if(pipeline->layout[i].binding==binding){
-            if(pipeline->layout[i].uniformBuffer)return FailText("BindStorageBuffer: uniform binding requires BindComputeUniformBuffer");
+            if(pipeline->layout[i].uniformBuffer||pipeline->layout[i].sampledTexture2D)return FailText("BindStorageBuffer: binding is not storage");
             const bool read=pipeline->layout[i].access==StorageBufferAccess::ReadOnly;
             const auto allowed=static_cast<std::uint16_t>(BufferUsage::Storage) |
                 (read?static_cast<std::uint16_t>(BufferUsage::StorageReadOnly):0u);
@@ -407,6 +432,16 @@ public:
             computeBindings_[i]={buffer,0,b->logicalBytes};return true;
         }
         return FailText("BindComputeUniformBuffer: unknown uniform binding");
+    }
+    bool BindComputeSampledTexture2D(CommandListHandle cmd,std::uint32_t binding,TextureHandle texture) override {
+        const auto* p=computePipelines_.Get(computePipeline_);const auto* t=textures_.Get(texture);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||computeDispatched_||!p||!t||!t->sampled||
+           t->stateEpoch!=recordingEpoch_||t->state!=TextureState::ShaderRead)
+            return FailText("BindComputeSampledTexture2D: invalid texture or state");
+        for(std::uint32_t i=0;i<p->count;++i)if(p->layout[i].binding==binding&&p->layout[i].sampledTexture2D){
+            computeBindings_[i]={{},0,0,texture};return true;
+        }
+        return FailText("BindComputeSampledTexture2D: unknown sampled binding");
     }
     bool Dispatch(CommandListHandle cmd,std::uint32_t x,std::uint32_t y,std::uint32_t z) override {
         if(!x||!y||!z)return FailText("Dispatch: empty dimensions");
@@ -449,7 +484,14 @@ public:
             return FailText("Dispatch: invalid standalone compute recording");
         std::array<std::uint32_t,24> bindings{};
         for(std::uint32_t i=0;i<p->count;++i){
-            const auto& b=computeBindings_[i];auto* e=buffers_.Get(b.buffer);
+            const auto& b=computeBindings_[i];
+            if(p->layout[i].sampledTexture2D){
+                const auto* t=textures_.Get(b.texture);
+                if(!t||!t->sampled||t->state!=TextureState::ShaderRead||t->stateEpoch!=recordingEpoch_)
+                    return FailText("Dispatch: missing or stale sampled texture state");
+                bindings[i*3]=t->shimId;continue;
+            }
+            auto* e=buffers_.Get(b.buffer);
             if(!e)return FailText("Dispatch: missing or stale storage buffer");
             for(std::uint32_t j=0;j<i;++j)if(b.buffer==computeBindings_[j].buffer&&
                 (p->layout[i].access!=StorageBufferAccess::ReadOnly||p->layout[j].access!=StorageBufferAccess::ReadOnly))
@@ -467,6 +509,7 @@ public:
             CopyShimError();recordingFailed_=true;return false;
         }
         for(std::uint32_t i=0;i<p->count;++i){
+            if(p->layout[i].sampledTexture2D)continue;
             auto* b=buffers_.Get(computeBindings_[i].buffer);
             b->recordedUseEpoch=recordingEpoch_;
             if(p->layout[i].access!=StorageBufferAccess::ReadOnly){b->indirectEpoch=0;b->copyEpoch=0;}
@@ -538,7 +581,7 @@ public:
             (!ownsSurface_&&!probeSurface_) || target != SwapChainHandle(Handle{1, 1}) || !depth)
             return FailText("BeginRenderPass: invalid command list or targets");
         const TextureEntry* depthEntry = textures_.Get(depth);
-        if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
+        if (!depthEntry||depthEntry->sampled) return FailText("BeginRenderPass: invalid depth texture");
         const int depthId = static_cast<int>(depthEntry->shimId);
         const auto begin=probeSurface_?BE_WGPU_BeginInstanceProbeFrame:BE_WGPU_BeginFrame;
         if (!begin(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(clearColor)), depthId,
@@ -801,17 +844,19 @@ public:
     }
 
 private:
-    enum class Kind { Buffer, Depth, Shader, Pipeline };
+    enum class Kind { Buffer, Depth, Shader, Pipeline, SampledTexture };
     struct PendingDestroy { Kind kind; std::uint32_t shimId; };
 
     struct BufferEntry {
         std::uint32_t shimId=0,logicalBytes=0;
         bool updateable=false;
         std::uint16_t usage=0;
+        MemoryResidency residency=MemoryResidency::DeviceLocal;
         std::uint64_t recordedUseEpoch=0,indirectEpoch=0,copyEpoch=0;
         BufferState copyState=BufferState::Undefined;
     };
-    struct TextureEntry { std::uint32_t shimId = 0; };
+    struct TextureEntry {std::uint32_t shimId=0,width=0,height=0,mips=1;bool sampled=false;
+        TextureState state=TextureState::Undefined;std::uint64_t stateEpoch=0;};
     struct ShaderEntry {
         std::uint32_t shimId=0,entryBytes=0;
         ShaderStage stage=ShaderStage::Vertex;
@@ -819,7 +864,7 @@ private:
     };
     struct PipelineEntry { std::uint32_t shimId=0; bool instanced=false; };
     struct ComputeEntry {std::uint32_t shimId=0,count=0;std::array<ComputeStorageBindingDesc,8> layout{};};
-    struct ComputeBinding {BufferHandle buffer{};std::uint32_t offset=0,bytes=0;};
+    struct ComputeBinding {BufferHandle buffer{};std::uint32_t offset=0,bytes=0;TextureHandle texture{};};
     SlotTable<ComputeEntry,ComputePipelineHandle> computePipelines_;
     ComputePipelineHandle computePipeline_{};
     std::array<ComputeBinding,8> computeBindings_{};
