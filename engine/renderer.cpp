@@ -8222,13 +8222,10 @@ void main() {
                 return Fail("Black-Mesh GPU scene exceeds the 32-bit geometry address limit");
             const std::uint32_t baseVertex = static_cast<std::uint32_t>(worldMesh.vertices.size());
             worldMesh.vertices.reserve(worldMesh.vertices.size() + source.vertices.size());
-            const std::size_t vertexBase=worldMesh.vertices.size();
-            worldMesh.vertices.resize(vertexBase+source.vertices.size());
             if(!source.vertices.empty()){
                 mesh::MeshTransformV1 transform;
                 if(!mesh::MeshTransformV1::FromMat4(batch.world,transform)||
-                   !mesh::TransformMeshVerticesV1(source,transform,
-                       std::span<MeshVertex>(worldMesh.vertices).subspan(vertexBase))){
+                   !mesh::TransformMeshVerticesV1Append(source,transform,worldMesh.vertices)){
                     return Fail("Black-Mesh GPU scene contains a non-finite vertex transform");
                 }
             }

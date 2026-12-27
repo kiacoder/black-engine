@@ -95,6 +95,14 @@ struct MeshTransformV1 {
 };
 
 namespace mesh_transform_detail {
+inline void TransformPositionV1(const MeshVertex& input,const std::array<float,12>& m,
+                                float* output) noexcept {
+    const float x=input.position[0],y=input.position[1],z=input.position[2];
+    output[0]=x*m[0]+y*m[1]+z*m[2]+m[3];
+    output[1]=x*m[4]+y*m[5]+z*m[6]+m[7];
+    output[2]=x*m[8]+y*m[9]+z*m[10]+m[11];
+}
+
 template<bool CopyAttributes,bool TrackDirty>
 inline void TransformMeshVerticesV1Impl(const MeshData& source,const MeshTransformV1& transform,
                                         std::span<MeshVertex> output,std::uint32_t base,
@@ -104,18 +112,16 @@ inline void TransformMeshVerticesV1Impl(const MeshData& source,const MeshTransfo
     const auto m=transform.coefficients;
     const std::size_t count=source.vertices.size();
     for(std::size_t i=0;i<count;++i) {
-        MeshVertex vertex=input[i];
-        const float x=vertex.position[0];
-        const float y=vertex.position[1];
-        const float z=vertex.position[2];
-        vertex.position[0]=x*m[0]+y*m[1]+z*m[2]+m[3];
-        vertex.position[1]=x*m[4]+y*m[5]+z*m[6]+m[7];
-        vertex.position[2]=x*m[8]+y*m[9]+z*m[10]+m[11];
-        if constexpr(CopyAttributes)destination[i]=vertex;
-        else {
-            destination[i].position[0]=vertex.position[0];
-            destination[i].position[1]=vertex.position[1];
-            destination[i].position[2]=vertex.position[2];
+        if constexpr(CopyAttributes) {
+            MeshVertex vertex=input[i];
+            TransformPositionV1(input[i],m,vertex.position);
+            destination[i]=vertex;
+        } else {
+            float position[3]{};
+            TransformPositionV1(input[i],m,position);
+            destination[i].position[0]=position[0];
+            destination[i].position[1]=position[1];
+            destination[i].position[2]=position[2];
         }
         if constexpr(TrackDirty)dirty->push_back(base+static_cast<std::uint32_t>(i));
     }
@@ -149,6 +155,24 @@ inline bool TransformMeshVerticesV1(const MeshData& source,const MeshTransformV1
     }else {
         mesh_transform_detail::TransformMeshVerticesV1Impl<false,false>(
             source,transform,output,base,nullptr);
+    }
+    return true;
+}
+
+// Append-transform variant for initial GPU-scene construction. It retains the
+// established reserve/push_back allocation behavior instead of value-
+// initializing a resize destination that is immediately overwritten.
+inline bool TransformMeshVerticesV1Append(const MeshData& source,
+                                          const MeshTransformV1& transform,
+                                          std::vector<MeshVertex>& output) {
+    if(source.vertices.size()>std::numeric_limits<std::size_t>::max()-output.size())return false;
+    for(float value:transform.coefficients)if(!std::isfinite(value))return false;
+    output.reserve(output.size()+source.vertices.size());
+    const auto m=transform.coefficients;
+    for(const auto& input:source.vertices) {
+        MeshVertex vertex=input;
+        mesh_transform_detail::TransformPositionV1(input,m,vertex.position);
+        output.push_back(vertex);
     }
     return true;
 }

@@ -55,6 +55,14 @@ int main() {
     check(dirty==std::vector<std::uint32_t>({99,7,8,9}),
           "dirty indices append with the destination base");
 
+    std::vector<black::MeshVertex> appended;
+    check(black::mesh::TransformMeshVerticesV1Append(source,transform,appended),
+          "append transform succeeds");
+    check(appended.size()==source.vertices.size(),"append transform emits every vertex");
+    for(std::size_t i=0;i<source.vertices.size();++i)
+        check(SameVertex(appended[i],Reference(source.vertices[i],world)),
+              "append transform is bit-exact and copies color");
+
     std::vector<black::MeshVertex> refit=output;
     for(auto& vertex:refit){
         vertex.color[0]=9;vertex.color[1]=8;vertex.color[2]=7;

@@ -152,9 +152,9 @@ jobs:
         run: |
           $summaryFiles = @(Get-ChildItem -LiteralPath native-ab -Recurse -Filter native-ab-summary.md)
           if ($summaryFiles.Count -eq 0) { throw 'No native A/B summaries were produced' }
-          $body = "Native renderer A/B evidence: $RUN_URL`n`n"
+          $body = "Native renderer A/B evidence: $env:RUN_URL`n`n"
           foreach ($file in $summaryFiles) {
-            $body += "## $($file.Parent.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
+            $body += "## $($file.Directory.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
           }
           $bodyPath = Join-Path $env:RUNNER_TEMP 'native-renderer-ab-summary.md'
           Set-Content -LiteralPath $bodyPath -Value $body -Encoding utf8
