@@ -120,6 +120,7 @@ int main(){
     // sparse masks, full coverage, and advected coordinates.
     std::mt19937_64 random(0xB1AC0DULL);
     const auto uniform=[&](double a,double b){return std::uniform_real_distribution<double>(a,b)(random);};
+    double maxPatternDelta=0.;
     std::uint64_t densityChecks=0,patternChecks=0;
     for(double coverage:{0.,.25,.65,1.}){
         PlanetaryCloudSettingsV1 settings{};
@@ -154,8 +155,9 @@ int main(){
         const std::array<double,3> q{uniform(-100000,100000),uniform(-100000,100000),
             uniform(-100000,100000)};
         double actual=-1,expected=.7*ReferenceNoise(q,1)+.3*ReferenceNoise(q,3);
-        check(EvaluatePlanetaryWeatherPatternV1(q,actual)&&actual==expected,
-              "optimized gradient pattern exactly matches reference");
+        const bool sampled=EvaluatePlanetaryWeatherPatternV1(q,actual);
+        if(sampled)maxPatternDelta=std::max(maxPatternDelta,std::abs(actual-expected));
+        check(sampled&&actual==expected,"optimized gradient pattern exactly matches reference");
         ++patternChecks;
     }
     double untouched=.375;
@@ -244,7 +246,8 @@ int main(){
     const auto lit=EvaluateLocalLightV1(local,surface,{0,0,1},{0,0,1},{0,0,1});
     check(lit[0]>0&&std::isfinite(lit[0]),"ordinary local lighting remains active");
 
-    std::cout<<"PASS lighting/cloud optimization: density="<<densityChecks
-             <<" pattern="<<patternChecks<<" fog="<<fogChecks<<"\n";
+    std::cout<<(failures?"FAIL":"PASS")<<" lighting/cloud optimization: density="<<densityChecks
+             <<" pattern="<<patternChecks<<" fog="<<fogChecks
+             <<" maxPatternDelta="<<std::scientific<<maxPatternDelta<<"\n";
     return failures?1:0;
 }

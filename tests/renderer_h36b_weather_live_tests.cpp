@@ -355,8 +355,14 @@ static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
     Renderer renderer;
     renderer.SetVsync(false);
     renderer.SetVerificationReadbackEnabled(true);
-    if(warp)renderer.SetGpuHint("warp");
-    constexpr std::uint32_t w=320,h=240;
+    if(warp){
+        renderer.SetGpuHint("warp");
+        _putenv_s("BLACK_ENGINE_D3D12_OFFLINE_SHADERS","1");
+    }
+    // Hosted software adapters execute the full HDR shader on the CPU.
+    // Preserve aspect ratio, nine analytic rays and all edit cases while
+    // reducing shaded pixels 25-fold; do not relax the fence deadline.
+    const std::uint32_t w=warp?64u:320u,h=warp?48u:240u;
     if(!renderer.Initialize(hwnd,w,h,api)){
         std::cerr<<"Cloud edit init: "<<renderer.LastError()<<"\n";return false;
     }
@@ -369,7 +375,7 @@ static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
     int center=0;
     const auto verify=[&](const char* label,const CloudLayerV1& expectedCloud){
         for(int i=0;i<4;++i)if(!renderer.Render(scene)){
-            std::cerr<<label<<" Cloud edit render: "<<renderer.LastError()<<"\n";return false;
+            std::cerr<<label<<" Cloud edit render frame="<<i<<": "<<renderer.LastError()<<"\n";return false;
         }
         std::vector<std::uint8_t> pixels;
         if(!renderer.LastVerificationFramePixels(pixels)||pixels.size()!=std::uint64_t(w)*h*4)return false;
