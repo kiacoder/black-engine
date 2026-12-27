@@ -220,6 +220,13 @@ def run_one(
     raise RuntimeError(f"{side} pair {pair}: timestamp retry loop ended unexpectedly")
 
 
+def per_run_range(summary: dict[str, Any], side: str, group: str, key: str) -> str:
+    """Format the min-max of one percentile across that side's runs."""
+    values = [float(record[group][key]) for record in summary["runs"][side]]
+    require(bool(values), f"{side}: no runs to summarize")
+    return f"{min(values):.3f} – {max(values):.3f}"
+
+
 def write_markdown(summary: dict[str, Any], path: Path) -> None:
     baseline = summary["baseline"]
     candidate = summary["candidate"]
@@ -265,6 +272,29 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
         )
     lines.extend(
         [
+            "",
+            "Per-run spread across the measured runs (a separate process each):",
+            "",
+            "| Metric | Baseline per-run range ms | Candidate per-run range ms |",
+            "|---|---:|---:|",
+        ]
+    )
+    for label, group, key in (
+        ("CPU Render p50", "cpuRenderMs", "p50"),
+        ("CPU Render p95", "cpuRenderMs", "p95"),
+        ("GPU Frame p50", "gpuFrameMs", "p50"),
+        ("GPU Frame p95", "gpuFrameMs", "p95"),
+    ):
+        lines.append(
+            f"| {label} | {per_run_range(summary, 'baseline', group, key)} "
+            f"| {per_run_range(summary, 'candidate', group, key)} |"
+        )
+    lines.extend(
+        [
+            "",
+            "A single stalled run (host or software-adapter scheduling) moves the median of the "
+            "per-run percentiles while leaving the other runs unchanged, so read the ranges before "
+            "treating a p95 difference as a renderer change. These values are not hardware-GPU proof.",
             "",
             "Path validation: **PASS** — identical workload, explicit adapter selection, native GPU timestamps, GPU world-mesh submission, and measured-window refit/rebuild deltas were verified for every run.",
             "",
