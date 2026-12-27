@@ -10,12 +10,6 @@ on:
       - '.github/workflows/renderer-ab-benchmark.yml'
   workflow_dispatch:
     inputs:
-      backend:
-        description: Native backend used for both executables
-        required: true
-        default: d3d12
-        type: choice
-        options: [d3d12, vulkan]
       baseline_sha:
         description: Base commit to build (the PR base is used automatically)
         required: true
@@ -56,11 +50,14 @@ concurrency:
 
 jobs:
   native-ab:
-    name: Paired native Renderer::Render A/B
+    name: Paired native Renderer::Render A/B (${{ matrix.backend }})
     runs-on: windows-2025-vs2026
     timeout-minutes: 90
+    strategy:
+      matrix:
+        backend: [d3d12, vulkan]
     env:
-      BENCH_BACKEND: ${{ github.event.inputs.backend || 'd3d12' }}
+      BENCH_BACKEND: ${{ matrix.backend }}
       BENCH_REQUIRE_IMPROVEMENT: ${{ github.event.inputs.require_improvement || false }}
       BENCH_RESOLUTION: ${{ github.event.inputs.resolution || '256' }}
       BENCH_PAIRS: ${{ github.event.inputs.pairs || 3 }}
@@ -142,9 +139,6 @@ jobs:
           if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
             throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
           }
-          '--- baseline renderer diagnostics before configure ---' | Out-File -FilePath $buildLog -Append
-          Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' |
-            Out-File -FilePath $buildLog -Append
           $headers = (Resolve-Path (Join-Path $workspace '.ci-deps/vulkan-headers/include')).Path
           $generator = 'Visual Studio 18 2026'
           cmake -S $baselineDir -B $baselineBuild -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
@@ -152,11 +146,9 @@ jobs:
             2>&1 | Tee-Object -FilePath $buildLog -Append
           $exitCode = $LASTEXITCODE
           if ($exitCode -ne 0) { exit $exitCode }
-          '--- baseline renderer diagnostics after configure ---' | Out-File -FilePath $buildLog -Append
-          Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' |
-            Out-File -FilePath $buildLog -Append
-          '--- baseline engine diff after configure ---' | Out-File -FilePath $buildLog -Append
-          git -C $baselineDir diff --name-only -- engine | Out-File -FilePath $buildLog -Append
+          if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
+            throw 'Baseline renderer.h lost geometryRebuildCount diagnostics during configure'
+          }
           cmake --build $baselineBuild --config Release --parallel 2 --target black_bench `
             2>&1 | Tee-Object -FilePath $buildLog -Append
           $exitCode = $LASTEXITCODE
@@ -216,7 +208,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          $body = "Native renderer A/B evidence: $env:RUN_URL`n`n"
+          $body = "Native renderer A/B evidence (${env:BENCH_BACKEND}): $env:RUN_URL`n`n"
           $summaryFiles = @()
           $logFiles = @()
           $evidenceDir = Join-Path $env:GITHUB_WORKSPACE 'native-ab'
@@ -242,7 +234,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: native-renderer-ab-${{ github.run_attempt }}
+          name: native-renderer-ab-${{ matrix.backend }}-${{ github.run_attempt }}
           path: native-ab/**
           if-no-files-found: warn
           retention-days: 14
