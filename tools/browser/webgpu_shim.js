@@ -51,7 +51,11 @@ mergeInto(LibraryManager.library, {
     pipelines: {},
     pipelineStates: {},
     pipelineInstances: {},
+    pipelineTextured: {},
     currentInstanced: false,
+    currentTextured: false,
+    previewTextureLayout:null,
+    previewSampler:null,
     probeColor: null,
     frameIsProbe: false,
     probePixelsState: -2,
@@ -601,10 +605,15 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_CreateInstancePipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes) {
     return _BE_WGPU_CreatePreviewPipelineStages(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,1);
   },
+  BE_WGPU_CreateTexturedPipelineStages__deps: ['$BE_WGPU','BE_WGPU_CreatePreviewPipelineStages'],
+  BE_WGPU_CreateTexturedPipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes) {
+    return _BE_WGPU_CreatePreviewPipelineStages(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,2);
+  },
   BE_WGPU_CreatePreviewPipelineStages__deps: ['$BE_WGPU'],
   BE_WGPU_CreatePreviewPipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,instanced) {
     var s = BE_WGPU;
-    if(instanced!==0&&instanced!==1){s.lastError='invalid preview instance layout';return 0;}
+    if(instanced!==0&&instanced!==1&&instanced!==2){s.lastError='invalid preview layout';return 0;}
+    var textured=instanced===2;
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
     var vertexModule = s.shaders[vertexId], fragmentModule = s.shaders[fragmentId];
     if (!vertexModule || !fragmentModule) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
@@ -639,18 +648,28 @@ mergeInto(LibraryManager.library, {
       {shaderLocation:0,format:'float32x3',offset:0},
       {shaderLocation:1,format:'float32x3',offset:12}
     ]}];
-    if(instanced)vertexBuffers.push({arrayStride:64,stepMode:'instance',attributes:[
+    if(instanced===1)vertexBuffers.push({arrayStride:64,stepMode:'instance',attributes:[
       {shaderLocation:2,format:'float32x4',offset:0},
       {shaderLocation:3,format:'float32x4',offset:16},
       {shaderLocation:4,format:'float32x4',offset:32},
       {shaderLocation:5,format:'float32x4',offset:48}
     ]});
+    var groupLayouts=[layout];
+    if(textured){
+      vertexBuffers.push({arrayStride:8,attributes:[{shaderLocation:6,format:'float32x2',offset:0}]});
+      if(!s.previewTextureLayout)s.previewTextureLayout=s.device.createBindGroupLayout({entries:[
+        {binding:0,visibility:GPUShaderStage.FRAGMENT,texture:{sampleType:'float',viewDimension:'2d'}},
+        {binding:1,visibility:GPUShaderStage.FRAGMENT,sampler:{type:'filtering'}}]});
+      if(!s.previewSampler)s.previewSampler=s.device.createSampler({addressModeU:'clamp-to-edge',addressModeV:'clamp-to-edge',
+        minFilter:'linear',magFilter:'linear',mipmapFilter:'linear'});
+      groupLayouts.push(s.previewTextureLayout);
+    }
     var id = s.allocateResourceId();
     if (!id) return 0;
     s.device.pushErrorScope('validation');
     try {
       s.pipelines[id] = s.device.createRenderPipeline({
-        layout: s.device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        layout: s.device.createPipelineLayout({ bindGroupLayouts: groupLayouts }),
         vertex: {
           module: vertexModule,
           entryPoint: vertexEntry,
@@ -670,7 +689,7 @@ mergeInto(LibraryManager.library, {
         multisample: { count: 1 },
       });
       s.pipelineStates[id] = 0;
-      s.pipelineInstances[id] = !!instanced;
+      s.pipelineInstances[id] = instanced===1;s.pipelineTextured[id]=textured;
       s.lastPipelineId = id;
     } catch (error) {
       s.lastError = 'createRenderPipeline failed: ' + String(error && error.message ? error.message : error);
@@ -918,6 +937,7 @@ mergeInto(LibraryManager.library, {
     if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
     delete BE_WGPU.pipelineStates[pipelineId];
     delete BE_WGPU.pipelineInstances[pipelineId];
+    delete BE_WGPU.pipelineTextured[pipelineId];
     if(BE_WGPU.computeLayouts)delete BE_WGPU.computeLayouts[pipelineId];
   },
 
@@ -1085,7 +1105,7 @@ mergeInto(LibraryManager.library, {
     });
     s.drawIndex = 0;
       s.currentPipeline = null;
-      s.currentInstanced=false;
+      s.currentInstanced=false;s.currentTextured=false;
       return 1;
     } catch(error) {
       s.lastError='begin render frame failed: '+String(error);
@@ -1142,7 +1162,7 @@ mergeInto(LibraryManager.library, {
     if (!s.pass || !pipeline || (s.computeLayouts&&s.computeLayouts[pipelineId])) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or graphics pipeline'; return; }
     s.pass.setPipeline(pipeline);
     s.currentPipeline = pipeline;
-    s.currentInstanced=!!s.pipelineInstances[pipelineId];
+    s.currentInstanced=!!s.pipelineInstances[pipelineId];s.currentTextured=!!s.pipelineTextured[pipelineId];
   },
 
   BE_WGPU_SetVertexBuffer__deps: ['$BE_WGPU'],
@@ -1163,14 +1183,18 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_DrawIndexed__deps: ['$BE_WGPU','BE_WGPU_RecordPreviewDraw'],
   BE_WGPU_DrawIndexed: function(indexCount, bufferId, offset) {
-    return _BE_WGPU_RecordPreviewDraw(indexCount,1,0,0,bufferId,offset);
+    return _BE_WGPU_RecordPreviewDraw(indexCount,1,0,0,bufferId,offset,0,0);
   },
   BE_WGPU_DrawIndexedInstanced__deps: ['$BE_WGPU','BE_WGPU_RecordPreviewDraw'],
   BE_WGPU_DrawIndexedInstanced: function(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset) {
-    return _BE_WGPU_RecordPreviewDraw(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset);
+    return _BE_WGPU_RecordPreviewDraw(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset,0,0);
+  },
+  BE_WGPU_DrawIndexedTextured__deps: ['$BE_WGPU','BE_WGPU_RecordPreviewDraw'],
+  BE_WGPU_DrawIndexedTextured: function(indexCount,uvId,textureId,bufferId,offset) {
+    return _BE_WGPU_RecordPreviewDraw(indexCount,1,0,0,bufferId,offset,uvId,textureId);
   },
   BE_WGPU_RecordPreviewDraw__deps: ['$BE_WGPU'],
-  BE_WGPU_RecordPreviewDraw: function(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset) {
+  BE_WGPU_RecordPreviewDraw: function(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset,uvId,textureId) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
     if (!s.pass || !s.currentPipeline || !s.uniformLayout || !buffer ||
@@ -1190,8 +1214,19 @@ mergeInto(LibraryManager.library, {
     } else if(instanceId||firstInstance) {
       s.lastError='WebGPU explicit matrix pipeline required';return 0;
     }
+    var uv=s.buffers[uvId],texture=s.sampledTextures[textureId];
+    if(s.currentTextured){
+      if(!uv||!(uv.usage&GPUBufferUsage.VERTEX)||uv.size<8||!texture||instanceCount!==1||firstInstance||instanceId||
+         !s.previewTextureLayout||!s.previewSampler)return 0;
+    }else if(uvId||textureId)return 0;
     try {
       if(s.currentInstanced)s.pass.setVertexBuffer(1,instanceBuffer);
+      if(s.currentTextured){
+        s.pass.setVertexBuffer(1,uv);
+        if(!texture.graphicsBindGroup)texture.graphicsBindGroup=s.device.createBindGroup({
+          layout:s.previewTextureLayout,entries:[{binding:0,resource:texture.view},{binding:1,resource:s.previewSampler}]});
+        s.pass.setBindGroup(1,texture.graphicsBindGroup);
+      }
       if (!s.uniformBindGroups[bufferId]) {
         s.uniformBindGroups[bufferId] = s.device.createBindGroup({
           layout: s.uniformLayout,
@@ -1214,7 +1249,7 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_DrawIndexedIndirect: function(argsId,argsOffset,count,bufferId,offset) {
     var s=BE_WGPU,args=s.buffers[argsId],buffer=s.buffers[bufferId];
     argsOffset=s.u32(argsOffset);count=s.u32(count);
-    if(!s.pass||!s.currentPipeline||s.currentInstanced||!s.uniformLayout||!buffer||!args||
+    if(!s.pass||!s.currentPipeline||s.currentInstanced||s.currentTextured||!s.uniformLayout||!buffer||!args||
        !(args.usage&GPUBufferUsage.INDIRECT)||!count||count>1024||argsOffset%4||
        argsOffset>args.size||count*20>args.size-argsOffset||offset<0||
        offset%s.device.limits.minUniformBufferOffsetAlignment||offset+64>buffer.size)return 0;
@@ -1236,7 +1271,7 @@ mergeInto(LibraryManager.library, {
     s.encoder = null;
     s.frameTexture = null;
     s.currentPipeline = null;
-    s.currentInstanced=false;
+    s.currentInstanced=false;s.currentTextured=false;
     s.frameIsProbe=false;
     s.computeRecording=false;
   },
@@ -1306,13 +1341,18 @@ mergeInto(LibraryManager.library, {
   // Four disjoint sample positions: record zero must be clear, records 1/2/3
   // green. Read real offscreen texture after submission, not CPU geometry.
   BE_WGPU_VerifyInstancePixelsStart__deps: ['$BE_WGPU','BE_WGPU_VerifyProbePixelsStart'],
-  BE_WGPU_VerifyInstancePixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(0);},
+  BE_WGPU_VerifyInstancePixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(0,0,0);},
   BE_WGPU_VerifyIndirectPixelsStart__deps: ['$BE_WGPU','BE_WGPU_VerifyProbePixelsStart'],
-  BE_WGPU_VerifyIndirectPixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(1);},
+  BE_WGPU_VerifyIndirectPixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(1,0,0);},
+  BE_WGPU_VerifyTexturedPixelsStart__deps: ['$BE_WGPU','BE_WGPU_VerifyProbePixelsStart'],
+  BE_WGPU_VerifyTexturedPixelsStart: function(ptr,bytes) {return _BE_WGPU_VerifyProbePixelsStart(2,ptr,bytes);},
   BE_WGPU_VerifyProbePixelsStart__deps: ['$BE_WGPU'],
-  BE_WGPU_VerifyProbePixelsStart: function(strict) {
+  BE_WGPU_VerifyProbePixelsStart: function(strict,ptr,bytes) {
     var s=BE_WGPU,device=s.device,texture=s.probeColor,staging=null;
     if(s.ready!==1||!device||!texture||s.encoder||s.probePixelsState===0)return 0;
+    var span=strict===2?s.checkedRange(ptr,bytes,HEAPU8.byteLength,1):null;
+    if(strict===2&&(!span||span.size!==16))return 0;
+    var expected=span?HEAPU8.slice(span.start,span.end):null,bgra=s.format==='bgra8unorm';
     s.probePixelsState=0;
     function fail(error){
       s.probePixelsState=-1;s.lastError='instance pixel verification: '+String(error);
@@ -1329,7 +1369,9 @@ mergeInto(LibraryManager.library, {
         var pixels=new Uint8Array(staging.getMappedRange()),ok=s.device===device;
         for(var i=0;i<4&&ok;i++){
           var o=i*256;
-          ok=strict?pixels[o]===0&&pixels[o+2]===0&&pixels[o+3]===255&&pixels[o+1]===(i===0?0:255):
+          ok=expected?pixels[o+(bgra?2:0)]===expected[i*4]&&pixels[o+1]===expected[i*4+1]&&
+              pixels[o+(bgra?0:2)]===expected[i*4+2]&&pixels[o+3]===expected[i*4+3]:
+              strict?pixels[o]===0&&pixels[o+2]===0&&pixels[o+3]===255&&pixels[o+1]===(i===0?0:255):
               pixels[o]<=5&&pixels[o+2]<=5&&pixels[o+3]>=240&&(i===0?pixels[o+1]<=5:pixels[o+1]>=240);
         }
         staging.unmap();staging.destroy();staging=null;

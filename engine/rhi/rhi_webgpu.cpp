@@ -104,6 +104,7 @@ public:
     bool SupportsStorageComputeIndirectV1() const noexcept override { return true; }
     bool SupportsComputeUniformTransferV1() const noexcept override { return true; }
     bool SupportsSampledComputeTextureUploadV1() const noexcept override { return true; }
+    bool SupportsSampledColorPreviewV1() const noexcept override { return true; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
@@ -335,17 +336,20 @@ public:
         const ShaderEntry* pixel = shaders_.Get(desc.pixelShader);
         if (!vertex || !pixel || vertex->stage!=ShaderStage::Vertex||pixel->stage!=ShaderStage::Pixel)
             return FailHandle("CreatePipeline: invalid or mismatched shader stage handles");
+        const bool textured=desc.sampledColorTextureV1&&desc.texcoordStreamV1&&!instanced;
+        if((desc.sampledColorTextureV1||desc.texcoordStreamV1)&&!textured)
+            return FailHandle("CreatePipeline: textured preview needs UV0 and ordinary pipeline");
         // The richer source path does not imply support for arbitrary
         // layouts, depth-only passes or production material permutations.
         if(desc.renderTargetCount!=1||!desc.depthTest||!desc.depthWrite||
            (desc.renderTargetFormats[0]!=TextureFormat::Unknown&&desc.renderTargetFormats[0]!=TextureFormat::RGBA8_Unorm)||
            (desc.depthFormat!=TextureFormat::Unknown&&desc.depthFormat!=TextureFormat::Depth32_Float)||
-           desc.directionalLightingV1||desc.normalStreamV1||desc.texcoordStreamV1||desc.tangentStreamV1||
-           desc.normalMatrixV1||desc.tangentFrameV1||desc.materialV1||desc.sampledColorTextureV1||
+           desc.directionalLightingV1||desc.normalStreamV1||desc.tangentStreamV1||
+           desc.normalMatrixV1||desc.tangentFrameV1||desc.materialV1||
            desc.depthAlphaTestV1||desc.cullModeV1!=GraphicsCullModeV1::None||
            desc.blendModeV1!=GraphicsBlendModeV1::Opaque)
             return FailHandle("CreatePipeline: unsupported WebGPU preview layout or raster state");
-        const auto create=instanced?BE_WGPU_CreateInstancePipelineStages:BE_WGPU_CreatePipelineStages;
+        const auto create=textured?BE_WGPU_CreateTexturedPipelineStages:instanced?BE_WGPU_CreateInstancePipelineStages:BE_WGPU_CreatePipelineStages;
         const int id=create(static_cast<int>(vertex->shimId),static_cast<int>(pixel->shimId),
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(vertex->entry.data())),vertex->entryBytes,
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(pixel->entry.data())),pixel->entryBytes);
@@ -353,7 +357,7 @@ public:
             CopyShimError();
             return {};
         }
-        try { return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id),instanced}); }
+        try { return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id),instanced,textured}); }
         catch(const std::exception&) {
             Retire(Kind::Pipeline,static_cast<std::uint32_t>(id));
             return FailHandle("CreatePipeline: slot allocation failed");
@@ -569,7 +573,7 @@ public:
         commandPending_ = true;
         recordingFailed_ = false;
         pushConstantsValid_ = false;
-        selectedPipeline_={};instanceBuffer_={};indexBuffer_={};vertexBuffer_={};
+        selectedPipeline_={};instanceBuffer_={};indexBuffer_={};vertexBuffer_={};uvBuffer_={};sampledColor_={};
         computePipeline_={};computeBindings_={};computeDispatched_=false;computeRecording_=false;renderRecording_=false;renderPassActive_=false;
         pushStaging_.clear();
         return CommandListHandle(Handle{1, 1});
@@ -603,7 +607,7 @@ public:
         if (!ValidCommandList(handle)) return;
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
         if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; recordingFailed_=true; return; }
-        selectedPipeline_=pipelineHandle;
+        selectedPipeline_=pipelineHandle;uvBuffer_={};sampledColor_={};
         BE_WGPU_SetPipeline(static_cast<int>(entry->shimId));
     }
 
@@ -641,6 +645,20 @@ public:
         BE_WGPU_SetIndexBuffer(static_cast<int>(entry->shimId));
     }
 
+    bool BindTexcoordBufferV1(CommandListHandle cmd,BufferHandle buffer,std::uint32_t stride) override {
+        const auto* pipeline=pipelines_.Get(selectedPipeline_);auto* b=buffers_.Get(buffer);
+        if(!ValidCommandList(cmd)||!encoderOpen_||!renderPassActive_||!pipeline||!pipeline->textured||
+           !b||stride!=8||b->logicalBytes<8||!(b->usage&static_cast<std::uint16_t>(BufferUsage::Vertex)))
+            return FailText("BindTexcoordBuffer: invalid textured UV0 stream");
+        b->recordedUseEpoch=recordingEpoch_;uvBuffer_=buffer;return true;
+    }
+    bool BindSampledColorTextureV1(CommandListHandle cmd,TextureHandle texture) override {
+        const auto* pipeline=pipelines_.Get(selectedPipeline_);const auto* t=textures_.Get(texture);
+        if(!ValidCommandList(cmd)||!encoderOpen_||!renderPassActive_||!pipeline||!pipeline->textured||
+           !t||!t->sampled||t->stateEpoch!=recordingEpoch_||t->state!=TextureState::ShaderRead)
+            return FailText("BindSampledColorTexture: invalid texture, pipeline or ShaderRead declaration");
+        sampledColor_=texture;return true;
+    }
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         RecordDraw(handle,indexCount,1,0,false);
     }
@@ -652,8 +670,12 @@ public:
         const auto* index=buffers_.Get(indexBuffer_);
         const auto* vertex=buffers_.Get(vertexBuffer_);
         const auto* instances=buffers_.Get(instanceBuffer_);
+        const auto* uv=buffers_.Get(uvBuffer_);const auto* color=textures_.Get(sampledColor_);
         if(!pipeline||pipeline->instanced!=instanced||!index||!vertex||
            static_cast<std::uint64_t>(indexCount)*4>index->logicalBytes||
+           (pipeline->textured&&(!uv||!color||instanceCount!=1||firstInstance||
+             color->stateEpoch!=recordingEpoch_||color->state!=TextureState::ShaderRead||
+             uv->logicalBytes/8<vertex->logicalBytes/24))||
            (instanced&&(!instances||!instanceCount||firstInstance>=instances->logicalBytes/64||
              instanceCount>instances->logicalBytes/64-firstInstance))) {
             lastError_="DrawIndexed: invalid WebGPU pipeline, handle or instance/index range";
@@ -669,7 +691,9 @@ public:
         }
         int page=0,offset=0;
         if(!StageDrawConstants(page,offset))return;
-        const bool ok=(instanced||instanceCount>1)?BE_WGPU_DrawIndexedInstanced(static_cast<int>(indexCount),
+        const bool ok=pipeline->textured?BE_WGPU_DrawIndexedTextured(static_cast<int>(indexCount),
+            static_cast<int>(uv->shimId),static_cast<int>(color->shimId),page,offset):
+            (instanced||instanceCount>1)?BE_WGPU_DrawIndexedInstanced(static_cast<int>(indexCount),
             static_cast<int>(instanceCount),static_cast<int>(firstInstance),
             instances?static_cast<int>(instances->shimId):0,page,offset)
             :BE_WGPU_DrawIndexed(static_cast<int>(indexCount),page,offset);
@@ -679,7 +703,7 @@ public:
     bool DrawIndexedIndirect(CommandListHandle cmd,BufferHandle args,std::uint64_t offset,
                              std::uint32_t count,std::uint32_t stride) override {
         const auto* p=pipelines_.Get(selectedPipeline_);const auto* b=buffers_.Get(args);
-        if(!ValidCommandList(cmd)||!encoderOpen_||!renderPassActive_||recordingFailed_||!p||p->instanced||
+        if(!ValidCommandList(cmd)||!encoderOpen_||!renderPassActive_||recordingFailed_||!p||p->instanced||p->textured||
            !buffers_.Get(indexBuffer_)||!buffers_.Get(vertexBuffer_)||!b||
            !(b->usage&static_cast<std::uint16_t>(BufferUsage::IndirectArgs))||b->indirectEpoch!=recordingEpoch_||
            !count||count>1024||stride!=sizeof(DrawIndexedIndirectArgs)||offset%4||
@@ -862,7 +886,7 @@ private:
         ShaderStage stage=ShaderStage::Vertex;
         std::array<char,kMaxEntryBytes> entry{};
     };
-    struct PipelineEntry { std::uint32_t shimId=0; bool instanced=false; };
+    struct PipelineEntry { std::uint32_t shimId=0; bool instanced=false,textured=false; };
     struct ComputeEntry {std::uint32_t shimId=0,count=0;std::array<ComputeStorageBindingDesc,8> layout{};};
     struct ComputeBinding {BufferHandle buffer{};std::uint32_t offset=0,bytes=0;TextureHandle texture{};};
     SlotTable<ComputeEntry,ComputePipelineHandle> computePipelines_;
@@ -935,7 +959,8 @@ private:
     bool ownsSurface_ = false;
     bool probeSurface_ = false;
     PipelineHandle selectedPipeline_{};
-    BufferHandle vertexBuffer_{},indexBuffer_{},instanceBuffer_{};
+    BufferHandle vertexBuffer_{},indexBuffer_{},instanceBuffer_{},uvBuffer_{};
+    TextureHandle sampledColor_{};
     bool recordingFailed_ = false;
     bool pushConstantsValid_ = false;
     std::array<std::uint8_t, 64> currentPushConstants_{};

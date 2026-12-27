@@ -117,6 +117,9 @@ int BE_WGPU_BeginBufferReadback(int src,std::uint32_t offset,std::uint32_t bytes
 int BE_WGPU_PollBufferReadback(int request,std::uint32_t dst,std::uint32_t bytes);
 void BE_WGPU_CancelBufferReadback(int request);
 int BE_WGPU_VerifyStorageBufferStart(int bufferId,std::uint32_t expectedPtr,std::uint32_t bytes);
+int BE_WGPU_CreateTexturedPipelineStages(int vertexModuleId,int fragmentModuleId,
+    std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
+    std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
 int BE_WGPU_LastPipelineId();
 int BE_WGPU_PipelineValidationState(int pipelineId);
 
@@ -144,6 +147,7 @@ void BE_WGPU_ReleaseInstanceProbeSurface();
 int BE_WGPU_BeginInstanceProbeFrame(std::uint32_t clearColorPtr,int depthId,int width,int height);
 int BE_WGPU_VerifyInstancePixelsStart();
 int BE_WGPU_VerifyIndirectPixelsStart();
+int BE_WGPU_VerifyTexturedPixelsStart(std::uint32_t expectedPtr,std::uint32_t expectedBytes);
 int BE_WGPU_VerifyInstancePixelsPoll();
 int BE_WGPU_InstanceProbeSurfaceRetired();
 
@@ -157,6 +161,7 @@ void BE_WGPU_SetIndexBuffer(int bufferId);
 int BE_WGPU_DrawIndexed(int indexCount, int uniformPageId, int offsetBytes);
 int BE_WGPU_DrawIndexedInstanced(int indexCount,int instanceCount,int firstInstance,
                                 int instanceBufferId,int uniformPageId,int offsetBytes);
+int BE_WGPU_DrawIndexedTextured(int indexCount,int uvId,int textureId,int uniformPageId,int offsetBytes);
 int BE_WGPU_DrawIndexedIndirect(int argsId,std::uint32_t argsOffset,std::uint32_t count,
     int uniformPageId,int uniformOffset);
 void BE_WGPU_AbortFrame();

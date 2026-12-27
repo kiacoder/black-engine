@@ -422,6 +422,22 @@ try {
     const sampledErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(sampledErrors.result?.value!==0)throw new Error("WebGPU sampled compute device errors");
     results.push("BE_VERIFY: PASS | actual WebGPU odd-width RGBA8 and SRGB mip uploads, samplerless textureLoad, 14 exact GPU uint32 texels, all resources retired");
+    const textured=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyTexturedPreviewStart()",returnByValue:true});
+    if(textured.result?.value!==1)throw new Error("actual WebGPU textured preview did not start");
+    for(const name of ["Poll","Retired"]){
+      let done=false;
+      for(let i=0;i<60;++i){
+        await delay(50);
+        const probe=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyTexturedPreview"+name+"()",returnByValue:true});
+        if(probe.result?.value===1){done=true;break;}
+        if(probe.result?.value!==0)throw new Error("actual WebGPU textured preview "+name+" failed");
+      }
+      if(!done)throw new Error("actual WebGPU textured preview "+name+" timed out");
+    }
+    const texturedErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
+    if(texturedErrors.result?.value!==0)throw new Error("WebGPU textured preview device errors");
+    results.push("BE_VERIFY: PASS | actual four textured draw pixels, linear/sRGB, bilinear filtering, mip selection, alternating binding snapshots, all resources retired");
+
 
     results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with exact 16-byte real GPU readback after aligned, unaligned and overlapping updates, zero surviving probe resources and validated independent WGSL stage pipeline");
     const capture = await send("Runtime.evaluate", {

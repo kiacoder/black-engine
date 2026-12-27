@@ -54,6 +54,9 @@ int BE_WGPU_DrawIndexedIndirect(int,std::uint32_t,std::uint32_t,int,int){return 
 int BE_WGPU_SubmitStorageCompute(){return BE_WGPU_Submit();}
 int BE_WGPU_CopyBufferRange(int,std::uint32_t,int,std::uint32_t,std::uint32_t){recording=true;return 1;}
 int BE_WGPU_CreateSampledTexture2D(std::uint32_t,std::uint32_t,std::uint32_t,int){return nextId++;}
+int BE_WGPU_CreateTexturedPipelineStages(int,int,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){return nextId++;}
+int BE_WGPU_DrawIndexedTextured(int,int,int,int,int){return recording?1:0;}
+
 int BE_WGPU_CopyBufferToSampledTexture2D(int,std::uint32_t,std::uint32_t,int,std::uint32_t){recording=true;return 1;}
 void BE_WGPU_DestroySampledTexture2D(int){}
 
@@ -422,7 +425,29 @@ int main(){
        !computeDevice->Dispatch(computeCmd,1,1,1))return error("sampled texture upload/state/binding");
     computeDevice->Destroy(sampledTex);
     computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("sampled compute submit");
+    sampledDesc.mipLevels=2;sampledTex=computeDevice->CreateTexture(sampledDesc);
+    PipelineDesc texturedPd=mixedPd;texturedPd.texcoordStreamV1=true;texturedPd.sampledColorTextureV1=true;
+    auto texturedPipeline=computeDevice->CreatePipeline(texturedPd);
+    texturedPd.texcoordStreamV1=false;
+    if(computeDevice->CreatePipeline(texturedPd))return error("texture without UV layout");
+    texturedPd.texcoordStreamV1=true;
+    if(computeDevice->CreateInstancePipelineV1(texturedPd))return error("unsupported textured instancing");
+    BufferDesc uvDesc{};uvDesc.sizeBytes=24;uvDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    auto uvBuffer=computeDevice->CreateBuffer(uvDesc);
+    computeCmd=computeDevice->BeginCommandList();
+    if(!sampledTex||!texturedPipeline||!uvBuffer||!computeCmd||
+       !computeDevice->TransitionTexture(computeCmd,sampledTex,TextureState::ShaderRead)||
+       !computeDevice->BeginRenderPass(computeCmd,mixedSwap,mixedDepth,clear))return error("textured preview setup");
+    computeDevice->SetPipeline(computeCmd,texturedPipeline);computeDevice->SetPushConstants(computeCmd,mixedIdentity,sizeof(mixedIdentity));
+    computeDevice->BindVertexBuffer(computeCmd,mixedVertex,24);computeDevice->BindIndexBuffer(computeCmd,mixedIndex);
+    if(computeDevice->BindTexcoordBufferV1(computeCmd,uvBuffer,12)||computeDevice->BindSampledColorTextureV1(computeCmd,mixedDepth)||
+       !computeDevice->BindTexcoordBufferV1(computeCmd,uvBuffer,8)||!computeDevice->BindSampledColorTextureV1(computeCmd,sampledTex))
+        return error("textured preview bindings");
+    computeDevice->DrawIndexed(computeCmd,3);
+    computeDevice->EndRenderPass(computeCmd);computeDevice->EndCommandList(computeCmd);
+    if(!computeDevice->Submit(computeCmd))return error("textured draw submit");
     computeDevice.reset();
+    std::cout<<"PASS: textured ordinary pipeline UV stream and sampled texture binding\n";
     std::cout<<"PASS: sampled RGBA8 mip upload, texture state and typed binding snapshot\n";
     std::cout<<"PASS: compute uniform binding, aligned GPU copy, asynchronous readback request/poll/cancel\n";
     std::cout<<"PASS: mixed compute/render recording, GPU arguments, explicit state invalidation and shared encoder ownership\n";

@@ -562,6 +562,96 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifySampledComputeRetired() {
     if(gSampledProbe||gSampledFirst<=0||gSampledLast<gSampledFirst)return -1;
     const int live=BE_WGPU_LiveResourcesInRange(gSampledFirst,gSampledLast);return live<0?-1:live==0?1:0;
 }
+// Actual ordinary textured preview: four independent UV-stream draws use
+// alternating RGBA8 and SRGB textures, linear filtering and explicit mip 1.
+static std::unique_ptr<black::rhi::IDevice> gTexturedProbe;
+static std::uint64_t gTexturedFence=0;
+static int gTexturedFirst=0,gTexturedLast=0,gTexturedPipeline=0;
+EMSCRIPTEN_KEEPALIVE int BE_VerifyTexturedPreviewStart() {
+    using namespace black::rhi;
+    if(!gRenderer||gTexturedProbe)return 0;
+    const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
+    DeviceDesc dd{};dd.surfaceWidth=dd.surfaceHeight=64;
+    std::string error;auto d=CreateWebGPUInstanceProbeDevice(dd,error);
+    if(!d||!d->SupportsSampledColorPreviewV1())return 0;
+    auto swap=d->CreateSwapChain(dd);
+    constexpr char vs[]=
+        "@group(0) @binding(0) var<uniform> wvp:mat4x4<f32>;"
+        "struct Out{@builtin(position) pos:vec4<f32>,@location(0) uv:vec2<f32>,@location(1) level:f32,}"
+        "@vertex fn vert(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>,@location(6) uv:vec2<f32>)->Out{"
+        "var o:Out;o.pos=wvp*vec4<f32>(p,1.0);o.uv=uv;o.level=c.x;return o;}";
+    constexpr char fs[]=
+        "@group(1) @binding(0) var img:texture_2d<f32>;@group(1) @binding(1) var linearSampler:sampler;"
+        "@fragment fn frag(@location(0) uv:vec2<f32>,@location(1) level:f32)->@location(0) vec4<f32>{"
+        "return textureSampleLevel(img,linearSampler,uv,level);}";
+    PipelineDesc pd{};pd.vertexShader=d->CreateShader(ShaderStage::Vertex,vs,sizeof(vs)-1,"vert","wgsl");
+    pd.pixelShader=d->CreateShader(ShaderStage::Pixel,fs,sizeof(fs)-1,"frag","wgsl");
+    pd.renderTargetFormats[0]=TextureFormat::RGBA8_Unorm;pd.depthFormat=TextureFormat::Depth32_Float;
+    pd.texcoordStreamV1=true;pd.sampledColorTextureV1=true;
+    auto pipeline=d->CreatePipeline(pd);const int pipelineId=BE_WGPU_LastPipelineId();
+    TextureDesc td{};td.width=td.height=64;td.format=TextureFormat::Depth32_Float;td.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    auto depth=d->CreateTexture(td);
+    td.width=td.height=2;td.mipLevels=2;td.format=TextureFormat::RGBA8_Unorm;
+    td.usage=static_cast<std::uint16_t>(TextureUsage::Sampled)|static_cast<std::uint16_t>(TextureUsage::CopyDestination);
+    auto linear=d->CreateTexture(td);td.format=TextureFormat::RGBA8_SRGB;auto srgb=d->CreateTexture(td);
+    std::uint8_t upload[2048];std::fill_n(upload,sizeof(upload),0xe7);
+    const std::uint8_t linearPixels[4][4]={{252,0,0,255},{0,252,0,255},{0,0,252,255},{252,252,252,255}};
+    const std::uint8_t srgbBase[4]={128,64,255,255},srgbMip[4]={255,0,128,255};
+    for(std::size_t i=0;i<4;++i)for(std::size_t c=0;c<4;++c){
+        upload[(i/2)*256+(i%2)*4+c]=linearPixels[i][c];
+        upload[1024+(i/2)*256+(i%2)*4+c]=srgbBase[c];
+    }
+    for(std::size_t c=0;c<4;++c){upload[512+c]=linearPixels[0][c];upload[1536+c]=srgbMip[c];}
+    BufferDesc bd{};bd.sizeBytes=sizeof(upload);bd.initialData=upload;bd.residency=MemoryResidency::HostVisible;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::CopySource);auto source=d->CreateBuffer(bd);
+    bd.residency=MemoryResidency::DeviceLocal;bd.usage=static_cast<std::uint16_t>(BufferUsage::Index);
+    const std::uint32_t indexes[3]={0,1,2};bd.sizeBytes=sizeof(indexes);bd.initialData=indexes;auto index=d->CreateBuffer(bd);
+    const float xs[4]={-.70f,-.23f,.23f,.70f};
+    const float uv[4][2]={{.25f,.25f},{.25f,.25f},{.5f,.5f},{.25f,.25f}};
+    BufferHandle vertex[4]{},texcoord[4]{};
+    for(std::uint32_t i=0;i<4;++i){
+        const float level=i==3?1.f:0.f;
+        const float vertices[3][6]={{xs[i]-.16f,-.2f,0,level,0,0},{xs[i]+.16f,-.2f,0,level,0,0},{xs[i],.2f,0,level,0,0}};
+        const float uvs[3][2]={{uv[i][0],uv[i][1]},{uv[i][0],uv[i][1]},{uv[i][0],uv[i][1]}};
+        bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);bd.sizeBytes=sizeof(vertices);bd.initialData=vertices;
+        vertex[i]=d->CreateBuffer(bd);bd.sizeBytes=sizeof(uvs);bd.initialData=uvs;texcoord[i]=d->CreateBuffer(bd);
+        if(!vertex[i]||!texcoord[i])return 0;
+    }
+    if(!swap||!pipeline||!depth||!linear||!srgb||!source||!index)return 0;
+    auto cmd=d->BeginCommandList();
+    const float clear[4]={0,0,0,1},identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    if(!cmd||!d->TransitionBuffer(cmd,source,BufferState::CopySource)||
+       !d->TransitionTexture(cmd,linear,TextureState::CopyDestination)||!d->TransitionTexture(cmd,srgb,TextureState::CopyDestination)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,0,256,linear,0)||!d->CopyBufferToTexture2DMipV1(cmd,source,512,256,linear,1)||
+       !d->CopyBufferToTexture2DMipV1(cmd,source,1024,256,srgb,0)||!d->CopyBufferToTexture2DMipV1(cmd,source,1536,256,srgb,1)||
+       !d->TransitionTexture(cmd,linear,TextureState::ShaderRead)||!d->TransitionTexture(cmd,srgb,TextureState::ShaderRead)||
+       !d->BeginRenderPass(cmd,swap,depth,clear))return 0;
+    d->SetPipeline(cmd,pipeline);d->SetPushConstants(cmd,identity,sizeof(identity));d->BindIndexBuffer(cmd,index);
+    if(d->BindTexcoordBufferV1(cmd,texcoord[0],12)||d->BindSampledColorTextureV1(cmd,depth))return 0;
+    for(std::uint32_t i=0;i<4;++i){
+        d->BindVertexBuffer(cmd,vertex[i],24);
+        if(!d->BindTexcoordBufferV1(cmd,texcoord[i],8)||!d->BindSampledColorTextureV1(cmd,i%2?srgb:linear))return 0;
+        d->DrawIndexed(cmd,3);
+    }
+    d->Destroy(linear);d->Destroy(srgb);d->Destroy(source);
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);const auto fence=d->Submit(cmd);
+    const std::uint8_t expected[4][4]={{252,0,0,255},{55,13,255,255},{126,126,126,255},{255,0,55,255}};
+    if(!fence||!BE_WGPU_VerifyTexturedPixelsStart(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(expected)),sizeof(expected)))return 0;
+    gTexturedFirst=prior+1;gTexturedLast=BE_WGPU_LastResourceId();gTexturedFence=fence;gTexturedPipeline=pipelineId;
+    gTexturedProbe=std::move(d);return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyTexturedPreviewPoll() {
+    if(!gTexturedProbe)return -1;
+    const int pipeline=BE_WGPU_PipelineValidationState(gTexturedPipeline),pixels=BE_WGPU_VerifyInstancePixelsPoll();
+    if(pipeline<0||pixels<0){gTexturedProbe.reset();return -1;}
+    if(!pipeline||!pixels||gTexturedProbe->CompletedValue()<gTexturedFence)return 0;
+    gTexturedProbe.reset();return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyTexturedPreviewRetired() {
+    if(gTexturedProbe||gTexturedFirst<=0||gTexturedLast<gTexturedFirst)return -1;
+    const int live=BE_WGPU_LiveResourcesInRange(gTexturedFirst,gTexturedLast),surface=BE_WGPU_InstanceProbeSurfaceRetired();
+    return live<0||surface<0?-1:live==0&&surface==1?1:0;
+}
 // GPU generates a nonzero-offset dispatch record, then that indirect dispatch
 // generates four indexed draw records. A single mixed compute/render encoder
 // consumes them without a host readback or blocking wait.

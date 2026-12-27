@@ -718,3 +718,57 @@ assert.equal(sampledDestroyed,0);await new Promise(setImmediate);assert.equal(sa
 assert.equal(state.sampledTextures[linTex],undefined);assert.equal(state.sampledTextures[srgbTex],undefined);
 lib.BE_WGPU_DestroyBuffer(uploadTexture);lib.BE_WGPU_DestroyPipeline(sampledPipeline);
 console.log("PASS: typed sampled texture bindings, odd pitched mip uploads, exact host fixture bytes and queue-tail texture retirement");
+
+
+// Ordinary textured graphics path: fixed UV stream at shader location six,
+// shared linear clamp sampler, alternating immutable texture bind groups.
+Object.assign(host.GPUShaderStage,{VERTEX:1,FRAGMENT:2,COMPUTE:4});
+state.shaders[805]={};state.shaders[806]={};state.shaderStates[805]=1;state.shaderStates[806]=1;
+host.HEAPU8.set(new TextEncoder().encode("vert"),4);host.HEAPU8.set(new TextEncoder().encode("frag"),16);
+state.device.createSampler=desc=>desc;
+state.device.createRenderPipeline=desc=>desc;
+const texturedPipeline=lib.BE_WGPU_CreateTexturedPipelineStages(805,806,4,4,16,4);
+assert.ok(texturedPipeline);await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_PipelineValidationState(texturedPipeline),1);
+const vertexLayouts=state.pipelines[texturedPipeline].vertex.buffers;
+assert.equal(vertexLayouts.length,2);assert.equal(vertexLayouts[1].arrayStride,8);
+assert.equal(vertexLayouts[1].attributes[0].shaderLocation,6);
+assert.equal(state.previewSampler.minFilter,"linear");assert.equal(state.previewSampler.mipmapFilter,"linear");
+assert.equal(state.previewSampler.addressModeU,"clamp-to-edge");
+const drawLin=lib.BE_WGPU_CreateSampledTexture2D(2,2,2,0),drawSrgb=lib.BE_WGPU_CreateSampledTexture2D(2,2,2,1);
+const drawUV=lib.BE_WGPU_CreateBuffer(24,1),drawUniform=lib.BE_WGPU_CreateBuffer(256,4);
+assert.ok(drawLin&&drawSrgb&&drawUV&&drawUniform);
+const texturedBinds=[],texturedDraws=[],uvBinds=[];
+state.pass={setPipeline(){},setVertexBuffer(slot,buffer){uvBinds.push([slot,buffer]);},
+  setBindGroup(slot,group,offset){if(slot===1)texturedBinds.push(group);},drawIndexed(...args){texturedDraws.push(args);}};
+lib.BE_WGPU_SetPipeline(texturedPipeline);
+assert.equal(lib.BE_WGPU_DrawIndexed(3,drawUniform,0),0);
+assert.equal(lib.BE_WGPU_DrawIndexedTextured(3,drawUniform,drawLin,drawUniform,0),0);
+assert.equal(lib.BE_WGPU_DrawIndexedTextured(3,drawUV,drawLin,drawUniform,0),1);
+assert.equal(lib.BE_WGPU_DrawIndexedTextured(3,drawUV,drawSrgb,drawUniform,0),1);
+assert.equal(lib.BE_WGPU_DrawIndexedTextured(3,drawUV,drawLin,drawUniform,0),1);
+assert.equal(texturedDraws.length,3);assert.equal(uvBinds[0][0],1);
+assert.equal(texturedBinds[0].entries[0].resource,state.sampledTextures[drawLin].view);
+assert.equal(texturedBinds[1].entries[0].resource,state.sampledTextures[drawSrgb].view);
+assert.equal(texturedBinds[0],texturedBinds[2]);assert.notEqual(texturedBinds[0],texturedBinds[1]);
+state.pass=null;state.currentTextured=false;state.currentPipeline=null;
+for(const id of [drawLin,drawSrgb])lib.BE_WGPU_DestroySampledTexture2D(id);
+for(const id of [drawUV,drawUniform])lib.BE_WGPU_DestroyBuffer(id);
+lib.BE_WGPU_DestroyPipeline(texturedPipeline);
+assert.equal(state.pipelineTextured[texturedPipeline],undefined);
+// Exact sampled pixels must convert preferred BGRA to independent RGBA.
+state.format="bgra8unorm";state.probeColor={};state.probePixelsState=-2;
+const expectedRGBA=[[252,0,0,255],[55,13,255,255],[126,126,126,255],[255,0,55,255]];
+state.device.createCommandEncoder=()=>{
+  const steps=[];
+  return {copyTextureToBuffer(src,dst){const index=[9,24,39,54].indexOf(src.origin.x);const c=expectedRGBA[index];
+    steps.push(()=>dst.buffer.data.set([c[2],c[1],c[0],c[3]],dst.offset));},finish(){return steps;}};
+};
+host.HEAPU8.set(expectedRGBA.flat(),128);
+assert.equal(lib.BE_WGPU_VerifyTexturedPixelsStart(128,12),0);
+assert.equal(lib.BE_WGPU_VerifyTexturedPixelsStart(128,16),1);
+host.HEAPU8.fill(0,128,144);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_VerifyInstancePixelsPoll(),1);
+state.probeColor=null;
+console.log("PASS: fixed UV stream, linear clamp sampler, alternating texture snapshots, exact BGRA-to-RGBA pixel proof");
