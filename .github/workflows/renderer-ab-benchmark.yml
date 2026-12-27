@@ -128,6 +128,7 @@ jobs:
             '--candidate-sha', $env:CANDIDATE_SHA
           )
           if ($env:BENCH_REQUIRE_IMPROVEMENT -eq 'true') { $common += '--require-improvement' }
+          New-Item -ItemType Directory -Force -Path 'native-ab' | Out-Null
           foreach ($workload in @('world-mesh-moving', 'world-mesh-rebuild')) {
             $output = Join-Path 'native-ab' $workload
             $arguments = @(
@@ -137,24 +138,35 @@ jobs:
               '--output-dir', $output,
               '--workload', $workload
             ) + $common
-            & python @arguments
-            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & python @arguments 2>&1 | Tee-Object -FilePath (Join-Path 'native-ab' ($workload + '-ci.log'))
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) { exit $exitCode }
           }
           exit $LASTEXITCODE
 
-      - name: Publish A/B summaries to the pull request
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+      - name: Publish A/B summaries and failure logs to the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          $summaryFiles = @(Get-ChildItem -LiteralPath native-ab -Recurse -Filter native-ab-summary.md)
-          if ($summaryFiles.Count -eq 0) { throw 'No native A/B summaries were produced' }
           $body = "Native renderer A/B evidence: $env:RUN_URL`n`n"
-          foreach ($file in $summaryFiles) {
-            $body += "## $($file.Directory.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
+          $summaryFiles = @()
+          $logFiles = @()
+          if (Test-Path -LiteralPath native-ab) {
+            $summaryFiles = @(Get-ChildItem -LiteralPath native-ab -Recurse -Filter native-ab-summary.md)
+            foreach ($file in $summaryFiles) {
+              $body += "## $($file.Directory.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
+            }
+            $logFiles = @(Get-ChildItem -LiteralPath native-ab -Filter '*-ci.log')
+            foreach ($file in $logFiles) {
+              $body += "## $($file.Name)`n```text`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n```n"
+            }
+          }
+          if ($summaryFiles.Count -eq 0 -and $logFiles.Count -eq 0) {
+            $body += 'No A/B summaries or logs were produced.'
           }
           $bodyPath = Join-Path $env:RUNNER_TEMP 'native-renderer-ab-summary.md'
           Set-Content -LiteralPath $bodyPath -Value $body -Encoding utf8
