@@ -273,6 +273,31 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
+def describe_percentiles(
+    record: dict[str, Any], group: str, label: str, optional: bool = False
+) -> str:
+    """Render one timing group's percentiles for the CI log line."""
+    values = record.get(group)
+    if not isinstance(values, dict):
+        return f"{label} p50/p95/p99=n/a" if optional else f"{label} p50=n/a"
+    return " ".join(
+        f"{label} {percentile}={float(values[percentile]):.3f} ms"
+        for percentile in ("p50", "p95", "p99")
+    )
+
+
+def describe_scalar(
+    record: dict[str, Any], key: str, nested_key: str | None, unit: str
+) -> str:
+    """Render one optional scalar, so an absent diagnostic never breaks a run."""
+    holder = record.get(key)
+    if nested_key is not None:
+        holder = holder.get(nested_key) if isinstance(holder, dict) else None
+    if isinstance(holder, bool) or not isinstance(holder, (int, float)):
+        return "n/a"
+    return f"{holder:.3f} {unit}" if unit == "ms" else f"{holder} {unit}"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline-exe", type=Path, required=True)
@@ -311,10 +336,19 @@ def main(argv: list[str] | None = None) -> int:
                     records[side].append(record)
                     jsonl.write(json.dumps(record, sort_keys=True) + "\n")
                     jsonl.flush()
+                    # The tail percentiles are logged per run so a single noisy
+                    # run can be told apart from a systematic tail change; the
+                    # summary uses per-run medians, which hides that.
                     print(
-                        f"  {side}: CPU p50={record['cpuRenderMs']['p50']:.3f} ms; "
-                        f"GPU p50={record['gpuFrameMs']['p50']:.3f} ms; "
-                        f"measured refits={record['path']['refitCountMeasured']}, "
+                        f"  {side} (run {len(records[side])}/{args.pairs}): "
+                        + describe_percentiles(record, "cpuRenderMs", "CPU")
+                        + "; "
+                        + describe_percentiles(record, "cpuTotalMs", "CPU total", optional=True)
+                        + "; "
+                        + describe_percentiles(record, "gpuFrameMs", "GPU")
+                        + f"; scene build={describe_scalar(record, 'path', 'cpuGpuSceneBuildMs', 'ms')}"
+                        + f"; buffer updates={describe_scalar(record, 'lastFrameBufferUpdateBytes', None, 'B')}"
+                        + f"; measured refits={record['path']['refitCountMeasured']}, "
                         f"rebuilds={record['path']['rebuildCountMeasured']}",
                         flush=True,
                     )

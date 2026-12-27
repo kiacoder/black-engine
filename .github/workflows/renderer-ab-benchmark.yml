@@ -82,6 +82,38 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - name: Probe native Vulkan support
+        if: matrix.backend == 'vulkan'
+        shell: pwsh
+        run: |
+          # A Windows hosted runner has no GPU and normally ships no Vulkan ICD,
+          # so the renderer aborts with "renderer init failed: vkCreateInstance
+          # failed". Detect that before spending ten minutes on a build and make
+          # the diagnosis explicit: an environment gap is not a renderer result,
+          # and the harness still rejects software ICDs (SwiftShader/lavapipe).
+          $loader = Join-Path $env:SystemRoot 'System32\vulkan-1.dll'
+          $driverKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          $icdEntries = [System.Collections.Generic.List[string]]::new()
+          if (Test-Path -LiteralPath $driverKey) {
+            foreach ($name in (Get-Item -LiteralPath $driverKey).Property) {
+              if ($name -like '*.json') { $icdEntries.Add($name) }
+            }
+          }
+          $loaderPresent = Test-Path -LiteralPath $loader
+          $lines = [System.Collections.Generic.List[string]]::new()
+          $lines.Add('Native Vulkan A/B preflight (no measurements are produced here)')
+          $lines.Add("loader: $loader ($(if ($loaderPresent) { 'present' } else { 'missing' }))")
+          $lines.Add("registry $driverKey : $($icdEntries.Count) ICD entr$(if ($icdEntries.Count -eq 1) { 'y' } else { 'ies' })")
+          foreach ($entry in $icdEntries) { $lines.Add("  $entry") }
+          $evidenceDir = Join-Path $env:GITHUB_WORKSPACE 'native-ab'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $lines | ForEach-Object { Write-Output $_ }
+          $lines | Set-Content -LiteralPath (Join-Path $evidenceDir 'vulkan-preflight-ci.log') -Encoding utf8
+          if (-not $loaderPresent -or $icdEntries.Count -eq 0) {
+            Write-Output '::error::This runner exposes no Vulkan loader/ICD, so native Vulkan A/B cannot execute. This is an environment gap, not a renderer result; native Vulkan validation requires a GPU-capable runner.'
+            exit 1
+          }
+
       - name: Fetch pinned Vulkan headers
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
