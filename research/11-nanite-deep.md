@@ -75,3 +75,8 @@ His SW raster: 1 workgroup per cluster (≤128 threads), vertices→groupshared�
 - ❌ Skipping pixel-center checks in scanline SW raster — artifacts (slide-deck omission).
 - ❌ Assuming 64v:64t; 255v:128t tested better in the open implementation.
 - ❌ Treating 5.5 "skinned Nanite" as solved — experimental; verify scope on 5.8.
+
+
+## Consolidated follow-up (2026-12-27)
+
+This dated Nanite deep-dive remains preserved as its original research snapshot. Its findings are now integrated with research 01 and the Black-Mesh engineering record in [Research 31 — Nanite and virtualized geometry](31-nanite-deep-research-2026-12-27.md). See also the [wiki guide](../wiki/Nanite-and-Virtualized-Geometry.md).

@@ -21,3 +21,8 @@ The consolidated findings identify **10,485,760 effective triangles** for a shar
 **Suggested next measurement:** Reuse one camera path with identical input, record unique source triangles, tested instances, post-cull commands, actual visible LOD triangles and critical-path time. Separate cold and warm runs. See [Geometry and visibility](Geometry-and-Visibility.md) and [the benchmarking guide](Validation-and-Benchmarks.md).
 
 See [LOD error and hysteresis](LOD-Error-and-Hysteresis.md) for the actual selection formula and numeric fixture.
+
+
+## Nanite comparison and research synthesis
+
+For the external architecture comparison and the evidence boundary between Nanite and Black-Mesh, see [Nanite and virtualized geometry](Nanite-and-Virtualized-Geometry.md) and [Research 31](../research/31-nanite-deep-research-2026-12-27.md). Research 31 consolidates the older Nanite research tracks with the Black-Mesh continuous-LOD implementation record; it does not assert parity.

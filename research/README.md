@@ -270,3 +270,14 @@ Fresh, manifest-verified ZIP release candidates cover 30 native cooked assets, r
 ## Scene interchange Batches 28–29 (2026-12-23)
 
 Real native cache and character latency profiling adds bounded 100–2000 iteration modes, 30 warmup frames, measured CPU stage/pose/render/deform wall times and serial-matched renderer GPU Frame-scope p50/p99/max. Fixed missed GPU samples by draining every completed timestamp, requiring exact sample coverage; separates retained static playback from explicitly forced restaging. 31/31 Windows and 11/11 WSL functional qualification, 20 total 180-frame Windows native Vulkan/D3D12 timing runs with complete 3,600 GPU observations, plus 4 post-hardening native 100-frame checks and 42/42 matching prior capture images. Warehouse Blender resident GPU skin CPU-wall p50 0.779 ms Vulkan / 0.572 ms D3D12 versus CPU skin 10.592 / 10.556 ms. G-05 gains bounded real timing evidence, not displayed FPS, peak process memory or broad target budgets. Batch 26–27 exact hosted CI all green; BAP-F004/F005/F006 remain open for broader semantics, real isolation, independent clean machine and physical Linux graphics. [Batch 28](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_28.md) | [Batch 29](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_29.md).
+
+## Research 31 — Nanite and virtualized geometry (2026-12-27)
+
+Consolidates and extends [01 — geometry virtualization](01-geometry-virtualization-sota.md), [11 — Nanite deep dive](11-nanite-deep.md), and [20 — Black-Mesh continuous LOD](20-black-mesh-continuous-lod.md). The new synthesis separates public Epic facts, open implementation observations, measured Black Engine work, and recommendations. See [Research 31](31-nanite-deep-research-2026-12-27.md) and the [wiki guide](../wiki/Nanite-and-Virtualized-Geometry.md).
+
+## Original deep-research reports (2026-12-27)
+
+- [32 — Nanite and Virtualized Geometry: Engineering Research for Black Engine](32-nanite-virtualized-geometry-original-research-2026-12-27.md) — original 127-line report preserved verbatim from Downloads.
+- [33 — State of the Art in Computer Graphics for Black Engine](33-next-generation-renderer-original-research-2026-12-27.md) — original 213-line report preserved verbatim from Downloads.
+
+Wiki summaries: [Nanite and Virtualized Geometry](../wiki/Nanite-and-Virtualized-Geometry.md) and [State of the Art in Computer Graphics](../wiki/State-of-the-Art-Computer-Graphics.md). Research 31 is the additional Black-Mesh engineering synthesis; it is not a replacement for either original report.

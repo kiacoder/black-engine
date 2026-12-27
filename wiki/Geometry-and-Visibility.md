@@ -18,3 +18,7 @@ Build a welded cube, a thin double-sided sheet and a row of instances crossing a
 **Sources:** [Garland and Heckbert, QEM, SIGGRAPH 1997](https://www.cs.cmu.edu/~garland/quadrics/), [Karis et al., Nanite, SIGGRAPH 2021](https://advances.realtimerendering.com/s2021/Karis_Nanite_SIGGRAPH_Advances_2021_final.pdf), [Black-Mesh evidence and scope](../research/BLACK_MESH_FINDINGS.md).
 
 Trace project notes against source in the [Black-Mesh research guide](Black-Mesh-Research-Trace.md).
+
+## Nanite and virtualized geometry
+
+For the full pipeline—cluster hierarchy, projected-error frontier selection, culling, visibility buffers, material resolve, paging, displacement, and the Black-Mesh transfer plan—see [Nanite and virtualized geometry](Nanite-and-Virtualized-Geometry.md) and [Research 31](../research/31-nanite-deep-research-2026-12-27.md).

@@ -133,3 +133,8 @@ The honest reading (Karis's own words + UE 5.5-5.7 trajectory): implicit geometr
 ---
 
 *Compiled 2026-11-07 from primary sources: Karis SIGGRAPH 2021 deck (full-text extracted), Epic UE 5.8 Nanite docs (full-text), HPG 2022 keynote (search summaries; full PDF too large to parse), JCGT/Burns-Hunt references, AMD GPUOpen, SIGGRAPH 2025 course listings, and technical press.*
+
+
+## Consolidated follow-up (2026-12-27)
+
+For the later Nanite Tessellation/Bevy implementation lessons and their Black-Mesh engineering transfer, see [Research 31 — Nanite and virtualized geometry](31-nanite-deep-research-2026-12-27.md) and the [wiki guide](../wiki/Nanite-and-Virtualized-Geometry.md). This dated original record is preserved; Research 31 is the current synthesis.
