@@ -97,6 +97,7 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     require(record.get("blackMeshCamera") == "far", f"{where}: far camera workload was not selected")
     require(record.get("blackMesh") is True, f"{where}: grid workload was not selected")
     require(record.get("frameGraphEnabled") is False, f"{where}: frame graph must be off")
+    require(record.get("gpuTimestampScope") == "Frame", f"{where}: timestamps are not frame-scoped")
     require(record.get("gpuTimestampAvailable") is True, f"{where}: native GPU timestamps unavailable")
     require(record.get("gpuTimestampSamples") == args.frames, f"{where}: incomplete GPU timestamp samples")
     for group in ("cpuRenderMs", "gpuFrameMs"):
@@ -111,7 +112,8 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     adapter = str(record.get("adapter", "")).strip()
     require(bool(adapter), f"{where}: adapter identity is empty")
     adapter_lower = adapter.lower()
-    software_adapter = any(token in adapter_lower for token in ("warp", "basic render", "software", "llvmpipe"))
+    software_adapter = any(token in adapter_lower for token in (
+        "warp", "basic render", "software", "llvmpipe", "lavapipe", "swiftshader", "softpipe"))
     if args.backend == "d3d12" and args.gpu.lower() == "warp":
         require(software_adapter,
                 f"{where}: WARP request did not identify a software adapter: {adapter}")
@@ -128,6 +130,8 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     elif hint == "amd":
         require("amd" in adapter_lower or "radeon" in adapter_lower,
                 f"{where}: requested AMD adapter mismatch: {adapter}")
+    elif hint and not (args.backend == "d3d12" and hint == "warp"):
+        raise RuntimeError(f"{where}: unsupported GPU hint {args.gpu!r}; refusing an unverified adapter")
     path = record.get("path")
     require(isinstance(path, dict), f"{where}: missing path evidence")
     require(path.get("gpuCullingEnabled") is True, f"{where}: GPU world-mesh path inactive")
@@ -224,11 +228,12 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
         "# Native renderer A/B",
         "",
         f"Backend: `{summary['backend']}`; GPU hint: `{summary['gpuHint']}`; workload: `{summary['workload']}`.",
+        f"Adapter: `{summary['adapter']}`.",
         f"Baseline: `{summary['baselineSha']}`; candidate: `{summary['candidateSha']}`.",
         f"Pairs: {summary['pairs']}; warmup frames: {summary['warmup']}; measured frames per run: {summary['frames']}; mesh resolution: {summary['resolution']}.",
         f"Incomplete-timestamp retries: {summary['timestampRetries']}; only exit 3 with an explicit sample mismatch was retried.",
         "",
-        "CPU values are wall time around `Renderer::Render`; GPU values are native device timestamp frame times. They are reported separately.",
+        "CPU values are wall time around `Renderer::Render`; GPU values are Frame-scope native device timestamp frame times. They are reported separately.",
         "",
         "| Side | CPU p50 ms | CPU p95 ms | GPU p50 ms | GPU p95 ms |",
         "|---|---:|---:|---:|---:|",
@@ -317,6 +322,12 @@ def main(argv: list[str] | None = None) -> int:
                     pair_records["baseline"]["adapter"] == pair_records["candidate"]["adapter"],
                     f"pair {pair}: baseline and candidate used different adapters",
                 )
+        adapters = {
+            record["adapter"]
+            for side_records in records.values()
+            for record in side_records
+        }
+        require(len(adapters) == 1, f"adapter changed across pairs: {sorted(adapters)}")
         baseline = {group: aggregate(records["baseline"], group) for group in ("cpuRenderMs", "gpuFrameMs")}
         candidate = {group: aggregate(records["candidate"], group) for group in ("cpuRenderMs", "gpuFrameMs")}
         changes: dict[str, Any] = {}
@@ -344,6 +355,8 @@ def main(argv: list[str] | None = None) -> int:
             "status": "pass",
             "backend": args.backend,
             "gpuHint": args.gpu,
+            "gpuTimestampScope": "Frame",
+            "adapter": records["baseline"][0]["adapter"],
             "workload": args.workload,
             "baselineSha": args.baseline_sha,
             "candidateSha": args.candidate_sha,

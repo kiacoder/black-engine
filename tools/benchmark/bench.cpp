@@ -512,6 +512,8 @@ int main() {
     // Measured run: CPU wall time around the render call, GPU/RAM sampled
     // once per second (the PDH contract).
     std::vector<FrameSample> samples;
+    // Nested compute/draw scopes share a submission serial with Frame. Keep
+    // only Frame scope so those samples cannot be mistaken for frame time.
     std::vector<black::rhi::GpuTimestampResult> gpuTimestampResults;
     std::vector<double> gpuFrameTimes;
     samples.reserve(static_cast<std::size_t>(measuredFrames));
@@ -594,8 +596,11 @@ int main() {
         sample.gpuTimingAvailable = frameDiagnostics.gpuTimingAvailable;
         sample.gpuFrameMs = static_cast<double>(frameDiagnostics.gpuTimeNanoseconds) / 1000000.0;
         gpuTimingAvailable = gpuTimingAvailable || frameDiagnostics.gpuTimingAvailable;
-        for (std::uint32_t gpuIndex = 0; gpuIndex < frameDiagnostics.gpuTimestampCount; ++gpuIndex)
-            gpuTimestampResults.push_back(frameDiagnostics.gpuTimestampResults[gpuIndex]);
+        for (std::uint32_t gpuIndex = 0; gpuIndex < frameDiagnostics.gpuTimestampCount; ++gpuIndex) {
+            const auto& result = frameDiagnostics.gpuTimestampResults[gpuIndex];
+            if (result.scope == black::rhi::GpuTimestampScope::Frame)
+                gpuTimestampResults.push_back(result);
+        }
         sample.ramPrivateMiB = samples.empty()
             ? static_cast<double>(processBefore.ramPrivateBytes) / 1048576.0
             : samples.back().ramPrivateMiB;
@@ -651,8 +656,11 @@ int main() {
             return 2;
         }
         const auto drainDiagnostics = renderer.Diagnostics();
-        for (std::uint32_t i = 0; i < drainDiagnostics.gpuTimestampCount; ++i)
-            gpuTimestampResults.push_back(drainDiagnostics.gpuTimestampResults[i]);
+        for (std::uint32_t i = 0; i < drainDiagnostics.gpuTimestampCount; ++i) {
+            const auto& result = drainDiagnostics.gpuTimestampResults[i];
+            if (result.scope == black::rhi::GpuTimestampScope::Frame)
+                gpuTimestampResults.push_back(result);
+        }
     }
     if (gpuTimingAvailable) {
         std::sort(gpuTimestampResults.begin(), gpuTimestampResults.end(),
@@ -662,9 +670,13 @@ int main() {
                 return result.submissionSerial <= warmupEndSerial ||
                        result.submissionSerial > measuredEndSerial;
             }), gpuTimestampResults.end());
-        gpuTimestampResults.erase(std::unique(gpuTimestampResults.begin(), gpuTimestampResults.end(),
-            [](const auto& a, const auto& b) { return a.submissionSerial == b.submissionSerial; }),
-            gpuTimestampResults.end());
+        for (std::size_t i = 1; i < gpuTimestampResults.size(); ++i) {
+            if (gpuTimestampResults[i - 1].submissionSerial == gpuTimestampResults[i].submissionSerial) {
+                std::fprintf(stderr, "GPU timestamp sample mismatch: duplicate frame serial %llu\\n",
+                    static_cast<unsigned long long>(gpuTimestampResults[i].submissionSerial));
+                return 3;
+            }
+        }
         for (const auto& result : gpuTimestampResults)
             gpuFrameTimes.push_back(static_cast<double>(result.durationNanoseconds) / 1000000.0);
     }
@@ -743,7 +755,7 @@ int main() {
                 "\"frameArenaCapacityBytes\":%llu,\"frameArenaHighWaterBytes\":%llu,"
                 "\"transientTextureSlots\":%u,\"transientTexturePerSlotBytes\":%llu,"
                 "\"transientTextureBytes\":%llu,\"transientTextureAlignmentBytes\":%llu,"
-                "\"gpuTimestampAvailable\":%s,\"gpuTimestampSamples\":%zu,"
+                "\"gpuTimestampScope\":\"Frame\",\"gpuTimestampAvailable\":%s,\"gpuTimestampSamples\":%zu,"
                 "\"gpuFrameMs\":{\"p50\":%.3f,\"p95\":%.3f,\"p99\":%.3f},"
                 "\"frameGraphEnabled\":%s,"
                 "\"blackMesh\":%s,\"meshResolution\":%d,\"blackMeshCamera\":\"%s\","

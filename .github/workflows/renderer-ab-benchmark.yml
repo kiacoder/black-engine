@@ -19,7 +19,7 @@ on:
         required: true
         type: string
       require_improvement:
-        description: Fail after writing evidence if both CPU and GPU p50 do not improve
+        description: Fail after writing evidence unless both CPU and GPU p50 improve
         required: false
         default: false
         type: boolean
@@ -166,7 +166,8 @@ jobs:
       - name: Run identical-workload native A/B pairs
         shell: pwsh
         run: |
-          # WARP is a D3D12 software adapter; Vulkan uses its backend default.
+          # WARP is an explicitly requested D3D12 software adapter, not hardware-GPU proof.
+          # Vulkan uses its backend default and rejects software fallback in native_ab.py.
           $workspace = $env:GITHUB_WORKSPACE
           $candidateDir = Join-Path $workspace 'candidate'
           $baselineExe = Join-Path $workspace 'baseline-build/Release/black_bench.exe'
