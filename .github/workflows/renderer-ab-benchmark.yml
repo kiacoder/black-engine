@@ -110,15 +110,24 @@ jobs:
           # the diagnostics-counter patch, never the renderer optimization;
           # this keeps the new measured refit/rebuild fields compilable without
           # changing the baseline's rendering behavior.
+          New-Item -ItemType Directory -Force -Path native-ab | Out-Null
+          $overlayLog = 'native-ab/overlay-ci.log'
           Copy-Item -LiteralPath candidate/tools/benchmark/bench.cpp `
             -Destination baseline/tools/benchmark/bench.cpp -Force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git -C baseline apply --check "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch"
+          git -C baseline apply --check --verbose "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch" `
+            2>&1 | Tee-Object -FilePath $overlayLog
           if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
-          git -C baseline apply "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch"
+          git -C baseline apply --verbose "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch" `
+            2>&1 | Tee-Object -FilePath $overlayLog -Append
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $changed = @(git -C baseline diff --name-only -- engine)
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Changed baseline engine files: $($changed -join ',')" | Out-File -FilePath $overlayLog -Append
+          git -C baseline diff -- engine/renderer.h | Out-File -FilePath $overlayLog -Append
+          if (-not (Select-String -LiteralPath baseline/engine/renderer.h -Pattern 'geometryRebuildCount' -Quiet)) {
+            throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
+          }
           $expected = @('engine/renderer.cpp', 'engine/renderer.h') -join ','
           if (($changed -join ',') -ne $expected) {
             throw "Baseline engine contains changes beyond native A/B diagnostics: $($changed -join ',')"
