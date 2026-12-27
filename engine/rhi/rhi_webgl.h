@@ -16,5 +16,6 @@ namespace black::rhi {
 std::unique_ptr<IDevice> CreateWebGLDevice(const DeviceDesc& desc, std::string& outError);
 // Harness-only real pixel regression on the current borrowed context.
 int VerifyWebGL2BufferUpdates(const DeviceDesc& desc);
+std::uint32_t WebGL2ExplicitFinishCount() noexcept;
 
 } // namespace black::rhi

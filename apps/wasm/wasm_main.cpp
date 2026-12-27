@@ -435,6 +435,19 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnosticPoll() {
 // WebGL verification hooks (synchronous glReadPixels on the default
 // framebuffer, called by the harness in the SAME JS task as BE_Frame).
 EMSCRIPTEN_KEEPALIVE int BE_GlError() { return static_cast<int>(glGetError()); }
+EMSCRIPTEN_KEEPALIVE int BE_VerifyRendererInstancing() {
+    if(!gRenderer)return -1;
+    const auto diag=gRenderer->Diagnostics();
+    return diag.instancedDrawCalls>0&&diag.instancesSubmitted>=2 ? 1 :
+        diag.instancedDrawCalls==0&&diag.instancesSubmitted==0 ? 0 : -1;
+}
+EMSCRIPTEN_KEEPALIVE std::uint32_t BE_VerifyGLExplicitFinishes() {
+#if defined(BLACK_RHI_WEBGL1_ONLY)
+    return 0;
+#else
+    return black::rhi::WebGL2ExplicitFinishCount();
+#endif
+}
 EMSCRIPTEN_KEEPALIVE int BE_VerifyGLBufferUpdates() {
     if(!gRenderer||!gContext)return -14;
     black::rhi::DeviceDesc desc{};desc.surfaceWidth=gWidth;desc.surfaceHeight=gHeight;

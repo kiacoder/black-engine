@@ -20,6 +20,20 @@ inline bool WebGLByteRangeValid(std::uint64_t capacity, std::uint64_t offset,
     return data && bytes != 0 && offset <= capacity && bytes <= capacity - offset;
 }
 
+// WebGL2 has no base-instance draw in core. Rebase the four matrix
+// attributes to the requested 64-byte record before each run. Refuse a
+// complete run if it extends beyond the logical buffer, before narrowing.
+inline bool WebGL2InstanceOffset(std::uint64_t capacity, std::uint32_t stride,
+                                 std::uint32_t first, std::uint32_t count,
+                                 std::uint32_t& byteOffset) noexcept {
+    if (!WebGLBufferSizeValid(capacity) || stride!=64 || !count ||
+        count>static_cast<std::uint32_t>((std::numeric_limits<std::int32_t>::max)()))return false;
+    const auto records=capacity/stride;
+    if (first>=records || count>records-first)return false;
+    byteOffset=static_cast<std::uint32_t>(static_cast<std::uint64_t>(first)*stride);
+    return true;
+}
+
 // Native logical index storage is R32_UINT, but WebGL1 only uploads uint16.
 // Stage every affected index before touching the live CPU shadow/GPU buffer.
 // Refusing a single out-of-range value must leave both completely unchanged.

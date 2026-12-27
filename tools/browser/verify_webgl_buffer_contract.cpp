@@ -32,5 +32,17 @@ int main(){
     assert(WebGLByteRangeValid(12,11,1,&high)&&!WebGLByteRangeValid(12,12,1,&high));
     assert(!WebGLByteRangeValid(12,0,0,&high)&&!WebGLByteRangeValid(12,0,1,nullptr));
     assert(!WebGLByteRangeValid(12,std::numeric_limits<std::uint64_t>::max(),1,&high));
-    std::cout<<"PASS: signed wasm32 size and byte bounds, cross-index conversion, 65535 acceptance, transactional rejection and unchanged shadow\n";
+    std::uint32_t offset=999;
+    assert(WebGL2InstanceOffset(256,64,1,2,offset)&&offset==64);
+    assert(WebGL2InstanceOffset(256,64,3,1,offset)&&offset==192);
+    assert(!WebGL2InstanceOffset(256,64,3,2,offset)&&offset==192);
+    assert(!WebGL2InstanceOffset(256,64,4,1,offset));
+    assert(!WebGL2InstanceOffset(256,32,1,1,offset));
+    assert(!WebGL2InstanceOffset(256,64,0,0,offset));
+    assert(!WebGL2InstanceOffset(256,64,std::numeric_limits<std::uint32_t>::max(),1,offset));
+    assert(!WebGL2InstanceOffset(256,64,1,std::numeric_limits<std::uint32_t>::max(),offset));
+    assert(!WebGL2InstanceOffset(63,64,0,1,offset));
+    assert(WebGL2InstanceOffset(65,64,0,1,offset)&&offset==0);
+    assert(!WebGL2InstanceOffset(2147483648ull,64,0,1,offset));
+    std::cout<<"PASS: signed wasm32 size and byte bounds, cross-index conversion, 65535 acceptance, transactional rejection and unchanged shadow; WebGL2 firstInstance offset and range validation\n";
 }

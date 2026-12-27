@@ -61,6 +61,11 @@ void main() {
 using detail::SlotTable;
 using detail::InvalidSlotHandle;
 
+// Only explicit WaitForValue fallback drains are counted. The hosted probe
+// compares this diagnostic with observed GL finish calls when the renderer
+// legitimately reuses an in-flight instance ring slot.
+std::uint32_t explicitFinishCalls=0;
+
 class WebGLDevice final : public IDevice {
 public:
     ~WebGLDevice() override {
@@ -113,7 +118,7 @@ public:
     std::string_view ShaderLanguage() const noexcept override { return "glsl-es"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
-    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return true; }
 
     // --- IDevice: swap chain -------------------------------------------------
@@ -271,7 +276,16 @@ public:
     }
     void Destroy(BufferHandle handle) override {
         BufferEntry entry;
-        if (buffers_.Take(handle, entry)) glDeleteBuffers(1, &entry.buffer);
+        if (buffers_.Take(handle, entry)) {
+            if(instanceBuffer_==handle) {
+                // Invalidate immediately, but never mutate another device's
+                // currently bound VAO. Our next pass/draw clears attributes.
+                instanceBuffer_={};instanceStride_=0;
+                instanceConfigured_=false;instanceStreamInvalid_=true;
+            }
+            if(indexBuffer_==handle)indexBuffer_={};
+            glDeleteBuffers(1, &entry.buffer);
+        }
     }
     void Destroy(TextureHandle handle) override {
         TextureEntry entry;
@@ -303,6 +317,7 @@ public:
             return FailText("BeginRenderPass: invalid command list or targets");
         glBindFramebuffer(GL_FRAMEBUFFER, 0); // default framebuffer = canvas
         glBindVertexArray(vao_);
+        ResetInstanceStream(false);
         glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
         glClearDepthf(1.0f);
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -346,41 +361,78 @@ public:
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
         if (!ValidCommandList(handle)) return;
         const BufferEntry* entry = buffers_.Get(buffer);
-        if (!entry) { lastError_ = "BindIndexBuffer: invalid handle"; return; }
+        if (!entry||entry->target!=GL_ELEMENT_ARRAY_BUFFER) {
+            indexBuffer_={};
+            glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,0);
+            lastError_ = "BindIndexBuffer: invalid handle or usage"; return;
+        }
+        indexBuffer_=buffer;
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, entry->buffer);
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
         if (!ValidCommandList(handle)) return;
+        // An ordinary draw always consumes the uniform WVP, not a stale
+        // instance matrix from the previous mesh run.
+        if(instanceBuffer_||instanceAttributesEnabled_||instanceStreamInvalid_)
+            ResetInstanceStream(false);
         glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(indexCount), GL_UNSIGNED_INT, nullptr);
     }
 
     void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer,
                             std::uint32_t stride) override {
         if (!ValidCommandList(handle)) return;
-        if (!buffer) {
-            for (GLuint loc = 2; loc <= 5; ++loc) glDisableVertexAttribArray(loc);
+        if (!buffer) { ResetInstanceStream(false); return; }
+        const BufferEntry* entry = buffers_.Get(buffer);
+        std::uint32_t offset=0;
+        if(!entry||entry->target!=GL_ARRAY_BUFFER||
+           !detail::WebGL2InstanceOffset(entry->logicalBytes,stride,0,1,offset)) {
+            ResetInstanceStream(true);
+            lastError_="BindInstanceBuffer: invalid WebGL2 matrix stream or stride";
             return;
         }
-        const BufferEntry* entry = buffers_.Get(buffer);
-        if (!entry) { lastError_ = "BindInstanceBuffer: invalid handle"; return; }
-        glBindBuffer(GL_ARRAY_BUFFER, entry->buffer);
-        for (GLuint row = 0; row < 4; ++row) {
-            const GLuint loc = 2 + row;
-            glVertexAttribPointer(loc, 4, GL_FLOAT, GL_FALSE, static_cast<GLsizei>(stride),
-                                  reinterpret_cast<const void*>(static_cast<std::uintptr_t>(row * 16)));
-            glEnableVertexAttribArray(loc);
-            glVertexAttribDivisor(loc, 1);
-        }
+        if(instanceBuffer_!=buffer||instanceStride_!=stride)instanceConfigured_=false;
+        instanceBuffer_=buffer;instanceStride_=stride;instanceStreamInvalid_=false;
     }
 
     void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
                               std::uint32_t instanceCount,
                               std::uint32_t firstInstance = 0) override {
-        if (!ValidCommandList(handle) || !instanceCount) return;
-        (void)firstInstance;
-        glDrawElementsInstanced(GL_TRIANGLES, static_cast<GLsizei>(indexCount),
-                                GL_UNSIGNED_INT, nullptr, static_cast<GLsizei>(instanceCount));
+        if (!ValidCommandList(handle) || !instanceCount || !indexCount) return;
+        constexpr auto signedMax=static_cast<std::uint32_t>((std::numeric_limits<GLsizei>::max)());
+        const auto* indices=buffers_.Get(indexBuffer_);
+        if(indexCount>signedMax||instanceCount>signedMax||instanceStreamInvalid_||
+           !indices||static_cast<std::uint64_t>(indexCount)*4>indices->logicalBytes) {
+            lastError_="DrawIndexedInstanced: invalid WebGL2 draw count or stream";
+            return;
+        }
+        if(instanceBuffer_) {
+            const auto* entry=buffers_.Get(instanceBuffer_);
+            std::uint32_t offset=0;
+            if(!entry||!detail::WebGL2InstanceOffset(entry->logicalBytes,instanceStride_,
+                                                    firstInstance,instanceCount,offset)) {
+                lastError_="DrawIndexedInstanced: WebGL2 instance range exceeds buffer";
+                return;
+            }
+            if(!instanceConfigured_||instanceBase_!=offset) {
+                glBindBuffer(GL_ARRAY_BUFFER, entry->buffer);
+                for(GLuint row=0;row<4;++row) {
+                    const GLuint loc=2+row;
+                    glVertexAttribPointer(loc,4,GL_FLOAT,GL_FALSE,static_cast<GLsizei>(instanceStride_),
+                        reinterpret_cast<const void*>(static_cast<std::uintptr_t>(offset+row*16)));
+                    glEnableVertexAttribArray(loc);
+                    glVertexAttribDivisor(loc,1);
+                }
+                instanceBase_=offset;instanceConfigured_=true;instanceAttributesEnabled_=true;
+            }
+        } else if(firstInstance!=0) {
+            lastError_="DrawIndexedInstanced: nonzero firstInstance requires a WebGL2 stream";
+            return;
+        }
+        // No base-instance GL extension is required: vertex fetch starts at
+        // the rebased matrix attributes. Canonical shader uses no InstanceID.
+        glDrawElementsInstanced(GL_TRIANGLES,static_cast<GLsizei>(indexCount),
+                                GL_UNSIGNED_INT,nullptr,static_cast<GLsizei>(instanceCount));
     }
 
     void EndRenderPass(CommandListHandle handle) override {
@@ -421,6 +473,7 @@ public:
         if (!ContextUsable()) return FailText("WaitForValue: WebGL2 context unavailable or lost");
         // Browser clientWaitSync uses a zero timeout on the main thread.
         // An explicitly requested synchronous proof may still need finish.
+        ++explicitFinishCalls;
         glFinish();
         if (!ContextUsable() || glGetError() != GL_NO_ERROR)
             return FailText("WaitForValue: WebGL2 completion drain failed");
@@ -445,6 +498,18 @@ public:
     }
 
 private:
+    void ResetInstanceStream(bool invalid) {
+        instanceBuffer_={};instanceStride_=0;instanceBase_=0;
+        instanceConfigured_=false;instanceStreamInvalid_=invalid;
+        if(instanceAttributesEnabled_) {
+            for(GLuint loc=2;loc<=5;++loc) {
+                glDisableVertexAttribArray(loc);
+                glVertexAttribDivisor(loc,0);
+                glVertexAttrib4f(loc,0.f,0.f,0.f,0.f);
+            }
+            instanceAttributesEnabled_=false;
+        }
+    }
     bool ContextUsable() const {
         return initialized_ && emscripten_webgl_get_current_context() == context_ &&
                !emscripten_is_webgl_context_lost(context_);
@@ -493,6 +558,9 @@ private:
     GLuint vao_ = 0;
     GLuint ubo_ = 0;
     GLuint boundProgram_ = 0;
+    BufferHandle instanceBuffer_{},indexBuffer_{};
+    std::uint32_t instanceStride_=0,instanceBase_=0;
+    bool instanceConfigured_=false,instanceStreamInvalid_=false,instanceAttributesEnabled_=false;
     std::string lastError_;
 
     SlotTable<BufferEntry, BufferHandle> buffers_;
@@ -511,6 +579,8 @@ std::unique_ptr<IDevice> CreateWebGLDevice(const DeviceDesc& desc, std::string& 
     }
     return device;
 }
+
+std::uint32_t WebGL2ExplicitFinishCount() noexcept { return explicitFinishCalls; }
 
 int VerifyWebGL2BufferUpdates(const DeviceDesc& desc) {
     std::string error;auto device=CreateWebGLDevice(desc,error);

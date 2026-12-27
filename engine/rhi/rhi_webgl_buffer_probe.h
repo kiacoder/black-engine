@@ -12,17 +12,17 @@ namespace black::rhi::detail {
 
 inline int VerifyWebGLBufferUpdates(IDevice& device, const DeviceDesc& desc,
                                     const char* vsSource, const char* fsSource, bool webGL1) {
-    if(!device.SupportsBufferUpdates()||device.SupportsInstanceStream()||
+    if(!device.SupportsBufferUpdates()||device.SupportsInstanceStream()==webGL1||
        desc.surfaceWidth<8||desc.surfaceHeight<8||glGetError()!=GL_NO_ERROR)return -1;
     struct Resources {
         IDevice& d;
-        BufferHandle vertices{},indices{},scratch{},uniform{};
+        BufferHandle vertices{},indices{},scratch{},uniform{},instances{};
         ShaderHandle vs{},fs{};
         PipelineHandle pipeline{};
         TextureHandle depth{};
         ~Resources(){
             d.Destroy(pipeline);d.Destroy(vs);d.Destroy(fs);d.Destroy(vertices);
-            d.Destroy(indices);d.Destroy(scratch);d.Destroy(uniform);d.Destroy(depth);
+            d.Destroy(indices);d.Destroy(scratch);d.Destroy(uniform);d.Destroy(instances);d.Destroy(depth);
         }
     } r{device};
     const auto swap=device.CreateSwapChain(desc);
@@ -97,6 +97,67 @@ inline int VerifyWebGLBufferUpdates(IDevice& device, const DeviceDesc& desc,
     const auto stale=r.scratch;
     device.Destroy(r.scratch);r.scratch={};
     if(device.UpdateBuffer(stale,0,&one,1))return -12;
+    if(!webGL1) {
+        // Four disjoint screen-space transforms; two runs start at records
+        // 1 and 3. Record 0 must stay clear until an ordinary draw after
+        // unbinding, proving firstInstance and default attribute restoration.
+        const float xs[4]={-.70f,-.23f,.23f,.70f};
+        float matrices[4][16]{};
+        for(std::size_t i=0;i<4;++i) {
+            matrices[i][0]=matrices[i][5]=.24f;
+            matrices[i][10]=matrices[i][15]=1.f;
+            matrices[i][12]=xs[i];
+        }
+        bd.sizeBytes=sizeof(matrices);bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+        bd.initialData=matrices;
+        r.instances=device.CreateBuffer(bd);
+        if(!r.instances)return -15;
+        // Update one logical matrix field; this is the same streamed-buffer
+        // transport the renderer's instance ring uses.
+        const float scale=.26f;
+        if(!device.UpdateBuffer(r.instances,3*64,&scale,sizeof(scale)))return -16;
+        const auto cmd=device.BeginCommandList();
+        if(!cmd||!device.BeginRenderPass(cmd,swap,r.depth,clear))return -17;
+        device.SetViewport(cmd,width,height);device.SetPipeline(cmd,r.pipeline);
+        device.SetPushConstants(cmd,identity,sizeof(identity));
+        device.BindVertexBuffer(cmd,r.vertices,sizeof(Vertex));device.BindIndexBuffer(cmd,r.indices);
+        device.BindInstanceBuffer(cmd,r.instances,64);
+        device.DrawIndexedInstanced(cmd,3,2,1);
+        device.DrawIndexedInstanced(cmd,3,1,3);
+        auto at=[&](std::size_t i,bool drawn) {
+            std::uint8_t px[4]{};
+            const auto x=static_cast<GLint>((xs[i]+1.f)*.5f*width);
+            glReadPixels(x,static_cast<GLint>(height/2),1,1,GL_RGBA,GL_UNSIGNED_BYTE,px);
+            return glGetError()==GL_NO_ERROR&&px[3]>=240&&px[0]<=5&&px[2]<=5&&
+                (drawn?px[1]>=240:px[1]<=5);
+        };
+        if(!at(0,false)||!at(1,true)||!at(2,true)||!at(3,true))return -18;
+        // Out-of-range and bad-stride draws must not silently use record zero.
+        device.DrawIndexedInstanced(cmd,3,2,3);
+        if(device.LastError().find("instance range")==std::string::npos||!at(0,false))return -19;
+        device.BindInstanceBuffer(cmd,r.instances,32);
+        device.DrawIndexedInstanced(cmd,3,1,0);
+        if(device.LastError().find("invalid WebGL2 draw count or stream")==std::string::npos||
+           !at(0,false))return -20;
+        // Rebind a valid stream, destroy it while selected, and require
+        // generation validation rather than silently drawing record zero.
+        device.BindInstanceBuffer(cmd,r.instances,64);
+        device.DrawIndexedInstanced(cmd,3,1,3);
+        const auto staleInstance=r.instances;
+        device.Destroy(r.instances);r.instances={};
+        device.DrawIndexedInstanced(cmd,3,1,0);
+        if(device.LastError().find("invalid WebGL2 draw count or stream")==std::string::npos||
+           !at(0,false))return -23;
+        device.BindInstanceBuffer(cmd,staleInstance,64);
+        if(device.LastError().find("invalid WebGL2 matrix stream")==std::string::npos)return -24;
+        // Unbind to the canonical uniform WVP path, then fill only record 0.
+        device.BindInstanceBuffer(cmd,{},0);
+        device.SetPushConstants(cmd,matrices[0],sizeof(matrices[0]));
+        device.DrawIndexed(cmd,3);
+        if(!at(0,true)||!at(1,true)||!at(2,true)||!at(3,true))return -21;
+        device.EndRenderPass(cmd);device.EndCommandList(cmd);
+        if(!device.Submit(cmd))return -22;
+    }
     return 1;
 }
 } // namespace black::rhi::detail
