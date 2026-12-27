@@ -32,6 +32,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: renderer-ab-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -139,6 +140,25 @@ jobs:
             & python @arguments
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+          exit $LASTEXITCODE
+
+      - name: Publish A/B summaries to the pull request
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $summaryFiles = @(Get-ChildItem -LiteralPath native-ab -Recurse -Filter native-ab-summary.md)
+          if ($summaryFiles.Count -eq 0) { throw 'No native A/B summaries were produced' }
+          $body = "Native renderer A/B evidence: $RUN_URL`n`n"
+          foreach ($file in $summaryFiles) {
+            $body += "## $($file.Parent.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
+          }
+          $bodyPath = Join-Path $env:RUNNER_TEMP 'native-renderer-ab-summary.md'
+          Set-Content -LiteralPath $bodyPath -Value $body -Encoding utf8
+          gh pr comment $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --body-file $bodyPath
           exit $LASTEXITCODE
 
       - name: Retain native A/B evidence
