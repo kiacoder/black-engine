@@ -438,8 +438,10 @@ EMSCRIPTEN_KEEPALIVE int BE_GlError() { return static_cast<int>(glGetError()); }
 EMSCRIPTEN_KEEPALIVE int BE_VerifyRendererInstancing() {
     if(!gRenderer)return -1;
     const auto diag=gRenderer->Diagnostics();
-    return diag.instancedDrawCalls>0&&diag.instancesSubmitted>=2 ? 1 :
-        diag.instancedDrawCalls==0&&diag.instancesSubmitted==0 ? 0 : -1;
+    // instancesSubmitted includes ordinary direct draws too. Only the
+    // hardware instanced-draw counter distinguishes the non-instanced path.
+    if(diag.instancedDrawCalls==0)return 0;
+    return diag.instancesSubmitted>=2 ? 1 : -1;
 }
 EMSCRIPTEN_KEEPALIVE std::uint32_t BE_VerifyGLExplicitFinishes() {
 #if defined(BLACK_RHI_WEBGL1_ONLY)
