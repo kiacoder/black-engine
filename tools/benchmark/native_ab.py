@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from pathlib import Path
 import statistics
@@ -91,19 +92,42 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     require(record.get("warmupFrames") == args.warmup, f"{where}: warmup count mismatch")
     require(record.get("measuredFrames") == args.frames, f"{where}: measured count mismatch")
     require(record.get("meshResolution") == args.resolution, f"{where}: mesh resolution mismatch")
+    require(record.get("instances") == 1, f"{where}: world-mesh workload must have one instance")
+    require(record.get("vsync") is False, f"{where}: vsync must be disabled")
+    require(record.get("blackMeshCamera") == "far", f"{where}: far camera workload was not selected")
     require(record.get("blackMesh") is True, f"{where}: grid workload was not selected")
     require(record.get("frameGraphEnabled") is False, f"{where}: frame graph must be off")
     require(record.get("gpuTimestampAvailable") is True, f"{where}: native GPU timestamps unavailable")
     require(record.get("gpuTimestampSamples") == args.frames, f"{where}: incomplete GPU timestamp samples")
-    require(float(record["cpuRenderMs"]["p50"]) > 0.0, f"{where}: invalid CPU timing")
-    require(float(record["gpuFrameMs"]["p50"]) > 0.0, f"{where}: invalid GPU timing")
-    require(bool(record.get("adapter")), f"{where}: adapter identity is empty")
+    for group in ("cpuRenderMs", "gpuFrameMs"):
+        values = record[group]
+        require(isinstance(values, dict), f"{where}: missing {group} percentiles")
+        numeric = {percentile: float(values[percentile]) for percentile in PERCENTILES}
+        for percentile, value in numeric.items():
+            require(math.isfinite(value) and value > 0.0,
+                    f"{where}: invalid {group} {percentile} timing")
+        require(numeric["p50"] <= numeric["p95"] <= numeric["p99"],
+                f"{where}: {group} percentiles are not ordered")
+    adapter = str(record.get("adapter", "")).strip()
+    require(bool(adapter), f"{where}: adapter identity is empty")
+    adapter_lower = adapter.lower()
+    software_adapter = any(token in adapter_lower for token in ("warp", "basic render", "software", "llvmpipe"))
     if args.backend == "d3d12" and args.gpu.lower() == "warp":
-        adapter = str(record["adapter"]).lower()
-        require(
-            any(token in adapter for token in ("warp", "basic render", "software")),
-            f"{where}: WARP request did not identify a software adapter: {record['adapter']}",
-        )
+        require(software_adapter,
+                f"{where}: WARP request did not identify a software adapter: {adapter}")
+    else:
+        require(not software_adapter,
+                f"{where}: adapter fallback to software was not an explicit WARP request: {adapter}")
+    hint = args.gpu.lower()
+    if hint in ("intel", "igpu"):
+        require("intel" in adapter_lower or "integrated" in adapter_lower,
+                f"{where}: requested Intel adapter mismatch: {adapter}")
+    elif hint == "nvidia":
+        require("nvidia" in adapter_lower or "geforce" in adapter_lower,
+                f"{where}: requested NVIDIA adapter mismatch: {adapter}")
+    elif hint == "amd":
+        require("amd" in adapter_lower or "radeon" in adapter_lower,
+                f"{where}: requested AMD adapter mismatch: {adapter}")
     path = record.get("path")
     require(isinstance(path, dict), f"{where}: missing path evidence")
     require(path.get("gpuCullingEnabled") is True, f"{where}: GPU world-mesh path inactive")
@@ -111,11 +135,16 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     require(path.get("sharedInstances") is False, f"{where}: shared-instance path was selected")
     require(path.get("atlasBuilds") == 0, f"{where}: atlas path was selected")
     require(int(path.get("gpuCullingClusters", 0)) > 0, f"{where}: no GPU clusters were submitted")
-    refits = int(path.get("refitCount", -1))
+    refits = int(path.get("refitCountMeasured", -1))
+    rebuilds = int(path.get("rebuildCountMeasured", -1))
     if args.workload == "world-mesh-moving":
-        require(refits >= args.frames, f"{where}: incremental refit path was not exercised")
+        require(refits >= args.frames,
+                f"{where}: measured incremental refit path was not exercised ({refits}/{args.frames})")
+        require(rebuilds == 0, f"{where}: moving workload unexpectedly rebuilt the GPU scene {rebuilds} times")
     elif args.workload == "world-mesh-rebuild":
         require(refits == 0, f"{where}: rebuild workload unexpectedly used incremental refit")
+        require(rebuilds >= args.frames,
+                f"{where}: measured GPU scene rebuild path was not exercised ({rebuilds}/{args.frames})")
     else:
         raise RuntimeError(f"unsupported A/B workload: {args.workload}")
 
@@ -232,7 +261,7 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
     lines.extend(
         [
             "",
-            "Path validation: **PASS** — identical workload, explicit adapter selection, native GPU timestamps, GPU world-mesh submission, and the requested refit/rebuild path were verified for every run.",
+            "Path validation: **PASS** — identical workload, explicit adapter selection, native GPU timestamps, GPU world-mesh submission, and measured-window refit/rebuild deltas were verified for every run.",
             "",
         ]
     )
@@ -280,7 +309,8 @@ def main(argv: list[str] | None = None) -> int:
                     print(
                         f"  {side}: CPU p50={record['cpuRenderMs']['p50']:.3f} ms; "
                         f"GPU p50={record['gpuFrameMs']['p50']:.3f} ms; "
-                        f"refits={record['path']['refitCount']}",
+                        f"measured refits={record['path']['refitCountMeasured']}, "
+                        f"rebuilds={record['path']['rebuildCountMeasured']}",
                         flush=True,
                     )
                 require(

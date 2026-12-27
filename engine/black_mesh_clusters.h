@@ -109,20 +109,11 @@ inline void TransformMeshVerticesV1Impl(const MeshData& source,const MeshTransfo
                                         std::vector<std::uint32_t>* dirty) {
     const auto* input=source.vertices.data();
     auto* destination=output.data();
-    const auto m=transform.coefficients;
+    const auto& m=transform.coefficients;
     const std::size_t count=source.vertices.size();
     for(std::size_t i=0;i<count;++i) {
-        if constexpr(CopyAttributes) {
-            MeshVertex vertex=input[i];
-            TransformPositionV1(input[i],m,vertex.position);
-            destination[i]=vertex;
-        } else {
-            float position[3]{};
-            TransformPositionV1(input[i],m,position);
-            destination[i].position[0]=position[0];
-            destination[i].position[1]=position[1];
-            destination[i].position[2]=position[2];
-        }
+        if constexpr(CopyAttributes)destination[i]=input[i];
+        TransformPositionV1(input[i],m,destination[i].position);
         if constexpr(TrackDirty)dirty->push_back(base+static_cast<std::uint32_t>(i));
     }
 }
@@ -167,8 +158,9 @@ inline bool TransformMeshVerticesV1Append(const MeshData& source,
                                           std::vector<MeshVertex>& output) {
     if(source.vertices.size()>std::numeric_limits<std::size_t>::max()-output.size())return false;
     for(float value:transform.coefficients)if(!std::isfinite(value))return false;
-    output.reserve(output.size()+source.vertices.size());
-    const auto m=transform.coefficients;
+    if(output.capacity()-output.size()<source.vertices.size())
+        output.reserve(output.size()+source.vertices.size());
+    const auto& m=transform.coefficients;
     for(const auto& input:source.vertices) {
         MeshVertex vertex=input;
         mesh_transform_detail::TransformPositionV1(input,m,vertex.position);

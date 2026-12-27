@@ -494,6 +494,11 @@ int main() {
     }
     if (verbose) std::fprintf(stderr, "[bench] warmup complete; draining GPU\\n");
 
+    // Path counters are cumulative in RendererDiagnostics. Keep a separate
+    // warmup boundary so the A/B validator cannot mistake earlier setup work
+    // for activity in the measured frames.
+    const auto measuredStartDiagnostics = renderer.Diagnostics();
+
     // Capture memory and CPU counters after setup/warmup so steady-state
     // changes are separated from device and scene initialization.
     const auto processBefore = black::QueryProcessDiagnostics();
@@ -624,8 +629,17 @@ int main() {
     }
     const auto runEnd = std::chrono::steady_clock::now();
     const double wallSeconds = std::chrono::duration<double>(runEnd - runStart).count();
-    // Snapshot measured-frame counters before the two drain frames below.
+    // Snapshot measured-frame counters before the drain frames below.
     const auto rendererDiagnostics = renderer.Diagnostics();
+    if (rendererDiagnostics.geometryRefitCount < measuredStartDiagnostics.geometryRefitCount ||
+        rendererDiagnostics.geometryRebuildCount < measuredStartDiagnostics.geometryRebuildCount) {
+        std::fprintf(stderr, "geometry path counters moved backwards during the measured run\\n");
+        return 2;
+    }
+    const std::uint64_t measuredRefitCount =
+        rendererDiagnostics.geometryRefitCount - measuredStartDiagnostics.geometryRefitCount;
+    const std::uint64_t measuredRebuildCount =
+        rendererDiagnostics.geometryRebuildCount - measuredStartDiagnostics.geometryRebuildCount;
     const std::uint64_t measuredEndSerial = rendererDiagnostics.lastSubmittedSerial;
     // Extra frames force in-flight slots to complete. They are outside the CPU
     // timing window and their timestamps are excluded by the serial boundary,
@@ -738,7 +752,7 @@ int main() {
                 "\"blackMeshAtlasClusters\":%u,\"blackMeshSelectedClusters\":%u,"
                 "\"blackMeshAtlasBuilds\":%u,\"blackMeshAtlasTransformUpdates\":%u,"
                 "\"path\":{\"gpuCullingEnabled\":%s,\"adaptiveDirect\":%s,\"sharedInstances\":%s,"
-                "\"refitCount\":%llu,\"gpuCullingClusters\":%u,\"atlasBuilds\":%u,"
+                "\"refitCount\":%llu,\"refitCountMeasured\":%llu,\"rebuildCount\":%llu,\"rebuildCountMeasured\":%llu,\"gpuCullingClusters\":%u,\"atlasBuilds\":%u,"
                 "\"cpuGpuSceneBuildMs\":%.3f},\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint.c_str(), adapter.c_str(), surfaceW, surfaceH,
                 workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, firstFrameMs, binaryMiB,
@@ -778,6 +792,9 @@ int main() {
                 rendererDiagnostics.adaptiveGeometryDirect ? "true" : "false",
                 rendererDiagnostics.sharedInstanceGeometryActive ? "true" : "false",
                 static_cast<unsigned long long>(rendererDiagnostics.geometryRefitCount),
+                static_cast<unsigned long long>(measuredRefitCount),
+                static_cast<unsigned long long>(rendererDiagnostics.geometryRebuildCount),
+                static_cast<unsigned long long>(measuredRebuildCount),
                 rendererDiagnostics.gpuCullingClusterCount,
                 rendererDiagnostics.blackMeshLodAtlasBuilds,
                 static_cast<double>(rendererDiagnostics.cpuGpuSceneBuildNanoseconds) / 1000000.0,
@@ -785,11 +802,14 @@ int main() {
     // Path evidence is emitted after the timed region. The CI A/B harness uses
     // this to reject a run that silently took a different submission path.
     std::fprintf(stderr,
-        "[bench-path] gpuCullingEnabled=%d adaptiveDirect=%d sharedInstances=%d refitCount=%llu cpuGpuSceneBuildMs=%.3f\n",
+        "[bench-path] gpuCullingEnabled=%d adaptiveDirect=%d sharedInstances=%d refitCount=%llu refitCountMeasured=%llu rebuildCount=%llu rebuildCountMeasured=%llu cpuGpuSceneBuildMs=%.3f\n",
         rendererDiagnostics.gpuCullingEnabled ? 1 : 0,
         rendererDiagnostics.adaptiveGeometryDirect ? 1 : 0,
         rendererDiagnostics.sharedInstanceGeometryActive ? 1 : 0,
         static_cast<unsigned long long>(rendererDiagnostics.geometryRefitCount),
+        static_cast<unsigned long long>(measuredRefitCount),
+        static_cast<unsigned long long>(rendererDiagnostics.geometryRebuildCount),
+        static_cast<unsigned long long>(measuredRebuildCount),
         static_cast<double>(rendererDiagnostics.cpuGpuSceneBuildNanoseconds) / 1000000.0);
     return 0;
 }

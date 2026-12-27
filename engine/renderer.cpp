@@ -814,7 +814,7 @@ struct Renderer::Impl {
     bool orderedGeometryRefit_=false,geometryRefitOrderedActive_=false;
     std::uint64_t geometryRefitWaitNs_=0;
     std::uint32_t geometryRefitRanges_=0;
-    std::uint64_t geometryRefitCount_=0,geometryRefitUploadBytes_=0;
+    std::uint64_t geometryRefitCount_=0,geometryRebuildCount_=0,geometryRefitUploadBytes_=0;
     std::uint32_t geometryRefitClusters_=0,geometryRefitNodes_=0;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
                               std::owner_less<std::shared_ptr<const MeshData>>>;
@@ -9388,11 +9388,15 @@ void main() {
              ((gpuDrivenScene.adaptiveDirect||gpuDrivenScene.sharedInstances)&&
               (!streamingBindings_.empty()||blackMeshVisibilityFeedbackEnabled)))) {
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene begin" << std::endl;
-            if (!TryRefitGpuDrivenScene(scene)&&(refitUploadFailed_||!BuildGpuDrivenScene(scene))) {
-                if (traceFailRec)
-                    std::cerr << "RTRACE BuildGpuDrivenScene failed: "
-                              << lastError << std::endl;
-                return false;
+            const bool geometryRefit = TryRefitGpuDrivenScene(scene);
+            if (!geometryRefit) {
+                if (refitUploadFailed_||!BuildGpuDrivenScene(scene)) {
+                    if (traceFailRec)
+                        std::cerr << "RTRACE BuildGpuDrivenScene failed: "
+                                  << lastError << std::endl;
+                    return false;
+                }
+                ++geometryRebuildCount_;
             }
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene end" << std::endl;
         }
@@ -12381,6 +12385,7 @@ void main() {
         frameDiagnostics_.sharedInstanceGeometryBytes=gpuDrivenScene.sharedInstances?sharedInstanceBytes_:0;
         frameDiagnostics_.sharedInstanceExpandedBytes=gpuDrivenScene.sharedInstances?sharedInstanceExpandedBytes_:0;
         frameDiagnostics_.geometryRefitCount=geometryRefitCount_;
+        frameDiagnostics_.geometryRebuildCount=geometryRebuildCount_;
         frameDiagnostics_.geometryRefitClusters=geometryRefitClusters_;
         frameDiagnostics_.geometryRefitNodes=geometryRefitNodes_;
         frameDiagnostics_.geometryRefitUploadBytes=geometryRefitUploadBytes_;

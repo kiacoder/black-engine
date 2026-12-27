@@ -29,6 +29,22 @@ on:
         required: false
         default: false
         type: boolean
+      resolution:
+        description: World-mesh grid resolution for both sides
+        required: false
+        default: '256'
+        type: choice
+        options: ['128', '256', '512', '1024']
+      pairs:
+        description: Number of alternating baseline/candidate pairs
+        required: false
+        default: 3
+        type: number
+      frames:
+        description: Measured frames per executable
+        required: false
+        default: 60
+        type: number
 
 permissions:
   contents: read
@@ -46,6 +62,9 @@ jobs:
     env:
       BENCH_BACKEND: ${{ github.event.inputs.backend || 'd3d12' }}
       BENCH_REQUIRE_IMPROVEMENT: ${{ github.event.inputs.require_improvement || false }}
+      BENCH_RESOLUTION: ${{ github.event.inputs.resolution || '256' }}
+      BENCH_PAIRS: ${{ github.event.inputs.pairs || 3 }}
+      BENCH_FRAMES: ${{ github.event.inputs.frames || 60 }}
     steps:
       - name: Check out candidate revision
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -87,13 +106,23 @@ jobs:
       - name: Use the identical benchmark harness for both builds
         shell: pwsh
         run: |
-          # The baseline engine is intentionally unchanged. Only the harness is
-          # overlaid so both sides execute exactly the same new workloads.
+          # Overlay the harness on both sides. The baseline also receives only
+          # the diagnostics-counter patch, never the renderer optimization;
+          # this keeps the new measured refit/rebuild fields compilable without
+          # changing the baseline's rendering behavior.
           Copy-Item -LiteralPath candidate/tools/benchmark/bench.cpp `
             -Destination baseline/tools/benchmark/bench.cpp -Force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          git -C baseline diff --exit-code -- engine
-          if ($LASTEXITCODE -ne 0) { throw 'Baseline engine differs from its checked-out revision' }
+          git -C baseline apply --check "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch"
+          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
+          git -C baseline apply "$GITHUB_WORKSPACE/candidate/tools/benchmark/native_ab_diagnostics.patch"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $changed = @(git -C baseline diff --name-only -- engine)
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $expected = @('engine/renderer.cpp', 'engine/renderer.h') -join ','
+          if (($changed -join ',') -ne $expected) {
+            throw "Baseline engine contains changes beyond native A/B diagnostics: $($changed -join ',')"
+          }
 
       - name: Build baseline and candidate black_bench
         shell: pwsh
@@ -119,10 +148,10 @@ jobs:
           $common = @(
             '--backend', $env:BENCH_BACKEND,
             '--gpu', $benchGpu,
-            '--pairs', '3',
+            '--pairs', $env:BENCH_PAIRS,
             '--warmup', '20',
-            '--frames', '60',
-            '--resolution', '128',
+            '--frames', $env:BENCH_FRAMES,
+            '--resolution', $env:BENCH_RESOLUTION,
             '--timeout', '600',
             '--baseline-sha', $env:BASELINE_SHA,
             '--candidate-sha', $env:CANDIDATE_SHA
