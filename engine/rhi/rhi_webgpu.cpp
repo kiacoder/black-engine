@@ -60,6 +60,7 @@ public:
         textures_.ForEachLive([](const auto& entry){Retire(Kind::Depth,entry.shimId);});
         shaders_.ForEachLive([](const auto& entry){Retire(Kind::Shader,entry.shimId);});
         pipelines_.ForEachLive([](const auto& entry){Retire(Kind::Pipeline,entry.shimId);});
+        computePipelines_.ForEachLive([](const auto& entry){Retire(Kind::Pipeline,entry.shimId);});
         for (const int page : uniformPages_) Retire(Kind::Buffer,static_cast<std::uint32_t>(page));
         if (ownsSurface_) BE_WGPU_ReleaseSurface();
         if (probeSurface_) BE_WGPU_ReleaseInstanceProbeSurface();
@@ -98,6 +99,7 @@ public:
     }
     std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
     std::string LastError() const override { return lastError_; }
+    bool SupportsStorageComputeV1() const noexcept override { return true; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
@@ -137,10 +139,15 @@ public:
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.sizeBytes || !desc.usage) return FailHandle("CreateBuffer: zero size or usage");
+        if (!desc.sizeBytes || !desc.usage || (desc.usage&~239u)) return FailHandle("CreateBuffer: zero size or unsupported usage");
         if (desc.residency != MemoryResidency::DeviceLocal &&
             desc.residency != MemoryResidency::HostVisible)
             return FailHandle("CreateBuffer: WebGPU sparse/readback residency unsupported");
+        constexpr auto storage=static_cast<std::uint16_t>(BufferUsage::Storage)|
+            static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
+        if ((desc.usage&storage) &&
+            (desc.residency!=MemoryResidency::DeviceLocal || desc.sizeBytes%4))
+            return FailHandle("CreateBuffer: storage requires aligned DeviceLocal bytes");
         if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
             return FailHandle("CreateBuffer: updateable buffers require HostVisible residency");
         if (desc.persistentMap) {
@@ -241,8 +248,8 @@ public:
                               const char* entryPoint, const char* stageTarget) override {
         if (!initialized_) return FailHandle("Device not initialized");
         (void)stageTarget;
-        if (stage!=ShaderStage::Vertex&&stage!=ShaderStage::Pixel)
-            return FailHandle("CreateShader: only vertex/fragment WGSL is supported");
+        if (stage!=ShaderStage::Vertex&&stage!=ShaderStage::Pixel&&stage!=ShaderStage::Compute)
+            return FailHandle("CreateShader: invalid WGSL stage");
         if (!source || !sourceSize || sourceSize>(std::numeric_limits<std::uint32_t>::max)())
             return FailHandle("CreateShader: invalid source span");
         if(!entryPoint)return FailHandle("CreateShader: missing WGSL entry point");
@@ -332,18 +339,85 @@ public:
     void Destroy(TextureHeapHandle handle) override {
         if (handle) lastError_ = "Destroy: texture heaps unsupported by this backend";
     }
-    void Destroy(ComputePipelineHandle handle) override {
-        if (handle) lastError_ = "Destroy: compute pipelines unsupported by this backend";
-    }
+    void Destroy(ComputePipelineHandle handle) override { DestroyEntry<ComputeEntry>(computePipelines_,handle,Kind::Pipeline); }
     void Destroy(BufferHandle handle) override { DestroyEntry<BufferEntry>(buffers_,handle,Kind::Buffer); }
     void Destroy(TextureHandle handle) override { DestroyEntry<TextureEntry>(textures_,handle,Kind::Depth); }
     void Destroy(ShaderHandle handle) override { DestroyEntry<ShaderEntry>(shaders_,handle,Kind::Shader); }
     void Destroy(PipelineHandle handle) override { DestroyEntry<PipelineEntry>(pipelines_,handle,Kind::Pipeline); }
 
+    // Standalone storage compute, deliberately separate from render passes.
+    // The full native compute/indirect capability remains false.
+    ComputePipelineHandle CreateComputePipeline(const ComputePipelineDesc& desc) override {
+        const auto* shader=shaders_.Get(desc.computeShader);
+        if(!shader||shader->stage!=ShaderStage::Compute||!desc.storageBindings||
+           !desc.storageBindingCount||desc.storageBindingCount>8)
+            return FailHandle("CreateComputePipeline: invalid storage-only layout");
+        ComputeEntry entry{};entry.count=desc.storageBindingCount;
+        std::array<std::uint32_t,16> layout{};
+        for(std::uint32_t i=0;i<entry.count;++i){
+            const auto& b=desc.storageBindings[i];
+            if(b.sampledTexture2D||b.uniformBuffer||b.binding>=8||
+               static_cast<unsigned>(b.access)>static_cast<unsigned>(StorageBufferAccess::ReadWrite))
+                return FailHandle("CreateComputePipeline: unsupported binding");
+            for(std::uint32_t j=0;j<i;++j)if(entry.layout[j].binding==b.binding)
+                return FailHandle("CreateComputePipeline: duplicate binding");
+            entry.layout[i]=b;layout[i*2]=b.binding;
+            layout[i*2+1]=b.access==StorageBufferAccess::ReadOnly?0u:1u;
+        }
+        const int id=BE_WGPU_CreateStorageComputePipeline(static_cast<int>(shader->shimId),
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(shader->entry.data())),shader->entryBytes,
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(layout.data())),entry.count);
+        if(!id){CopyShimError();return {};}
+        entry.shimId=static_cast<std::uint32_t>(id);
+        try{return computePipelines_.Add(std::move(entry));}
+        catch(const std::exception&){Retire(Kind::Pipeline,entry.shimId);return FailHandle("Compute pipeline slot allocation failed");}
+    }
+    bool BindComputePipeline(CommandListHandle cmd,ComputePipelineHandle pipeline) override {
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||!computePipelines_.Get(pipeline))
+            return FailText("BindComputePipeline: invalid standalone recording or pipeline");
+        computePipeline_=pipeline;computeBindings_={};computeDispatched_=false;return true;
+    }
+    bool BindStorageBuffer(CommandListHandle cmd,std::uint32_t binding,BufferHandle buffer,
+                           std::uint64_t offset,std::uint64_t bytes) override {
+        const auto* pipeline=computePipelines_.Get(computePipeline_);
+        const auto* b=buffers_.Get(buffer);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||computeDispatched_||!pipeline||!b||
+           b->updateable||!bytes||offset%256||bytes%4||offset>b->logicalBytes||bytes>b->logicalBytes-offset)
+            return FailText("BindStorageBuffer: invalid handle, alignment, range or frozen bindings");
+        for(std::uint32_t i=0;i<pipeline->count;++i)if(pipeline->layout[i].binding==binding){
+            const bool read=pipeline->layout[i].access==StorageBufferAccess::ReadOnly;
+            const auto allowed=static_cast<std::uint16_t>(BufferUsage::Storage) |
+                (read?static_cast<std::uint16_t>(BufferUsage::StorageReadOnly):0u);
+            if(!(b->usage&allowed))return FailText("BindStorageBuffer: incompatible usage");
+            computeBindings_[i]={buffer,static_cast<std::uint32_t>(offset),static_cast<std::uint32_t>(bytes)};
+            return true;
+        }
+        return FailText("BindStorageBuffer: unknown binding");
+    }
+    bool Dispatch(CommandListHandle cmd,std::uint32_t x,std::uint32_t y,std::uint32_t z) override {
+        const auto* p=computePipelines_.Get(computePipeline_);
+        if(!ValidCommandList(cmd)||!encoderOpen_||recordingFailed_||renderRecording_||!p||!x||!y||!z)
+            return FailText("Dispatch: invalid standalone compute recording");
+        std::array<std::uint32_t,24> bindings{};
+        for(std::uint32_t i=0;i<p->count;++i){
+            const auto& b=computeBindings_[i];const auto* e=buffers_.Get(b.buffer);
+            if(!e)return FailText("Dispatch: missing or stale storage buffer");
+            for(std::uint32_t j=0;j<i;++j)if(b.buffer==computeBindings_[j].buffer&&
+                (p->layout[i].access!=StorageBufferAccess::ReadOnly||p->layout[j].access!=StorageBufferAccess::ReadOnly))
+                return FailText("Dispatch: writable storage alias unsupported");
+            bindings[i*3]=e->shimId;bindings[i*3+1]=b.offset;bindings[i*3+2]=b.bytes;
+        }
+        computeRecording_=true;
+        if(!BE_WGPU_DispatchStorageCompute(static_cast<int>(p->shimId),
+             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(bindings.data())),p->count,x,y,z)){
+            CopyShimError();recordingFailed_=true;return false;
+        }
+        computeDispatched_=true;return true;
+    }
+
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!ownsSurface_&&!probeSurface_) return FailHandle("BeginCommandList: no owned preview surface");
         if (commandPending_) return FailHandle("BeginCommandList: previous recording not submitted or aborted");
         if(recordingEpoch_==(std::numeric_limits<std::uint64_t>::max)())
             return FailHandle("BeginCommandList: recording epoch exhausted");
@@ -353,13 +427,15 @@ public:
         recordingFailed_ = false;
         pushConstantsValid_ = false;
         selectedPipeline_={};instanceBuffer_={};indexBuffer_={};vertexBuffer_={};
+        computePipeline_={};computeBindings_={};computeDispatched_=false;computeRecording_=false;renderRecording_=false;
         pushStaging_.clear();
         return CommandListHandle(Handle{1, 1});
     }
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
-        if (!ValidCommandList(handle) || target != SwapChainHandle(Handle{1, 1}) || !depth)
+        if (!ValidCommandList(handle) || !encoderOpen_ || computeRecording_ || renderRecording_ ||
+            (!ownsSurface_&&!probeSurface_) || target != SwapChainHandle(Handle{1, 1}) || !depth)
             return FailText("BeginRenderPass: invalid command list or targets");
         const TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
@@ -370,6 +446,7 @@ public:
             CopyShimError();
             return false;
         }
+        renderRecording_=true;
         return true;
     }
 
@@ -544,7 +621,7 @@ public:
                 return 0;
             }
         }
-        const int ordinal = BE_WGPU_Submit();
+        const int ordinal = computeRecording_ ? BE_WGPU_SubmitStorageCompute() : BE_WGPU_Submit();
         if (ordinal <= 0) {
             CopyShimError();
             AbortOwnedRecording();
@@ -619,6 +696,12 @@ private:
         std::array<char,kMaxEntryBytes> entry{};
     };
     struct PipelineEntry { std::uint32_t shimId=0; bool instanced=false; };
+    struct ComputeEntry {std::uint32_t shimId=0,count=0;std::array<ComputeStorageBindingDesc,8> layout{};};
+    struct ComputeBinding {BufferHandle buffer{};std::uint32_t offset=0,bytes=0;};
+    SlotTable<ComputeEntry,ComputePipelineHandle> computePipelines_;
+    ComputePipelineHandle computePipeline_{};
+    std::array<ComputeBinding,8> computeBindings_{};
+    bool computeDispatched_=false,computeRecording_=false,renderRecording_=false;
 
     bool ValidCommandList(CommandListHandle handle) const {
         return initialized_ && commandPending_ && handle == CommandListHandle(Handle{1, 1});

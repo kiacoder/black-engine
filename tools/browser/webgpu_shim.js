@@ -368,18 +368,22 @@ mergeInto(LibraryManager.library, {
     if (!sizeBytes || sizeBytes > s.device.limits.maxBufferSize) {
       s.lastError = 'BE_WGPU_CreateBuffer: size outside device limits'; return 0;
     }
-    if (usageFlags & 16 /* IndirectArgs */) { s.lastError = 'BE_WGPU_CreateBuffer: IndirectArgs exceeds the Modern tier'; return 0; }
+    if (!usageFlags || (usageFlags & ~239) || (usageFlags & 16) /* unsupported bits / IndirectArgs */) { s.lastError = 'BE_WGPU_CreateBuffer: IndirectArgs exceeds the Modern tier'; return 0; }
     var usage = GPUBufferUsage.COPY_DST;
     if (usageFlags & 1) usage |= GPUBufferUsage.VERTEX;
     if (usageFlags & 2) usage |= GPUBufferUsage.INDEX;
     if (usageFlags & 4) usage |= GPUBufferUsage.UNIFORM;
-    if (usageFlags & 8) usage |= GPUBufferUsage.STORAGE;
+    if (usageFlags & (8|128)) usage |= GPUBufferUsage.STORAGE;
     if (usageFlags & 32) usage |= GPUBufferUsage.COPY_SRC;
     if (usageFlags & 64) usage |= GPUBufferUsage.COPY_DST;
     var id = s.allocateResourceId();
     if (!id) return 0;
     try {
       s.buffers[id] = s.device.createBuffer({ size: sizeBytes, usage: usage });
+      if (usageFlags&(8|128)) {
+        if(!s.storageFlags)s.storageFlags={};
+        s.storageFlags[id]=usageFlags;
+      }
     } catch (error) {
       s.lastError = 'createBuffer failed: ' + String(error && error.message ? error.message : error);
       return 0;
@@ -441,14 +445,24 @@ mergeInto(LibraryManager.library, {
 
   // Verification only, restricted to a tiny CPU-owned COPY_SRC fixture.
   // Read actual GPU bytes after queue ordering, not the CPU shadow.
-  BE_WGPU_VerifyBufferUpdateStart__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyBufferUpdateStart__deps: ['$BE_WGPU','BE_WGPU_VerifySmallBufferStart'],
   BE_WGPU_VerifyBufferUpdateStart: function(bufferId, expectedPtr, expectedBytes) {
-    var s = BE_WGPU, entry = s.updateableBuffers[bufferId], device = s.device;
-    var span = s.checkedRange(expectedPtr,expectedBytes,HEAPU8.byteLength,1);
-    if (s.bufferVerificationState === 0 || s.ready !== 1 || !device || !entry ||
-        entry.buffer !== s.buffers[bufferId] || !(entry.buffer.usage & GPUBufferUsage.COPY_SRC) ||
-        !span || span.size !== entry.shadow.byteLength || span.size > 64 || s.encoder || s.pass)
-      return 0;
+    var s=BE_WGPU, entry=s.updateableBuffers[bufferId];
+    if(!entry || entry.buffer!==s.buffers[bufferId] || s.u32(expectedBytes)!==entry.shadow.byteLength) return 0;
+    return _BE_WGPU_VerifySmallBufferStart(bufferId,expectedPtr,expectedBytes);
+  },
+  BE_WGPU_VerifyStorageBufferStart__deps: ['$BE_WGPU','BE_WGPU_VerifySmallBufferStart'],
+  BE_WGPU_VerifyStorageBufferStart: function(bufferId,expectedPtr,expectedBytes) {
+    var s=BE_WGPU, buffer=s.buffers[bufferId];
+    if(!buffer || !(buffer.usage&GPUBufferUsage.STORAGE) || s.updateableBuffers[bufferId])return 0;
+    return _BE_WGPU_VerifySmallBufferStart(bufferId,expectedPtr,expectedBytes);
+  },
+  BE_WGPU_VerifySmallBufferStart__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifySmallBufferStart: function(bufferId,expectedPtr,expectedBytes) {
+    var s=BE_WGPU, buffer=s.buffers[bufferId], device=s.device;
+    var span=s.checkedRange(expectedPtr,expectedBytes,HEAPU8.byteLength,1);
+    if(s.bufferVerificationState===0||s.ready!==1||!device||!buffer||!(buffer.usage&GPUBufferUsage.COPY_SRC)||
+       !span||span.size!==buffer.size||span.size>64||span.size%4||s.encoder||s.pass)return 0;
     var expected = HEAPU8.slice(span.start,span.end), staging = null;
     s.bufferVerificationState = 0;
     function fail(error) {
@@ -459,7 +473,7 @@ mergeInto(LibraryManager.library, {
     try {
       staging = device.createBuffer({size:span.size,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
       var encoder = device.createCommandEncoder();
-      encoder.copyBufferToBuffer(entry.buffer,0,staging,0,span.size);
+      encoder.copyBufferToBuffer(buffer,0,staging,0,span.size);
       device.queue.submit([encoder.finish()]);
       staging.mapAsync(GPUMapMode.READ).then(function() {
         var actual = new Uint8Array(staging.getMappedRange());
@@ -675,6 +689,86 @@ mergeInto(LibraryManager.library, {
 
   BE_WGPU_LastPipelineId__deps: ['$BE_WGPU'],
   BE_WGPU_LastPipelineId: function() { return BE_WGPU.lastPipelineId; },
+  // Standalone storage compute shares the device, resource IDs, validation
+  // scopes and queue-tail retirement, but never changes the canvas snapshot.
+  BE_WGPU_CreateStorageComputePipeline__deps: ['$BE_WGPU'],
+  BE_WGPU_CreateStorageComputePipeline: function(moduleId,entryPtr,entryBytes,layoutPtr,count) {
+    var s=BE_WGPU, module=s.shaders[moduleId], device=s.device;
+    count=s.u32(count);
+    var entry=s.checkedRange(entryPtr,entryBytes,HEAPU8.byteLength,1);
+    var layout=s.checkedRange(layoutPtr,count*8,HEAPU8.byteLength,4);
+    if(s.ready!==1||!device||!module||s.shaderStates[moduleId]===-1||!entry||entry.size>127||!layout||!count||count>8)return 0;
+    var name=String.fromCharCode.apply(null,HEAPU8.subarray(entry.start,entry.end));
+    if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name))return 0;
+    var entries=[], seen={};
+    for(var i=0;i<count;++i){
+      var binding=HEAPU32[layout.start/4+i*2],access=HEAPU32[layout.start/4+i*2+1];
+      if(binding>=8||seen[binding]||access>1)return 0;
+      seen[binding]=true;
+      entries.push({binding:binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:access?'storage':'read-only-storage'}});
+    }
+    var id=s.allocateResourceId();if(!id)return 0;
+    if(!s.computeLayouts)s.computeLayouts={};
+    device.pushErrorScope('validation');
+    try {
+      var group=device.createBindGroupLayout({entries:entries});
+      s.pipelines[id]=device.createComputePipeline({layout:device.createPipelineLayout({bindGroupLayouts:[group]}),
+        compute:{module:module,entryPoint:name}});
+      s.computeLayouts[id]={group:group,entries:entries};s.pipelineStates[id]=0;s.lastPipelineId=id;
+    } catch(error) {
+      s.lastError='createComputePipeline failed: '+String(error);
+      delete s.pipelines[id];delete s.computeLayouts[id];
+    } finally {
+      device.popErrorScope().then(function(error){
+        if(s.pipelines[id])s.pipelineStates[id]=error?-1:1;
+        if(error){++s.deviceErrors;s.lastError='compute pipeline '+id+' validation error: '+String(error.message);}
+      }).catch(function(error){
+        if(s.pipelines[id])s.pipelineStates[id]=-1;
+        ++s.deviceErrors;s.lastError='compute pipeline validation failed: '+String(error);
+      });
+    }
+    return s.pipelines[id]?id:0;
+  },
+  BE_WGPU_DispatchStorageCompute__deps: ['$BE_WGPU'],
+  BE_WGPU_DispatchStorageCompute: function(id,ptr,count,x,y,z) {
+    var s=BE_WGPU, device=s.device, layout=s.computeLayouts&&s.computeLayouts[id];
+    count=s.u32(count);x=s.u32(x);y=s.u32(y);z=s.u32(z);
+    var span=s.checkedRange(ptr,count*12,HEAPU8.byteLength,4);
+    if(s.ready!==1||!device||!layout||!s.pipelines[id]||s.pipelineStates[id]===-1||
+       !span||count!==layout.entries.length||!x||!y||!z||
+       Math.max(x,y,z)>device.limits.maxComputeWorkgroupsPerDimension||s.pass||
+       (s.encoder&&!s.computeRecording))return 0;
+    var bindings=[], used=[];
+    for(var i=0;i<count;++i){
+      var word=span.start/4+i*3,bufferId=HEAPU32[word],offset=HEAPU32[word+1],size=HEAPU32[word+2];
+      var buffer=s.buffers[bufferId], writable=layout.entries[i].buffer.type==='storage';
+      if(!buffer||s.updateableBuffers[bufferId]||!(buffer.usage&GPUBufferUsage.STORAGE)||
+         !s.storageFlags||!(s.storageFlags[bufferId]&(writable?8:136))||
+         !size||size%4||offset%device.limits.minStorageBufferOffsetAlignment||
+         size>device.limits.maxStorageBufferBindingSize||offset>buffer.size||size>buffer.size-offset||
+         used.some(function(b){return b.id===bufferId&&(b.writable||writable);}))return 0;
+      used.push({id:bufferId,writable:writable});
+      bindings.push({binding:layout.entries[i].binding,resource:{buffer:buffer,offset:offset,size:size}});
+    }
+    try {
+      var group=device.createBindGroup({layout:layout.group,entries:bindings});
+      if(!s.encoder){s.encoder=device.createCommandEncoder();s.computeRecording=true;}
+      var pass=s.encoder.beginComputePass();
+      try{pass.setPipeline(s.pipelines[id]);pass.setBindGroup(0,group);pass.dispatchWorkgroups(x,y,z);}
+      finally{pass.end();}
+      return 1;
+    }catch(error){s.lastError='storage compute dispatch failed: '+String(error);return 0;}
+  },
+  BE_WGPU_SubmitStorageCompute__deps: ['$BE_WGPU'],
+  BE_WGPU_SubmitStorageCompute: function() {
+    var s=BE_WGPU;
+    if(!s.computeRecording||!s.encoder||s.pass||s.frameTexture||!s.canIssueOrdinal())return 0;
+    try{s.device.queue.submit([s.encoder.finish()]);}
+    catch(error){s.lastError='storage compute submit failed: '+String(error);return 0;}
+    finally{s.encoder=null;s.computeRecording=false;}
+    return s.issueOrdinal(true);
+  },
+
   BE_WGPU_PipelineValidationState__deps: ['$BE_WGPU'],
   BE_WGPU_PipelineValidationState: function(pipelineId) {
     var state = BE_WGPU.pipelineStates[pipelineId];
@@ -697,6 +791,7 @@ mergeInto(LibraryManager.library, {
       delete BE_WGPU.updateableBuffers[bufferId];
     }
     delete BE_WGPU.uniformBindGroups[bufferId];
+    if(BE_WGPU.storageFlags)delete BE_WGPU.storageFlags[bufferId];
   },
 
   BE_WGPU_DestroyShaderModule__deps: ['$BE_WGPU'],
@@ -713,6 +808,7 @@ mergeInto(LibraryManager.library, {
     if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
     delete BE_WGPU.pipelineStates[pipelineId];
     delete BE_WGPU.pipelineInstances[pipelineId];
+    if(BE_WGPU.computeLayouts)delete BE_WGPU.computeLayouts[pipelineId];
   },
 
   BE_WGPU_CreateDepth__deps: ['$BE_WGPU'],
@@ -895,7 +991,7 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_SetPipeline: function(pipelineId) {
     var s = BE_WGPU;
     var pipeline = s.pipelines[pipelineId];
-    if (!s.pass || !pipeline) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or pipeline'; return; }
+    if (!s.pass || !pipeline || (s.computeLayouts&&s.computeLayouts[pipelineId])) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or graphics pipeline'; return; }
     s.pass.setPipeline(pipeline);
     s.currentPipeline = pipeline;
     s.currentInstanced=!!s.pipelineInstances[pipelineId];
@@ -976,6 +1072,7 @@ mergeInto(LibraryManager.library, {
     s.currentPipeline = null;
     s.currentInstanced=false;
     s.frameIsProbe=false;
+    s.computeRecording=false;
   },
 
   BE_WGPU_LastDrawCount__deps: ['$BE_WGPU'],

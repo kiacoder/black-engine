@@ -233,6 +233,9 @@ public:
     // merely API-level shader capability. Default implementations refuse
     // unsupported backends. Current native implementations are D3D12/Vulkan;
     // dispatch is recorded on the graphics queue and buffer state is whole-buffer.
+    // Explicit standalone storage-only compute commands (automatic WebGPU
+    // synchronization); not the complete native GPU-driven RHI contract.
+    virtual bool SupportsStorageComputeV1() const noexcept { return false; }
     virtual bool SupportsCompute() const noexcept { return false; }
     virtual bool SupportsComputeSampledTexture2D() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }

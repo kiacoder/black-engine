@@ -464,3 +464,69 @@ assert.equal(probeTextureDestroys,1);assert.equal(state.probeColor,null);
 assert.equal(state.snapshot,oldSnapshot);
 delete state.depths[700];
 console.log("PASS: isolated offscreen probe queue, no canvas snapshot mutation, exact fake pixels and asynchronous surface retirement");
+
+
+// Storage compute ABI host fake: descriptor snapshots and command ordering,
+// not evidence of physical GPU execution. The CDP verifier tests real bytes.
+host.HEAPU8=new Uint8Array(256);host.HEAPU32=new Uint32Array(host.HEAPU8.buffer);
+host.GPUShaderStage={COMPUTE:4};
+Object.assign(state.device.limits,{maxBufferSize:4096,maxComputeWorkgroupsPerDimension:16,
+  minStorageBufferOffsetAlignment:256,maxStorageBufferBindingSize:4096});
+state.device.createBindGroupLayout=desc=>desc;
+state.device.createPipelineLayout=desc=>desc;
+state.device.createComputePipeline=desc=>desc;
+state.device.createBindGroup=desc=>desc;
+state.device.pushErrorScope=()=>{};state.device.popErrorScope=()=>Promise.resolve(null);
+let recordedCompute=[];
+state.device.createCommandEncoder=()=>{
+  const commands=[];
+  return {
+    beginComputePass(){
+      let group;
+      return { setPipeline(){},setBindGroup(_,value){group=value;},
+        dispatchWorkgroups(x,y,z){const snapshot=group;commands.push(()=>recordedCompute.push([x,y,z,snapshot.entries]));},
+        end(){} };
+    },
+    finish(){return commands;}
+  };
+};
+state.device.queue.submit=commands=>commands.forEach(list=>list.forEach(command=>command()));
+state.device.queue.onSubmittedWorkDone=()=>Promise.resolve();
+state.shaders[800]={};state.shaderStates[800]=1;
+host.HEAPU8.set(new TextEncoder().encode("transform"),4);
+host.HEAPU32.set([1,0,4,1],4);
+const compute=lib.BE_WGPU_CreateStorageComputePipeline(800,4,9,16,2);
+assert.ok(compute);
+await new Promise(setImmediate);assert.equal(lib.BE_WGPU_PipelineValidationState(compute),1);
+host.HEAPU32.set([1,0,1,1],4);assert.equal(lib.BE_WGPU_CreateStorageComputePipeline(800,4,9,16,2),0);
+const storageInput=lib.BE_WGPU_CreateBuffer(64,128);
+const intermediate=lib.BE_WGPU_CreateBuffer(64,8);
+const storageOutput=lib.BE_WGPU_CreateBuffer(64,8|32);
+assert.ok(storageInput&&intermediate&&storageOutput);
+assert.ok(state.buffers[storageInput].usage&host.GPUBufferUsage.STORAGE);
+host.HEAPU32.set([intermediate,0,64,storageInput,0,64],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,4,1,1),0);
+host.HEAPU32.set([storageInput,0,64,intermediate,0,64],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,17,1,1),0);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,4,1,1),1);
+assert.equal(lib.BE_WGPU_Signal(),0);
+host.HEAPU32.set([intermediate,0,64,intermediate,0,64],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,4,1,1),0);
+host.HEAPU32.set([intermediate,0,64,storageOutput,0,64],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,4,1,1),1);
+assert.equal(recordedCompute.length,0);
+const computeBaseline=state.submits;
+assert.equal(lib.BE_WGPU_SubmitStorageCompute(),computeBaseline+1);
+assert.equal(recordedCompute.length,2);
+assert.equal(recordedCompute[0][3][0].resource.buffer,state.buffers[storageInput]);
+assert.equal(recordedCompute[0][3][1].resource.buffer,state.buffers[intermediate]);
+assert.equal(recordedCompute[1][3][0].resource.buffer,state.buffers[intermediate]);
+assert.equal(recordedCompute[1][3][1].resource.buffer,state.buffers[storageOutput]);
+assert.equal(state.snapshot,oldSnapshot);assert.equal(state.lastDrawCount,oldDraws);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(compute,48,2,4,1,1),1);
+lib.BE_WGPU_AbortFrame();
+assert.equal(lib.BE_WGPU_SubmitStorageCompute(),0);
+assert.equal(recordedCompute.length,2);
+lib.BE_WGPU_DestroyPipeline(compute);assert.equal(state.computeLayouts[compute],undefined);
+for(const id of [storageInput,intermediate,storageOutput])lib.BE_WGPU_DestroyBuffer(id);
+console.log("PASS: storage compute layout, readonly usage, per-dispatch snapshots, bounds/alias refusal, abort and independent queue ordinal");

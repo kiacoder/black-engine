@@ -47,6 +47,9 @@ int BE_WGPU_UpdateBufferRange(int id,std::uint32_t offset,std::uint32_t,std::uin
 int BE_WGPU_CreateShaderModule(std::uint32_t,std::uint32_t){return nextId++;}
 int BE_WGPU_ShaderValidationState(int){return 1;}
 int BE_WGPU_CreatePipeline(int){return nextId++;}
+int BE_WGPU_CreateStorageComputePipeline(int,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){return nextId++;}
+int BE_WGPU_DispatchStorageCompute(int,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){recording=true;return 1;}
+int BE_WGPU_SubmitStorageCompute(){return BE_WGPU_Submit();}
 int BE_WGPU_CreatePipelineStages(int vs,int fs,std::uint32_t,std::uint32_t vsBytes,std::uint32_t,std::uint32_t fsBytes){
     lastVertex=vs;lastFragment=fs;lastVertexBytes=vsBytes;lastFragmentBytes=fsBytes;
     return nextId++;
@@ -148,7 +151,7 @@ int main(){
     const char fragmentCode[]="@fragment fn customFragment()->@location(0) vec4<f32>{return vec4<f32>(1,0,0,1);}";
     const auto vs=device->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"customVertex","wgsl");
     const auto fs=device->CreateShader(ShaderStage::Pixel,fragmentCode,sizeof(fragmentCode)-1,"customFragment","wgsl");
-    if(!vs||!fs||device->CreateShader(ShaderStage::Compute,vertexCode,sizeof(vertexCode),"bad","wgsl")||
+    if(!vs||!fs||device->CreateShader(static_cast<ShaderStage>(255),vertexCode,sizeof(vertexCode),"bad","wgsl")||
        device->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"bad name","wgsl"))
         return error("independent shader source/stage/entry validation");
     PipelineDesc pd{};pd.vertexShader=fs;pd.pixelShader=vs;
@@ -280,5 +283,29 @@ int main(){
     if(inst->Submit(icmd)||instanceDraws.size()!=3)return error("stale matrix handle accepted");
     inst.reset();
     if(probeReleases!=1||surfaceReleases!=1)return error("probe unconfigured normal canvas");
+    auto computeDevice=CreateWebGPUDevice(desc,err);
+    if(!computeDevice)return error("headless compute device");
+    // Standalone compute is explicitly advertised, not broad native parity.
+    auto cs=computeDevice->CreateShader(ShaderStage::Compute,"compute",7,"transform","wgsl");
+    ComputeStorageBindingDesc layout[]={{1,StorageBufferAccess::ReadOnly},{4,StorageBufferAccess::ReadWrite}};
+    ComputePipelineDesc cp{cs,layout,2};
+    if(!computeDevice->SupportsStorageComputeV1()||computeDevice->SupportsCompute()||computeDevice->SupportsStorageBuffers())return error("compute scope");
+    auto compute=computeDevice->CreateComputePipeline(cp);
+    layout[1].binding=1;if(computeDevice->CreateComputePipeline(cp))return error("duplicate binding");
+    layout[1].binding=4;
+    BufferDesc sb{};sb.sizeBytes=64;sb.usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
+    auto input=computeDevice->CreateBuffer(sb);sb.usage=static_cast<std::uint16_t>(BufferUsage::Storage);
+    auto output=computeDevice->CreateBuffer(sb);
+    auto computeCmd=computeDevice->BeginCommandList();
+    if(!compute||!input||!output||!computeCmd||!computeDevice->BindComputePipeline(computeCmd,compute)||
+       computeDevice->Dispatch(computeCmd,1,1,1)||computeDevice->BindStorageBuffer(computeCmd,4,input,0,64)||
+       computeDevice->BindStorageBuffer(computeCmd,1,input,4,60)||!computeDevice->BindStorageBuffer(computeCmd,1,input,0,64)||
+       !computeDevice->BindStorageBuffer(computeCmd,4,output,0,64)||!computeDevice->Dispatch(computeCmd,1,1,1)||
+       computeDevice->BindStorageBuffer(computeCmd,1,output,0,64)||!computeDevice->Dispatch(computeCmd,1,1,1))
+        return error("storage compute binding snapshot");
+    computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("storage compute submit");
+    computeDevice->Destroy(compute);computeDevice->Destroy(input);computeDevice->Destroy(output);
+    computeDevice.reset();
+    std::cout<<"PASS: standalone storage compute command recording and frozen binding snapshot\n";
     std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, pre-use queue ordering/late-write rejection, invalid range/stale abort and isolated probe ownership; signed host input\n";
 }
