@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "aae62739fcd7b8efb7d13e396348e15750f32b5e",
-      "bytes": 806023,
-      "reason": "Existing large handwritten renderer; reviewed isolated WebGPU matrix shader, explicit pipeline and pre-use queue-ordered instance ring integration. Unrelated local edits excluded. Future content changes require explicit review."
+      "oid": "1fbf1f066fd0b985b3b858949c01e9142d926c75",
+      "bytes": 807889,
+      "reason": "Existing large handwritten renderer; reviewed WebGPU pre-use matrix instance integration and concurrent bounded adaptive geometry direct/GPU crossover with hysteresis. Exact combined main blob, no budget relaxation. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
