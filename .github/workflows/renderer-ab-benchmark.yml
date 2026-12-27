@@ -127,17 +127,26 @@ jobs:
       - name: Build baseline and candidate black_bench
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path native-ab | Out-Null
+          $buildLog = 'native-ab/build-ci.log'
           $headers = (Resolve-Path .ci-deps/vulkan-headers/include).Path
           $generator = 'Visual Studio 18 2026'
           cmake -S baseline -B baseline-build -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
-            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build baseline-build --config Release --parallel 2 --target black_bench
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            2>&1 | Tee-Object -FilePath $buildLog
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
+          cmake --build baseline-build --config Release --parallel 2 --target black_bench `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
           cmake -S candidate -B candidate-build -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
-            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cmake --build candidate-build --config Release --parallel 2 --target black_bench
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
+          cmake --build candidate-build --config Release --parallel 2 --target black_bench `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
           exit $LASTEXITCODE
 
       - name: Run identical-workload native A/B pairs
