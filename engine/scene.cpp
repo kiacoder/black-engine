@@ -313,6 +313,38 @@ bool Scene::SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
     return true;
 }
 
+bool Scene::SetCloudLayerV1(std::size_t index,const horizon::CloudLayerV1& layer,
+                            const horizon::WeatherProviderRegistryV1& providers) {
+    if(index>=weather_.cloudLayers.size())return false;
+    auto next=weather_;
+    next.cloudLayers[index]=layer;
+    return SetWeatherV1(next,providers);
+}
+
+bool Scene::SetCloudPlacementV1(std::size_t index,const horizon::WeatherPlacementV1& placement,
+                                const horizon::WeatherProviderRegistryV1& providers) {
+    if(index>=weather_.cloudLayers.size())return false;
+    auto next=weather_;
+    next.cloudLayers[index].placement=placement;
+    return SetWeatherV1(next,providers);
+}
+
+bool Scene::SetCloudDensityParametersV1(std::size_t index,std::span<const float> parameters,
+                                        const horizon::WeatherProviderRegistryV1& providers) {
+    if(index>=weather_.cloudLayers.size())return false;
+    auto next=weather_;
+    next.cloudLayers[index].densityParameters.assign(parameters.begin(),parameters.end());
+    return SetWeatherV1(next,providers);
+}
+
+bool Scene::SetCloudLightingParametersV1(std::size_t index,std::span<const float> parameters,
+                                         const horizon::WeatherProviderRegistryV1& providers) {
+    if(index>=weather_.cloudLayers.size())return false;
+    auto next=weather_;
+    next.cloudLayers[index].lightingParameters.assign(parameters.begin(),parameters.end());
+    return SetWeatherV1(next,providers);
+}
+
 bool Scene::Remove(EntityHandle h) {
     if (h.index >= generations_.size()) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;

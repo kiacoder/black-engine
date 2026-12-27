@@ -2,7 +2,12 @@
 
 #include "mesh.h"
 
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -71,6 +76,82 @@ struct ClusteredMesh {
 // before accepting a clustered representation. Does not imply GPU support.
 bool ValidateClusterSkinningAgainstMesh(const MeshData& source,
                                         const ClusteredMesh& geometry) noexcept;
+
+// Row-vector world transform with its coefficients hoisted out of the vertex
+// loop. The storage order is [x row, y row, z row, translation], matching the
+// renderer's existing world.at(row,column) expressions. Coefficients unused
+// by that transform are deliberately ignored, as they were by the old loop.
+struct MeshTransformV1 {
+    std::array<float,12> coefficients{};
+    static bool FromMat4(const math::Mat4& world,MeshTransformV1& output) noexcept {
+        const std::array<float,12> coefficients={
+            world.at(0,0),world.at(1,0),world.at(2,0),world.at(3,0),
+            world.at(0,1),world.at(1,1),world.at(2,1),world.at(3,1),
+            world.at(0,2),world.at(1,2),world.at(2,2),world.at(3,2)};
+        for(float value:coefficients)if(!std::isfinite(value))return false;
+        output.coefficients=coefficients;
+        return true;
+    }
+};
+
+namespace mesh_transform_detail {
+template<bool CopyAttributes,bool TrackDirty>
+inline void TransformMeshVerticesV1Impl(const MeshData& source,const MeshTransformV1& transform,
+                                        std::span<MeshVertex> output,std::uint32_t base,
+                                        std::vector<std::uint32_t>* dirty) {
+    const auto* input=source.vertices.data();
+    auto* destination=output.data();
+    const auto m=transform.coefficients;
+    const std::size_t count=source.vertices.size();
+    for(std::size_t i=0;i<count;++i) {
+        MeshVertex vertex=input[i];
+        const float x=vertex.position[0];
+        const float y=vertex.position[1];
+        const float z=vertex.position[2];
+        vertex.position[0]=x*m[0]+y*m[1]+z*m[2]+m[3];
+        vertex.position[1]=x*m[4]+y*m[5]+z*m[6]+m[7];
+        vertex.position[2]=x*m[8]+y*m[9]+z*m[10]+m[11];
+        if constexpr(CopyAttributes)destination[i]=vertex;
+        else {
+            destination[i].position[0]=vertex.position[0];
+            destination[i].position[1]=vertex.position[1];
+            destination[i].position[2]=vertex.position[2];
+        }
+        if constexpr(TrackDirty)dirty->push_back(base+static_cast<std::uint32_t>(i));
+    }
+}
+} // namespace mesh_transform_detail
+
+// Transform into an exactly sized destination span. The float expressions and
+// their order match the renderer's original per-vertex loops. Initial builds
+// copy the complete vertex; incremental refits can preserve destination colors
+// and other attributes. Optional dirty indices are appended, not cleared.
+// Source positions must already satisfy the scene/cluster finite-value contract.
+inline bool TransformMeshVerticesV1(const MeshData& source,const MeshTransformV1& transform,
+                                    std::span<MeshVertex> output,std::uint32_t base=0,
+                                    std::vector<std::uint32_t>* dirty=nullptr,
+                                    bool copyAttributes=true) {
+    if(output.size()!=source.vertices.size())return false;
+    for(float value:transform.coefficients)if(!std::isfinite(value))return false;
+    if(dirty) {
+        if(source.vertices.size()>std::numeric_limits<std::size_t>::max()-dirty->size()||
+           static_cast<std::uint64_t>(source.vertices.size())>
+               static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())-base+1)
+            return false;
+        dirty->reserve(dirty->size()+source.vertices.size());
+        if(copyAttributes)mesh_transform_detail::TransformMeshVerticesV1Impl<true,true>(
+            source,transform,output,base,dirty);
+        else mesh_transform_detail::TransformMeshVerticesV1Impl<false,true>(
+            source,transform,output,base,dirty);
+    }else if(copyAttributes) {
+        mesh_transform_detail::TransformMeshVerticesV1Impl<true,false>(
+            source,transform,output,base,nullptr);
+    }else {
+        mesh_transform_detail::TransformMeshVerticesV1Impl<false,false>(
+            source,transform,output,base,nullptr);
+    }
+    return true;
+}
 
 enum class ClusterBuildError {
     none,

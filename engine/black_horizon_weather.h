@@ -66,35 +66,61 @@ inline bool EvaluateExponentialHeightFogAnalyticV1(
         outTransmittance=1.0f;
         return true;
     }
-    // At or below the datum, density remains capped at sea level.
-    const auto pathIntegral=[&](double distance) {
-        const double initialH=double(cameraAltitudeMeters-s.referenceHeightMeters);
-        const double k=double(s.heightFalloffPerMeter);
-        const double vy=double(rayY);
-        double aboveStart=0.0;
-        double aboveLength=distance;
-        if (vy<0.0) {
-            aboveLength=initialH>0.0
-                ? std::min(distance,initialH/(-vy)):0.0;
-        } else if (vy>0.0 && initialH<0.0) {
-            aboveStart=std::min(distance,-initialH/vy);
-            aboveLength=distance-aboveStart;
-        } else if (initialH<=0.0 && vy<=0.0) {
-            // A ray starting exactly at the datum and pointing upward
-            // enters the atmosphere immediately; do not clamp it to sea level.
-            aboveLength=0.0;
+    // Integrate only the requested segment. In particular, do not evaluate
+    // two full paths from zero and subtract them: that loses precision for a
+    // short segment far from the camera. H(t)=initialH+vy*t is linear, so the
+    // sea-level clamp splits the segment into at most one below and one above
+    // portion.
+    const double initialH=double(cameraAltitudeMeters)-double(s.referenceHeightMeters);
+    const double k=double(s.heightFalloffPerMeter);
+    const double vy=double(rayY);
+    double aboveBegin=begin,aboveEnd=end,belowLength=0.0;
+    if(vy>0.0) {
+        const double crossing=-initialH/vy;
+        if(crossing>=end) {
+            aboveBegin=aboveEnd=begin;
+            belowLength=end-begin;
+        } else if(crossing>begin) {
+            aboveBegin=crossing;
+            belowLength=crossing-begin;
         }
-        const double startH=std::max(0.0,initialH+vy*aboveStart);
-        const double endH=std::max(0.0,startH+vy*aboveLength);
-        const double rate=k*vy;
-        const double a=std::exp(-k*startH);
-        const double b=std::exp(-k*endH);
-        const double aboveIntegral=std::abs(rate)<1.0e-9
-            ? aboveLength*a : (a-b)/rate;
-        return std::max(0.0,aboveIntegral+distance-aboveLength);
-    };
-    const double tau=double(s.densityPerMeter)*
-        std::max(0.0,pathIntegral(end)-pathIntegral(begin));
+    } else if(vy<0.0) {
+        const double crossing=-initialH/vy;
+        if(crossing<=begin) {
+            aboveBegin=aboveEnd=begin;
+            belowLength=end-begin;
+        } else if(crossing<end) {
+            aboveEnd=crossing;
+            belowLength=end-crossing;
+        }
+    } else if(initialH<=0.0) {
+        aboveBegin=aboveEnd=begin;
+        belowLength=end-begin;
+    }
+    const double aboveLength=aboveEnd-aboveBegin;
+    const double startH=std::max(0.0,initialH+vy*aboveBegin);
+    const double endH=std::max(0.0,initialH+vy*aboveEnd);
+    const double a=std::exp(-k*startH);
+    const double b=std::exp(-k*endH);
+    // For either ray direction, integrate exp(-k*h) without (a-b)/rate
+    // cancellation. y=|k*vy*length| is the optical-height change; the
+    // brighter endpoint is the start for an ascending ray and the end for a
+    // descending ray. Both cases have the same stable mean expression.
+    const double x=k*vy*aboveLength;
+    const double y=std::abs(x);
+    double mean=1.0;
+    if(aboveLength>0.0 && y!=0.0) {
+        if(y<1.0e-4) {
+            mean=1.0-y*(0.5-y*(1.0/6.0-y*(1.0/24.0-
+                y*(1.0/120.0-y/720.0))));
+        } else {
+            mean=-std::expm1(-y)/y;
+        }
+    }
+    const double aboveIntegral=aboveLength*(x>=0.0?a:b)*mean;
+    const double segmentIntegral=belowLength+aboveIntegral;
+    const double tau=double(s.densityPerMeter)*segmentIntegral;
+    if(!std::isfinite(tau))return false;
     const float transmittance=static_cast<float>(
         std::exp(-std::min(100.0,tau)));
     if (!std::isfinite(transmittance) ||

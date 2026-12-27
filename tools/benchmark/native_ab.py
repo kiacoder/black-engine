@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""Run an identical-workload native Renderer::Render baseline/candidate A/B.
+
+The two executables must be built from the same benchmark harness.  This script
+only orchestrates and checks them; it does not substitute a mock RHI or a
+CPU-only timing for native GPU timestamps.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+from typing import Any
+
+
+PERCENTILES = ("p50", "p95", "p99")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise RuntimeError(message)
+
+
+def median(values: list[float]) -> float:
+    require(bool(values), "cannot aggregate an empty sample set")
+    return float(statistics.median(values))
+
+
+def aggregate(records: list[dict[str, Any]], group: str) -> dict[str, float]:
+    return {
+        percentile: median([float(record[group][percentile]) for record in records])
+        for percentile in PERCENTILES
+    }
+
+
+def speedup_percent(baseline: float, candidate: float) -> float:
+    require(baseline > 0.0, "baseline timing must be positive")
+    return (baseline - candidate) * 100.0 / baseline
+
+
+def run_environment(args: argparse.Namespace) -> dict[str, str]:
+    env = os.environ.copy()
+    # Do not inherit test-only failure injection or an upload-mode selection.
+    for key in list(env):
+        if key.startswith("BLACK_ENGINE_TEST_") or key.startswith("BLACK_ENGINE_INJECT_"):
+            del env[key]
+    env.update(
+        {
+            "BLACK_ENGINE_BACKEND": args.backend,
+            "BLACK_ENGINE_GPU": args.gpu,
+            "BLACK_ENGINE_BENCH_MODE": "render",
+            "BLACK_ENGINE_BENCH_WORKLOAD": args.workload,
+            "BLACK_ENGINE_BENCH_WARMUP": str(args.warmup),
+            "BLACK_ENGINE_BENCH_FRAMES": str(args.frames),
+            "BLACK_ENGINE_BENCH_MESH_RESOLUTION": str(args.resolution),
+            "BLACK_ENGINE_BENCH_MESH_CAMERA": "far",
+            "BLACK_ENGINE_BENCH_INSTANCES": "1",
+            "BLACK_ENGINE_BENCH_LABEL": "native-ab-" + args.workload,
+            "BLACK_ENGINE_BENCH_VERBOSE": "0",
+            "BLACK_ENGINE_FRAME_GRAPH": "0",
+            "BLACK_ENGINE_HDR_SCENE": "0",
+            "BLACK_ENGINE_BLACK_HORIZON": "0",
+            "BLACK_ENGINE_CPU_PROFILE": "0",
+            "BLACK_ENGINE_GPU_CULLING": "1",
+            "BLACK_ENGINE_INCREMENTAL_GEOMETRY_REFIT": "1",
+            "BLACK_ENGINE_SPARSE_GEOMETRY_REFIT": "1",
+            "BLACK_ENGINE_SHARED_INSTANCE_GEOMETRY": "0",
+            "BLACK_ENGINE_ADAPTIVE_GEOMETRY_SUBMISSION": "0",
+            "BLACK_ENGINE_FAST_GEOMETRY_BUILD": "1",
+            "BLACK_ENGINE_VALIDATE_GPU_LOD": "0",
+            "BLACK_ENGINE_DISABLE_GPU_TIMESTAMPS": "0",
+            "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS": "1",
+        }
+    )
+    return env
+
+
+def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str) -> None:
+    where = f"{side} {args.workload}"
+    require(record.get("type") == "bench", f"{where}: missing bench record")
+    require(record.get("backend") == args.backend, f"{where}: backend mismatch")
+    require(record.get("gpuHint") == args.gpu, f"{where}: GPU hint mismatch")
+    require(record.get("workload") == args.workload, f"{where}: workload mismatch")
+    require(record.get("warmupFrames") == args.warmup, f"{where}: warmup count mismatch")
+    require(record.get("measuredFrames") == args.frames, f"{where}: measured count mismatch")
+    require(record.get("meshResolution") == args.resolution, f"{where}: mesh resolution mismatch")
+    require(record.get("blackMesh") is True, f"{where}: grid workload was not selected")
+    require(record.get("frameGraphEnabled") is False, f"{where}: frame graph must be off")
+    require(record.get("gpuTimestampAvailable") is True, f"{where}: native GPU timestamps unavailable")
+    require(record.get("gpuTimestampSamples") == args.frames, f"{where}: incomplete GPU timestamp samples")
+    require(float(record["cpuRenderMs"]["p50"]) > 0.0, f"{where}: invalid CPU timing")
+    require(float(record["gpuFrameMs"]["p50"]) > 0.0, f"{where}: invalid GPU timing")
+    require(bool(record.get("adapter")), f"{where}: adapter identity is empty")
+    if args.backend == "d3d12" and args.gpu.lower() == "warp":
+        adapter = str(record["adapter"]).lower()
+        require(
+            any(token in adapter for token in ("warp", "basic render", "software")),
+            f"{where}: WARP request did not identify a software adapter: {record['adapter']}",
+        )
+    path = record.get("path")
+    require(isinstance(path, dict), f"{where}: missing path evidence")
+    require(path.get("gpuCullingEnabled") is True, f"{where}: GPU world-mesh path inactive")
+    require(path.get("adaptiveDirect") is False, f"{where}: adaptive direct path was selected")
+    require(path.get("sharedInstances") is False, f"{where}: shared-instance path was selected")
+    require(path.get("atlasBuilds") == 0, f"{where}: atlas path was selected")
+    require(int(path.get("gpuCullingClusters", 0)) > 0, f"{where}: no GPU clusters were submitted")
+    refits = int(path.get("refitCount", -1))
+    if args.workload == "world-mesh-moving":
+        require(refits >= args.frames, f"{where}: incremental refit path was not exercised")
+    elif args.workload == "world-mesh-rebuild":
+        require(refits == 0, f"{where}: rebuild workload unexpectedly used incremental refit")
+    else:
+        raise RuntimeError(f"unsupported A/B workload: {args.workload}")
+
+
+def run_one(
+    args: argparse.Namespace,
+    side: str,
+    executable: Path,
+    pair: int,
+    output_dir: Path,
+) -> dict[str, Any]:
+    require(executable.is_file(), f"{side}: executable not found: {executable}")
+    run_dir = output_dir / "runs" / f"pair-{pair:02d}-{side}"
+    run_dir.mkdir(parents=True, exist_ok=True)
+    env = run_environment(args)
+    env["BLACK_ENGINE_BENCH_LABEL"] = f"native-ab-{args.workload}-pair-{pair}"
+    try:
+        completed = subprocess.run(
+            [str(executable.resolve())],
+            cwd=run_dir,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=args.timeout,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(f"{side} pair {pair}: benchmark timed out") from error
+    log = (
+        f"exit={completed.returncode}\n"
+        f"command={executable.resolve()}\n"
+        f"cwd={run_dir}\n"
+        "--- stdout ---\n" + completed.stdout + "\n--- stderr ---\n" + completed.stderr
+    )
+    (output_dir / "logs" / f"pair-{pair:02d}-{side}.log").write_text(log, encoding="utf-8")
+    require(completed.returncode == 0, f"{side} pair {pair}: benchmark exited {completed.returncode}\n{log}")
+    records = []
+    for line in completed.stdout.splitlines():
+        stripped = line.strip()
+        if not stripped.startswith("{"):
+            continue
+        try:
+            records.append(json.loads(stripped))
+        except json.JSONDecodeError as error:
+            raise RuntimeError(f"{side} pair {pair}: invalid JSON output: {stripped}") from error
+    bench_records = [record for record in records if record.get("type") == "bench"]
+    require(len(bench_records) == 1, f"{side} pair {pair}: expected one bench JSON record")
+    record = bench_records[0]
+    validate_record(record, args, f"{side} pair {pair}")
+    record["ab"] = {
+        "side": side,
+        "pair": pair,
+        "sha": args.baseline_sha if side == "baseline" else args.candidate_sha,
+    }
+    return record
+
+
+def write_markdown(summary: dict[str, Any], path: Path) -> None:
+    baseline = summary["baseline"]
+    candidate = summary["candidate"]
+    changes = summary["candidateVsBaseline"]
+    lines = [
+        "# Native renderer A/B",
+        "",
+        f"Backend: `{summary['backend']}`; GPU hint: `{summary['gpuHint']}`; workload: `{summary['workload']}`.",
+        f"Baseline: `{summary['baselineSha']}`; candidate: `{summary['candidateSha']}`.",
+        f"Pairs: {summary['pairs']}; warmup frames: {summary['warmup']}; measured frames per run: {summary['frames']}; mesh resolution: {summary['resolution']}.",
+        "",
+        "CPU values are wall time around `Renderer::Render`; GPU values are native device timestamp frame times. They are reported separately.",
+        "",
+        "| Side | CPU p50 ms | CPU p95 ms | GPU p50 ms | GPU p95 ms |",
+        "|---|---:|---:|---:|---:|",
+    ]
+    for name, values in (("Baseline", baseline), ("Candidate", candidate)):
+        lines.append(
+            f"| {name} | {values['cpuRenderMs']['p50']:.3f} | {values['cpuRenderMs']['p95']:.3f} "
+            f"| {values['gpuFrameMs']['p50']:.3f} | {values['gpuFrameMs']['p95']:.3f} |"
+        )
+    lines.extend(
+        [
+            "",
+            "Positive speedup means the candidate is faster. Each value is the median of the per-run percentiles.",
+            "",
+            "| Metric | Baseline ms | Candidate ms | Candidate change % | Speedup % |",
+            "|---|---:|---:|---:|---:|",
+        ]
+    )
+    for label, group, key in (
+        ("CPU Render p50", "cpuRenderMs", "p50"),
+        ("CPU Render p95", "cpuRenderMs", "p95"),
+        ("GPU Frame p50", "gpuFrameMs", "p50"),
+        ("GPU Frame p95", "gpuFrameMs", "p95"),
+    ):
+        before = baseline[group][key]
+        after = candidate[group][key]
+        lines.append(
+            f"| {label} | {before:.3f} | {after:.3f} | {changes[group][key]:.2f} | {changes['speedupPercent'][group][key]:.2f} |"
+        )
+    lines.extend(
+        [
+            "",
+            "Path validation: **PASS** — identical workload, explicit adapter selection, native GPU timestamps, GPU world-mesh submission, and the requested refit/rebuild path were verified for every run.",
+            "",
+        ]
+    )
+    path.write_text("\n".join(lines), encoding="utf-8")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline-exe", type=Path, required=True)
+    parser.add_argument("--candidate-exe", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, default=Path("native-ab"))
+    parser.add_argument("--backend", choices=("d3d12", "vulkan"), default="d3d12")
+    parser.add_argument("--gpu", default="warp")
+    parser.add_argument("--workload", choices=("world-mesh-moving", "world-mesh-rebuild"), default="world-mesh-moving")
+    parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--warmup", type=int, default=30)
+    parser.add_argument("--frames", type=int, default=120)
+    parser.add_argument("--resolution", type=int, default=256)
+    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--baseline-sha", default="unknown")
+    parser.add_argument("--candidate-sha", default="unknown")
+    parser.add_argument("--require-improvement", action="store_true")
+    args = parser.parse_args(argv)
+    require(args.pairs >= 1, "pairs must be at least 1")
+    require(args.warmup >= 1 and args.frames >= 1, "warmup and frames must be positive")
+    require(8 <= args.resolution <= 2300, "resolution must be in [8, 2300]")
+    require(args.timeout >= 1, "timeout must be positive")
+    output_dir = args.output_dir.resolve()
+    (output_dir / "logs").mkdir(parents=True, exist_ok=True)
+    jsonl_path = output_dir / "native-ab.jsonl"
+    executables = {"baseline": args.baseline_exe, "candidate": args.candidate_exe}
+    records: dict[str, list[dict[str, Any]]] = {"baseline": [], "candidate": []}
+    try:
+        with jsonl_path.open("w", encoding="utf-8") as jsonl:
+            for pair in range(1, args.pairs + 1):
+                order = ("baseline", "candidate") if pair % 2 else ("candidate", "baseline")
+                pair_records: dict[str, dict[str, Any]] = {}
+                for side in order:
+                    print(f"[{args.backend}/{args.gpu}] pair {pair}/{args.pairs}: {side}", flush=True)
+                    record = run_one(args, side, executables[side], pair, output_dir)
+                    pair_records[side] = record
+                    records[side].append(record)
+                    jsonl.write(json.dumps(record, sort_keys=True) + "\n")
+                    jsonl.flush()
+                    print(
+                        f"  {side}: CPU p50={record['cpuRenderMs']['p50']:.3f} ms; "
+                        f"GPU p50={record['gpuFrameMs']['p50']:.3f} ms; "
+                        f"refits={record['path']['refitCount']}",
+                        flush=True,
+                    )
+                require(
+                    pair_records["baseline"]["adapter"] == pair_records["candidate"]["adapter"],
+                    f"pair {pair}: baseline and candidate used different adapters",
+                )
+        baseline = {group: aggregate(records["baseline"], group) for group in ("cpuRenderMs", "gpuFrameMs")}
+        candidate = {group: aggregate(records["candidate"], group) for group in ("cpuRenderMs", "gpuFrameMs")}
+        changes: dict[str, Any] = {}
+        for group in ("cpuRenderMs", "gpuFrameMs"):
+            changes[group] = {
+                percentile: (candidate[group][percentile] - baseline[group][percentile])
+                * 100.0
+                / baseline[group][percentile]
+                for percentile in PERCENTILES
+            }
+        changes["speedupPercent"] = {
+            group: {
+                percentile: speedup_percent(baseline[group][percentile], candidate[group][percentile])
+                for percentile in PERCENTILES
+            }
+            for group in ("cpuRenderMs", "gpuFrameMs")
+        }
+        summary = {
+            "schema": "black-engine-native-ab-v1",
+            "status": "pass",
+            "backend": args.backend,
+            "gpuHint": args.gpu,
+            "workload": args.workload,
+            "baselineSha": args.baseline_sha,
+            "candidateSha": args.candidate_sha,
+            "pairs": args.pairs,
+            "warmup": args.warmup,
+            "frames": args.frames,
+            "resolution": args.resolution,
+            "baseline": baseline,
+            "candidate": candidate,
+            "candidateVsBaseline": changes,
+            "pathValidation": "pass",
+            "runs": records,
+        }
+        (output_dir / "native-ab-summary.json").write_text(
+            json.dumps(summary, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        write_markdown(summary, output_dir / "native-ab-summary.md")
+        print((output_dir / "native-ab-summary.md").read_text(encoding="utf-8"), flush=True)
+        if args.require_improvement:
+            cpu_speedup = changes["speedupPercent"]["cpuRenderMs"]["p50"]
+            gpu_speedup = changes["speedupPercent"]["gpuFrameMs"]["p50"]
+            require(cpu_speedup > 0.0 and gpu_speedup > 0.0,
+                    f"no renderer-wide speedup proven (CPU {cpu_speedup:.2f}%, GPU {gpu_speedup:.2f}%)")
+        return 0
+    except (RuntimeError, KeyError, TypeError, ValueError) as error:
+        print(f"native A/B FAILED: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

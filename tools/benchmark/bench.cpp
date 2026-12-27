@@ -48,6 +48,17 @@ struct FrameSample {
     bool gpuTimingAvailable = false;
 };
 
+std::string AdapterNameUtf8(const std::wstring& value) {
+    if (value.empty()) return {};
+    const int length = WideCharToMultiByte(CP_UTF8, 0, value.data(),
+        static_cast<int>(value.size()), nullptr, 0, nullptr, nullptr);
+    if (length <= 0) return {};
+    std::string result(static_cast<std::size_t>(length), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
+        result.data(), length, nullptr, nullptr);
+    return result;
+}
+
 std::uint64_t ProcessCpu100ns() {
     FILETIME creation{}, exit{}, kernel{}, user{};
     if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user)) return 0;
@@ -121,7 +132,7 @@ bool CreateGridScene(black::Scene& scene, int instances, bool uniqueMeshes,
 }
 
 bool CreateBlackMeshGridScene(black::Scene& scene, int resolution,
-                                black::EntityHandle& entity) {
+                                black::EntityHandle& entity, bool enableLod = true) {
     if (resolution < 8 || resolution > 2300) return false;
     const std::uint64_t vertexCount = static_cast<std::uint64_t>(resolution) * resolution;
     const std::uint64_t cellCount = static_cast<std::uint64_t>(resolution - 1) *
@@ -159,7 +170,7 @@ bool CreateBlackMeshGridScene(black::Scene& scene, int resolution,
             }
         }
         entity = scene.Add(black::MeshInstance{mesh});
-        return entity && scene.SetBlackMeshLodEnabled(entity, true);
+        return entity && (!enableLod || scene.SetBlackMeshLodEnabled(entity, true));
     } catch (const std::bad_alloc&) {
         return false;
     }
@@ -359,7 +370,10 @@ int main() {
     }
     const std::string workloadEnv = black::EnvAnsi("BLACK_ENGINE_BENCH_WORKLOAD");
     const std::string workload = workloadEnv.empty() ? "shared-static" : workloadEnv;
-    const bool blackMeshWorkload = workload == "black-mesh-grid";
+    const bool atlasMeshWorkload = workload == "black-mesh-grid";
+    const bool worldMeshMotionWorkload = workload == "world-mesh-moving";
+    const bool worldMeshRebuildWorkload = workload == "world-mesh-rebuild";
+    const bool blackMeshWorkload = atlasMeshWorkload || worldMeshMotionWorkload || worldMeshRebuildWorkload;
     const bool verbose = black::EnvAnsi("BLACK_ENGINE_BENCH_VERBOSE") == "1";
     const bool mutation = workload == "transform-mutation";
     const bool uniqueMeshes = workload == "unique-static" || workload == "unique-mutation" ||
@@ -368,12 +382,13 @@ int main() {
     const bool structuralChurn = workload == "structural-churn-shared" ||
                                  workload == "structural-churn-unique";
     const bool meshReplacement = workload == "mesh-replacement-shared" ||
-                                 workload == "mesh-replacement-unique";
-    const bool needsMovable = mutation || uniqueMutation || structuralChurn || meshReplacement;
+                                 workload == "mesh-replacement-unique" || worldMeshRebuildWorkload;
+    const bool needsMovable = mutation || uniqueMutation || structuralChurn || meshReplacement ||
+                              worldMeshMotionWorkload;
     if (workload != "shared-static" && workload != "transform-mutation" &&
         workload != "unique-static" && workload != "unique-mutation" &&
         !structuralChurn && !meshReplacement && !blackMeshWorkload) {
-        std::fprintf(stderr, "BLACK_ENGINE_BENCH_WORKLOAD must be shared-static, transform-mutation, unique-static, unique-mutation, structural-churn-shared/unique, mesh-replacement-shared/unique, or black-mesh-grid\n");
+        std::fprintf(stderr, "BLACK_ENGINE_BENCH_WORKLOAD must be shared-static, transform-mutation, unique-static, unique-mutation, structural-churn-shared/unique, mesh-replacement-shared/unique, black-mesh-grid, world-mesh-moving, or world-mesh-rebuild\n");
         return 2;
     }
     black::Scene scene;
@@ -384,7 +399,7 @@ int main() {
         const std::string requestedResolution = black::EnvAnsi("BLACK_ENGINE_BENCH_MESH_RESOLUTION");
         meshResolution = requestedResolution.empty() ? 128 : std::atoi(requestedResolution.c_str());
         meshResolution = std::clamp(meshResolution, 8, 2300);
-        if (!CreateBlackMeshGridScene(scene, meshResolution, movable)) {
+        if (!CreateBlackMeshGridScene(scene, meshResolution, movable, atlasMeshWorkload)) {
             std::fprintf(stderr, "Black-Mesh grid scene rejected at resolution %d\n", meshResolution);
             return 2;
         }
@@ -412,6 +427,24 @@ int main() {
         // from the measured loop so this workload isolates mesh-cache changes.
         replacementBMutable->vertices[0].color[0] = 0.75f;
     }
+    unsigned motionFrame = 0;
+    unsigned replacementFrame = 0;
+    const auto updateWorldMeshMotion = [&]() {
+        black::math::Mat4 moved{};
+        if (!scene.GetTransform(movable, moved)) return false;
+        const float phase = static_cast<float>(motionFrame++) * 0.17f;
+        moved.at(3, 0) = 0.35f * std::sin(phase);
+        moved.at(3, 2) = 0.20f * std::cos(phase);
+        return scene.UpdateTransform(movable, moved);
+    };
+    const auto updateWorldMeshReplacement = [&]() {
+        black::math::Mat4 currentWorld{};
+        if (!scene.GetTransform(movable, currentWorld)) return false;
+        black::MeshInstance changed{};
+        changed.world = currentWorld;
+        changed.mesh = (replacementFrame++ & 1u) ? replacementA : replacementB;
+        return scene.Update(movable, std::move(changed));
+    };
     black::Camera camera;
     black::math::Vec3 eye{0.0f, 2.0f, instances > 2 ? 8.0f + static_cast<float>(instances) * 0.1f : 4.0f};
     const std::string requestedMeshCamera = blackMeshWorkload
@@ -431,7 +464,7 @@ int main() {
     renderer.SetProjection(black::math::PerspectiveFovRH(1.0471975512f,
         surfaceH ? static_cast<float>(surfaceW) / static_cast<float>(surfaceH) : 1.0f, 0.1f, farPlane));
 
-    const auto adapter = renderer.Diagnostics().backendName;
+    const std::string adapter = AdapterNameUtf8(renderer.Diagnostics().adapterName);
 
     if (verbose) std::fprintf(stderr, "[bench] renderer initialized; starting warmup\\n");
     // Warmup: shader/PSO creation, atlas construction, swap chain acquisition,
@@ -440,6 +473,14 @@ int main() {
     double firstFrameMs = 0.0;
     for (int frame = 0; frame < warmupFrames; ++frame) {
         if (verbose) std::fprintf(stderr, "[bench] warmup frame %d start\\n", frame);
+        if (worldMeshMotionWorkload && !updateWorldMeshMotion()) {
+            std::fprintf(stderr, "world-mesh motion update failed during warmup\\n");
+            return 2;
+        }
+        if (worldMeshRebuildWorkload && !updateWorldMeshReplacement()) {
+            std::fprintf(stderr, "world-mesh replacement update failed during warmup\\n");
+            return 2;
+        }
         const auto firstFrameStart = std::chrono::steady_clock::now();
         if (!renderer.Render(scene)) {
             std::fprintf(stderr, "render failed during warmup: %s\n", renderer.LastError().c_str());
@@ -478,7 +519,17 @@ int main() {
     for (int frame = 0; frame < measuredFrames; ++frame) {
         const auto frameStart = std::chrono::steady_clock::now();
         // Isolate ordinary rendering from explicit scene reconciliation cost.
-        if (mutation) {
+        if (worldMeshMotionWorkload) {
+            if (!updateWorldMeshMotion()) {
+                std::fprintf(stderr, "world-mesh motion update failed\\n");
+                return 2;
+            }
+        } else if (worldMeshRebuildWorkload) {
+            if (!updateWorldMeshReplacement()) {
+                std::fprintf(stderr, "world-mesh replacement update failed\\n");
+                return 2;
+            }
+        } else if (mutation) {
             black::math::Mat4 moved{};
             if (!scene.GetTransform(movable, moved)) {
                 std::fprintf(stderr, "transform workload lost its entity handle\n");
@@ -685,7 +736,9 @@ int main() {
                 "\"blackMeshTriangleReductionPercent\":%.2f,"
                 "\"blackMeshAtlasClusters\":%u,\"blackMeshSelectedClusters\":%u,"
                 "\"blackMeshAtlasBuilds\":%u,\"blackMeshAtlasTransformUpdates\":%u,"
-                "\"timestamp\":\"%s\"}\n",
+                "\"path\":{\"gpuCullingEnabled\":%s,\"adaptiveDirect\":%s,\"sharedInstances\":%s,"
+                "\"refitCount\":%llu,\"gpuCullingClusters\":%u,\"atlasBuilds\":%u,"
+                "\"cpuGpuSceneBuildMs\":%.3f},\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint.c_str(), adapter.c_str(), surfaceW, surfaceH,
                 workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, firstFrameMs, binaryMiB,
                 p50, p95, p99, totalP50, totalP95, totalP99,
@@ -720,6 +773,22 @@ int main() {
                 rendererDiagnostics.blackMeshLodSelectedClusters,
                 rendererDiagnostics.blackMeshLodAtlasBuilds,
                 rendererDiagnostics.blackMeshLodAtlasTransformUpdates,
+                rendererDiagnostics.gpuCullingEnabled ? "true" : "false",
+                rendererDiagnostics.adaptiveGeometryDirect ? "true" : "false",
+                rendererDiagnostics.sharedInstanceGeometryActive ? "true" : "false",
+                static_cast<unsigned long long>(rendererDiagnostics.geometryRefitCount),
+                rendererDiagnostics.gpuCullingClusterCount,
+                rendererDiagnostics.blackMeshLodAtlasBuilds,
+                static_cast<double>(rendererDiagnostics.cpuGpuSceneBuildNanoseconds) / 1000000.0,
                 timestamp);
+    // Path evidence is emitted after the timed region. The CI A/B harness uses
+    // this to reject a run that silently took a different submission path.
+    std::fprintf(stderr,
+        "[bench-path] gpuCullingEnabled=%d adaptiveDirect=%d sharedInstances=%d refitCount=%llu cpuGpuSceneBuildMs=%.3f\n",
+        rendererDiagnostics.gpuCullingEnabled ? 1 : 0,
+        rendererDiagnostics.adaptiveGeometryDirect ? 1 : 0,
+        rendererDiagnostics.sharedInstanceGeometryActive ? 1 : 0,
+        static_cast<unsigned long long>(rendererDiagnostics.geometryRefitCount),
+        static_cast<double>(rendererDiagnostics.cpuGpuSceneBuildNanoseconds) / 1000000.0);
     return 0;
 }

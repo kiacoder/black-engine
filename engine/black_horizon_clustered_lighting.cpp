@@ -80,7 +80,10 @@ bool Validate(const LocalLightV1& l) noexcept{
 }
 Float3 EvaluateLocalLightV1(const LocalLightV1& l,const Surface& s,const Float3& p,
     const Float3& n,const Float3& v) noexcept{
-    if(!Validate(l)||!finite(p)||l.intensityCandela==0)return {};
+    // Zero-energy authored lights are exact no-ops, including malformed
+    // unused fields; all other inputs still follow the strict validator.
+    if(l.intensityCandela==0||l.color==Float3{})return {};
+    if(!Validate(l)||!finite(p))return {};
     const double x=double(l.position[0])-p[0],y=double(l.position[1])-p[1],z=double(l.position[2])-p[2];
     const double d2=x*x+y*y+z*z,r2=double(l.radius)*l.radius;
     // Singular position has no defined lighting direction.

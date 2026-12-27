@@ -1,0 +1,151 @@
+name: Native renderer A/B benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'engine/**'
+      - 'tools/benchmark/**'
+      - '.github/workflows/renderer-ab-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: Native backend used for both executables
+        required: true
+        default: d3d12
+        type: choice
+        options: [d3d12, vulkan]
+      baseline_sha:
+        description: Base commit to build (the PR base is used automatically)
+        required: true
+        type: string
+      candidate_sha:
+        description: Candidate commit to build
+        required: true
+        type: string
+      require_improvement:
+        description: Fail after writing evidence if both CPU and GPU p50 do not improve
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-ab-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-ab:
+    name: Paired native Renderer::Render A/B
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    env:
+      BENCH_BACKEND: ${{ github.event.inputs.backend || 'd3d12' }}
+      BENCH_REQUIRE_IMPROVEMENT: ${{ github.event.inputs.require_improvement || false }}
+    steps:
+      - name: Check out candidate revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.candidate_sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check out baseline revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.inputs.baseline_sha }}
+          path: baseline
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch pinned Vulkan headers
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+
+      - name: Record exact revisions
+        shell: pwsh
+        run: |
+          $baseline = git -C baseline rev-parse HEAD
+          $candidate = git -C candidate rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($baseline -eq $candidate) { throw 'Baseline and candidate must be different commits' }
+          "BASELINE_SHA=$baseline" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          "CANDIDATE_SHA=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          "Baseline=$baseline`nCandidate=$candidate"
+
+      - name: Use the identical benchmark harness for both builds
+        shell: pwsh
+        run: |
+          # The baseline engine is intentionally unchanged. Only the harness is
+          # overlaid so both sides execute exactly the same new workloads.
+          Copy-Item -LiteralPath candidate/tools/benchmark/bench.cpp `
+            -Destination baseline/tools/benchmark/bench.cpp -Force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C baseline diff --exit-code -- engine
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline engine differs from its checked-out revision' }
+
+      - name: Build baseline and candidate black_bench
+        shell: pwsh
+        run: |
+          $headers = (Resolve-Path .ci-deps/vulkan-headers/include).Path
+          $generator = 'Visual Studio 18 2026'
+          cmake -S baseline -B baseline-build -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build baseline-build --config Release --parallel 2 --target black_bench
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake -S candidate -B candidate-build -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build candidate-build --config Release --parallel 2 --target black_bench
+          exit $LASTEXITCODE
+
+      - name: Run identical-workload native A/B pairs
+        shell: pwsh
+        run: |
+          # WARP is a D3D12 software adapter; Vulkan uses its backend default.
+          $benchGpu = if ($env:BENCH_BACKEND -eq 'd3d12') { 'warp' } else { '' }
+          $common = @(
+            '--backend', $env:BENCH_BACKEND,
+            '--gpu', $benchGpu,
+            '--pairs', '3',
+            '--warmup', '20',
+            '--frames', '60',
+            '--resolution', '128',
+            '--timeout', '600',
+            '--baseline-sha', $env:BASELINE_SHA,
+            '--candidate-sha', $env:CANDIDATE_SHA
+          )
+          if ($env:BENCH_REQUIRE_IMPROVEMENT -eq 'true') { $common += '--require-improvement' }
+          foreach ($workload in @('world-mesh-moving', 'world-mesh-rebuild')) {
+            $output = Join-Path 'native-ab' $workload
+            $arguments = @(
+              'candidate/tools/benchmark/native_ab.py',
+              '--baseline-exe', 'baseline-build/Release/black_bench.exe',
+              '--candidate-exe', 'candidate-build/Release/black_bench.exe',
+              '--output-dir', $output,
+              '--workload', $workload
+            ) + $common
+            & python @arguments
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+          exit $LASTEXITCODE
+
+      - name: Retain native A/B evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-renderer-ab-${{ github.run_attempt }}
+          path: native-ab/**
+          if-no-files-found: warn
+          retention-days: 14
