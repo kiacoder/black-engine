@@ -6,10 +6,10 @@
 // contract (§4.2 — it downloads Dawn-derived third-party runtime); this
 // backend touches no third-party code.
 //
-// v1 scope (honest, Modern tier): indexed triangles + present, plus the
-// tier's compute/offscreen potential — none of which the current renderer
-// drives. No indirect draw (refused in the shim), no timeline fences (Tier 4
-// feature): fence completion is the shim's queue.onSubmittedWorkDone counter,
+// Modern preview: indexed triangles, present, explicit storage compute and
+// scoped GPU-generated argument commands. The renderer does not yet drive the
+// indirect path; no full native parity or timeline fence is claimed.
+// Fence completion is the shim's queue.onSubmittedWorkDone counter,
 // a real async emulation — stronger than WebGL's glFinish, never blocking.
 // Resource retirement is queue-tail asynchronous in the shim, including live
 // objects at teardown; handles abandoned during recording wait for submit/abort.
@@ -100,6 +100,7 @@ public:
     std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsStorageComputeV1() const noexcept override { return true; }
+    bool SupportsStorageComputeIndirectV1() const noexcept override { return true; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
@@ -139,13 +140,13 @@ public:
     // --- IDevice: resources --------------------------------------------------
     BufferHandle CreateBuffer(const BufferDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!desc.sizeBytes || !desc.usage || (desc.usage&~239u)) return FailHandle("CreateBuffer: zero size or unsupported usage");
+        if (!desc.sizeBytes || !desc.usage || (desc.usage&~255u)) return FailHandle("CreateBuffer: zero size or unsupported usage");
         if (desc.residency != MemoryResidency::DeviceLocal &&
             desc.residency != MemoryResidency::HostVisible)
             return FailHandle("CreateBuffer: WebGPU sparse/readback residency unsupported");
         constexpr auto storage=static_cast<std::uint16_t>(BufferUsage::Storage)|
             static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
-        if ((desc.usage&storage) &&
+        if ((desc.usage&(storage|static_cast<std::uint16_t>(BufferUsage::IndirectArgs))) &&
             (desc.residency!=MemoryResidency::DeviceLocal || desc.sizeBytes%4))
             return FailHandle("CreateBuffer: storage requires aligned DeviceLocal bytes");
         if (desc.persistentMap && desc.residency != MemoryResidency::HostVisible)
@@ -395,46 +396,82 @@ public:
         return FailText("BindStorageBuffer: unknown binding");
     }
     bool Dispatch(CommandListHandle cmd,std::uint32_t x,std::uint32_t y,std::uint32_t z) override {
+        if(!x||!y||!z)return FailText("Dispatch: empty dimensions");
+        return DispatchStorage(cmd,x,y,z,{},0);
+    }
+    bool TransitionBuffer(CommandListHandle cmd,BufferHandle buffer,BufferState state) override {
+        auto* b=buffers_.Get(buffer);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||!b||b->updateable)
+            return FailText("TransitionBuffer: invalid compute/indirect recording or resource");
+        if(state==BufferState::IndirectArgument){
+            if(!(b->usage&static_cast<std::uint16_t>(BufferUsage::IndirectArgs)))
+                return FailText("TransitionBuffer: indirect usage required");
+            b->indirectEpoch=recordingEpoch_;return true;
+        }
+        const bool read=state==BufferState::StorageRead;
+        if(!read&&state!=BufferState::StorageWrite&&state!=BufferState::StorageReadWrite)
+            return FailText("TransitionBuffer: unsupported preview state");
+        if(!(b->usage&(static_cast<std::uint16_t>(BufferUsage::Storage)|
+            (read?static_cast<std::uint16_t>(BufferUsage::StorageReadOnly):0u))))
+            return FailText("TransitionBuffer: incompatible storage usage");
+        b->indirectEpoch=0;return true;
+    }
+    bool DispatchIndirect(CommandListHandle cmd,BufferHandle args,std::uint64_t offset) override {
+        const auto* b=buffers_.Get(args);
+        if(!b||b->indirectEpoch!=recordingEpoch_||!(b->usage&static_cast<std::uint16_t>(BufferUsage::IndirectArgs))||
+           offset%4||offset>b->logicalBytes||sizeof(DispatchIndirectArgs)>b->logicalBytes-offset)
+            return FailText("DispatchIndirect: invalid argument state, usage or span");
+        return DispatchStorage(cmd,0,0,0,args,static_cast<std::uint32_t>(offset));
+    }
+    bool DispatchStorage(CommandListHandle cmd,std::uint32_t x,std::uint32_t y,std::uint32_t z,BufferHandle args,std::uint32_t argsOffset) {
         const auto* p=computePipelines_.Get(computePipeline_);
-        if(!ValidCommandList(cmd)||!encoderOpen_||recordingFailed_||renderRecording_||!p||!x||!y||!z)
+        if(!ValidCommandList(cmd)||!encoderOpen_||recordingFailed_||renderRecording_||!p)
             return FailText("Dispatch: invalid standalone compute recording");
         std::array<std::uint32_t,24> bindings{};
         for(std::uint32_t i=0;i<p->count;++i){
-            const auto& b=computeBindings_[i];const auto* e=buffers_.Get(b.buffer);
+            const auto& b=computeBindings_[i];auto* e=buffers_.Get(b.buffer);
             if(!e)return FailText("Dispatch: missing or stale storage buffer");
             for(std::uint32_t j=0;j<i;++j)if(b.buffer==computeBindings_[j].buffer&&
                 (p->layout[i].access!=StorageBufferAccess::ReadOnly||p->layout[j].access!=StorageBufferAccess::ReadOnly))
                 return FailText("Dispatch: writable storage alias unsupported");
+            if(args&&args==b.buffer&&p->layout[i].access!=StorageBufferAccess::ReadOnly)
+                return FailText("DispatchIndirect: writable argument alias");
             bindings[i*3]=e->shimId;bindings[i*3+1]=b.offset;bindings[i*3+2]=b.bytes;
         }
         computeRecording_=true;
-        if(!BE_WGPU_DispatchStorageCompute(static_cast<int>(p->shimId),
-             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(bindings.data())),p->count,x,y,z)){
+        const auto ptr=static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(bindings.data()));
+        const auto* argument=buffers_.Get(args);
+        const bool dispatched=argument?BE_WGPU_DispatchStorageComputeIndirect(static_cast<int>(p->shimId),ptr,p->count,
+            static_cast<int>(argument->shimId),argsOffset):BE_WGPU_DispatchStorageCompute(static_cast<int>(p->shimId),ptr,p->count,x,y,z);
+        if(!dispatched){
             CopyShimError();recordingFailed_=true;return false;
         }
+        for(std::uint32_t i=0;i<p->count;++i)if(p->layout[i].access!=StorageBufferAccess::ReadOnly)
+            buffers_.Get(computeBindings_[i].buffer)->indirectEpoch=0;
         computeDispatched_=true;return true;
     }
 
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (commandPending_) return FailHandle("BeginCommandList: previous recording not submitted or aborted");
+        if (commandPending_ || recordingOwner_) return FailHandle("BeginCommandList: shared encoder already owned");
         if(recordingEpoch_==(std::numeric_limits<std::uint64_t>::max)())
             return FailHandle("BeginCommandList: recording epoch exhausted");
         ++recordingEpoch_;
+        recordingOwner_=this;
         encoderOpen_ = true;
         commandPending_ = true;
         recordingFailed_ = false;
         pushConstantsValid_ = false;
         selectedPipeline_={};instanceBuffer_={};indexBuffer_={};vertexBuffer_={};
-        computePipeline_={};computeBindings_={};computeDispatched_=false;computeRecording_=false;renderRecording_=false;
+        computePipeline_={};computeBindings_={};computeDispatched_=false;computeRecording_=false;renderRecording_=false;renderPassActive_=false;
         pushStaging_.clear();
         return CommandListHandle(Handle{1, 1});
     }
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
-        if (!ValidCommandList(handle) || !encoderOpen_ || computeRecording_ || renderRecording_ ||
+        if (!ValidCommandList(handle) || !encoderOpen_ || renderRecording_ ||
             (!ownsSurface_&&!probeSurface_) || target != SwapChainHandle(Handle{1, 1}) || !depth)
             return FailText("BeginRenderPass: invalid command list or targets");
         const TextureEntry* depthEntry = textures_.Get(depth);
@@ -443,10 +480,10 @@ public:
         const auto begin=probeSurface_?BE_WGPU_BeginInstanceProbeFrame:BE_WGPU_BeginFrame;
         if (!begin(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(clearColor)), depthId,
                                static_cast<int>(width_), static_cast<int>(height_))) {
-            CopyShimError();
+            CopyShimError();recordingFailed_=true;
             return false;
         }
-        renderRecording_=true;
+        renderRecording_=true;renderPassActive_=true;
         return true;
     }
 
@@ -504,7 +541,7 @@ public:
 
     void RecordDraw(CommandListHandle handle,std::uint32_t indexCount,std::uint32_t instanceCount,
                     std::uint32_t firstInstance,bool instanced) {
-        if (!ValidCommandList(handle) || recordingFailed_) return;
+        if (!ValidCommandList(handle) || !encoderOpen_ || !renderPassActive_ || recordingFailed_) return;
         const auto* pipeline=pipelines_.Get(selectedPipeline_);
         const auto* index=buffers_.Get(indexBuffer_);
         const auto* vertex=buffers_.Get(vertexBuffer_);
@@ -524,6 +561,34 @@ public:
             recordingFailed_ = true;
             return;
         }
+        int page=0,offset=0;
+        if(!StageDrawConstants(page,offset))return;
+        const bool ok=(instanced||instanceCount>1)?BE_WGPU_DrawIndexedInstanced(static_cast<int>(indexCount),
+            static_cast<int>(instanceCount),static_cast<int>(firstInstance),
+            instances?static_cast<int>(instances->shimId):0,page,offset)
+            :BE_WGPU_DrawIndexed(static_cast<int>(indexCount),page,offset);
+        if(!ok){CopyShimError();recordingFailed_=true;}
+    }
+
+    bool DrawIndexedIndirect(CommandListHandle cmd,BufferHandle args,std::uint64_t offset,
+                             std::uint32_t count,std::uint32_t stride) override {
+        const auto* p=pipelines_.Get(selectedPipeline_);const auto* b=buffers_.Get(args);
+        if(!ValidCommandList(cmd)||!encoderOpen_||!renderPassActive_||recordingFailed_||!p||p->instanced||
+           !buffers_.Get(indexBuffer_)||!buffers_.Get(vertexBuffer_)||!b||
+           !(b->usage&static_cast<std::uint16_t>(BufferUsage::IndirectArgs))||b->indirectEpoch!=recordingEpoch_||
+           !count||count>1024||stride!=sizeof(DrawIndexedIndirectArgs)||offset%4||
+           offset>b->logicalBytes||static_cast<std::uint64_t>(count)*stride>b->logicalBytes-offset)
+            return FailText("DrawIndexedIndirect: invalid preview pass, argument state or span");
+        int page=0,uniformOffset=0;if(!StageDrawConstants(page,uniformOffset))return false;
+        if(!BE_WGPU_DrawIndexedIndirect(static_cast<int>(b->shimId),static_cast<std::uint32_t>(offset),count,page,uniformOffset)){
+            CopyShimError();recordingFailed_=true;return false;
+        }
+        return true;
+    }
+    bool StageDrawConstants(int& page,int& pageOffsetOut) {
+        if(!pushConstantsValid_||pushStaging_.size()>pushStaging_.max_size()-kPushSlotBytes){
+            recordingFailed_=true;return FailText("Draw: invalid push constants");
+        }
         const std::size_t offset = pushStaging_.size();
         const std::size_t pageIndex = offset / kUniformPageBytes;
         const std::size_t pageOffset = offset % kUniformPageBytes;
@@ -533,28 +598,21 @@ public:
             if (!page) {
                 CopyShimError();
                 recordingFailed_ = true;
-                return;
+                return false;
             }
             try { uniformPages_.push_back(page); }
             catch(const std::exception&) {
                 Retire(Kind::Buffer,static_cast<std::uint32_t>(page));
-                lastError_="DrawIndexed: uniform page allocation failed";recordingFailed_=true;return;
+                lastError_="DrawIndexed: uniform page allocation failed";recordingFailed_=true;return false;
             }
         }
         try { pushStaging_.resize(offset + kPushSlotBytes, 0); }
         catch(const std::exception&) {
-            lastError_="DrawIndexed: uniform staging allocation failed";recordingFailed_=true;return;
+            lastError_="DrawIndexed: uniform staging allocation failed";recordingFailed_=true;return false;
         }
         std::memcpy(pushStaging_.data() + offset, currentPushConstants_.data(),
                     currentPushConstants_.size());
-        const bool ok=(instanced||instanceCount>1)?BE_WGPU_DrawIndexedInstanced(static_cast<int>(indexCount),
-            static_cast<int>(instanceCount),static_cast<int>(firstInstance),
-            instances?static_cast<int>(instances->shimId):0,uniformPages_[pageIndex],static_cast<int>(pageOffset))
-            :BE_WGPU_DrawIndexed(static_cast<int>(indexCount),uniformPages_[pageIndex],static_cast<int>(pageOffset));
-        if (!ok) {
-            CopyShimError();
-            recordingFailed_ = true;
-        }
+        page=uniformPages_[pageIndex];pageOffsetOut=static_cast<int>(pageOffset);return true;
     }
 
     void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
@@ -589,7 +647,7 @@ public:
 
     void EndRenderPass(CommandListHandle handle) override {
         if (!ValidCommandList(handle)) return;
-        BE_WGPU_EndFrame();
+        BE_WGPU_EndFrame();renderPassActive_=false;
     }
 
     void EndCommandList(CommandListHandle handle) override {
@@ -621,14 +679,14 @@ public:
                 return 0;
             }
         }
-        const int ordinal = computeRecording_ ? BE_WGPU_SubmitStorageCompute() : BE_WGPU_Submit();
+        const int ordinal = renderRecording_ ? BE_WGPU_Submit() : computeRecording_ ? BE_WGPU_SubmitStorageCompute() : 0;
         if (ordinal <= 0) {
             CopyShimError();
             AbortOwnedRecording();
             return 0;
         }
         submittedFrames_ = static_cast<std::uint64_t>(ordinal);
-        commandPending_ = false;
+        commandPending_ = false;recordingOwner_=nullptr;
         FlushRecordedDestroys();
         return submittedFrames_;
     }
@@ -687,7 +745,7 @@ private:
         std::uint32_t shimId=0,logicalBytes=0;
         bool updateable=false;
         std::uint16_t usage=0;
-        std::uint64_t recordedUseEpoch=0;
+        std::uint64_t recordedUseEpoch=0,indirectEpoch=0;
     };
     struct TextureEntry { std::uint32_t shimId = 0; };
     struct ShaderEntry {
@@ -701,10 +759,10 @@ private:
     SlotTable<ComputeEntry,ComputePipelineHandle> computePipelines_;
     ComputePipelineHandle computePipeline_{};
     std::array<ComputeBinding,8> computeBindings_{};
-    bool computeDispatched_=false,computeRecording_=false,renderRecording_=false;
+    bool computeDispatched_=false,computeRecording_=false,renderRecording_=false,renderPassActive_=false;
 
     bool ValidCommandList(CommandListHandle handle) const {
-        return initialized_ && commandPending_ && handle == CommandListHandle(Handle{1, 1});
+        return initialized_ && commandPending_ && recordingOwner_==this && handle == CommandListHandle(Handle{1, 1});
     }
     bool FailText(const char* text) { lastError_ = text; return false; }
     InvalidSlotHandle FailHandle(const char* text) { lastError_ = text; return {}; }
@@ -733,6 +791,7 @@ private:
     void AbortOwnedRecording() noexcept {
         BE_WGPU_AbortFrame();
         commandPending_=false;encoderOpen_=false;recordingFailed_=false;
+        if(recordingOwner_==this)recordingOwner_=nullptr;
         pushStaging_.clear();
         FlushRecordedDestroys();
     }
@@ -756,6 +815,8 @@ private:
         }
     }
 
+    // Browser main-thread shim has one encoder shared by its logical devices.
+    inline static WebGPUDevice* recordingOwner_=nullptr;
     std::uint32_t width_ = 0;
     std::uint32_t height_ = 0;
     bool initialized_ = false;

@@ -368,12 +368,14 @@ mergeInto(LibraryManager.library, {
     if (!sizeBytes || sizeBytes > s.device.limits.maxBufferSize) {
       s.lastError = 'BE_WGPU_CreateBuffer: size outside device limits'; return 0;
     }
-    if (!usageFlags || (usageFlags & ~239) || (usageFlags & 16) /* unsupported bits / IndirectArgs */) { s.lastError = 'BE_WGPU_CreateBuffer: IndirectArgs exceeds the Modern tier'; return 0; }
+    if (!usageFlags || (usageFlags & ~255)) { s.lastError = 'BE_WGPU_CreateBuffer: unknown usage'; return 0; }
+    if ((usageFlags&(8|16|128))&&sizeBytes%4) {s.lastError='storage/indirect size must be aligned';return 0;}
     var usage = GPUBufferUsage.COPY_DST;
     if (usageFlags & 1) usage |= GPUBufferUsage.VERTEX;
     if (usageFlags & 2) usage |= GPUBufferUsage.INDEX;
     if (usageFlags & 4) usage |= GPUBufferUsage.UNIFORM;
     if (usageFlags & (8|128)) usage |= GPUBufferUsage.STORAGE;
+    if (usageFlags & 16) usage |= GPUBufferUsage.INDIRECT;
     if (usageFlags & 32) usage |= GPUBufferUsage.COPY_SRC;
     if (usageFlags & 64) usage |= GPUBufferUsage.COPY_DST;
     var id = s.allocateResourceId();
@@ -729,15 +731,27 @@ mergeInto(LibraryManager.library, {
     }
     return s.pipelines[id]?id:0;
   },
-  BE_WGPU_DispatchStorageCompute__deps: ['$BE_WGPU'],
+  BE_WGPU_DispatchStorageCompute__deps: ['$BE_WGPU','BE_WGPU_RecordStorageCompute'],
   BE_WGPU_DispatchStorageCompute: function(id,ptr,count,x,y,z) {
+    return _BE_WGPU_RecordStorageCompute(id,ptr,count,x,y,z,0,0);
+  },
+  BE_WGPU_DispatchStorageComputeIndirect__deps: ['$BE_WGPU','BE_WGPU_RecordStorageCompute'],
+  BE_WGPU_DispatchStorageComputeIndirect: function(id,ptr,count,argsId,argsOffset) {
+    if(!argsId)return 0;
+    return _BE_WGPU_RecordStorageCompute(id,ptr,count,0,0,0,argsId,argsOffset);
+  },
+  BE_WGPU_RecordStorageCompute__deps: ['$BE_WGPU'],
+  BE_WGPU_RecordStorageCompute: function(id,ptr,count,x,y,z,argsId,argsOffset) {
     var s=BE_WGPU, device=s.device, layout=s.computeLayouts&&s.computeLayouts[id];
     count=s.u32(count);x=s.u32(x);y=s.u32(y);z=s.u32(z);
     var span=s.checkedRange(ptr,count*12,HEAPU8.byteLength,4);
+    var args=s.buffers[argsId];argsOffset=s.u32(argsOffset);
     if(s.ready!==1||!device||!layout||!s.pipelines[id]||s.pipelineStates[id]===-1||
-       !span||count!==layout.entries.length||!x||!y||!z||
-       Math.max(x,y,z)>device.limits.maxComputeWorkgroupsPerDimension||s.pass||
-       (s.encoder&&!s.computeRecording))return 0;
+       !span||count!==layout.entries.length||
+       (argsId?(!args||!(args.usage&GPUBufferUsage.INDIRECT)||argsOffset%4||
+         argsOffset>args.size||12>args.size-argsOffset):
+         (!x||!y||!z||Math.max(x,y,z)>device.limits.maxComputeWorkgroupsPerDimension))||
+       s.pass||(s.encoder&&!s.computeRecording))return 0;
     var bindings=[], used=[];
     for(var i=0;i<count;++i){
       var word=span.start/4+i*3,bufferId=HEAPU32[word],offset=HEAPU32[word+1],size=HEAPU32[word+2];
@@ -746,7 +760,7 @@ mergeInto(LibraryManager.library, {
          !s.storageFlags||!(s.storageFlags[bufferId]&(writable?8:136))||
          !size||size%4||offset%device.limits.minStorageBufferOffsetAlignment||
          size>device.limits.maxStorageBufferBindingSize||offset>buffer.size||size>buffer.size-offset||
-         used.some(function(b){return b.id===bufferId&&(b.writable||writable);}))return 0;
+         (argsId===bufferId&&writable)||used.some(function(b){return b.id===bufferId&&(b.writable||writable);}))return 0;
       used.push({id:bufferId,writable:writable});
       bindings.push({binding:layout.entries[i].binding,resource:{buffer:buffer,offset:offset,size:size}});
     }
@@ -754,7 +768,8 @@ mergeInto(LibraryManager.library, {
       var group=device.createBindGroup({layout:layout.group,entries:bindings});
       if(!s.encoder){s.encoder=device.createCommandEncoder();s.computeRecording=true;}
       var pass=s.encoder.beginComputePass();
-      try{pass.setPipeline(s.pipelines[id]);pass.setBindGroup(0,group);pass.dispatchWorkgroups(x,y,z);}
+      try{pass.setPipeline(s.pipelines[id]);pass.setBindGroup(0,group);
+        if(argsId)pass.dispatchWorkgroupsIndirect(args,argsOffset);else pass.dispatchWorkgroups(x,y,z);}
       finally{pass.end();}
       return 1;
     }catch(error){s.lastError='storage compute dispatch failed: '+String(error);return 0;}
@@ -893,7 +908,7 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_BeginFrame__deps: ['$BE_WGPU','BE_WGPU_BeginRenderFrame'],
   BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
     var s = BE_WGPU;
-    if (s.ready !== 1 || !s.context || s.encoder ||
+    if (s.ready !== 1 || !s.context || (s.encoder&&!s.computeRecording) || s.pass ||
         s.surfaceW !== width || s.surfaceH !== height ||
         (s.captureEnabled && (!s.snapshot || s.snapshotW !== width || s.snapshotH !== height)) ||
         s.canvas.width !== width || s.canvas.height !== height) {
@@ -917,10 +932,12 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_BeginRenderFrame__deps: ['$BE_WGPU'],
   BE_WGPU_BeginRenderFrame: function(texture,depth,r,g,b,a,probe) {
     var s=BE_WGPU;
+    if(s.pass||(s.encoder&&!s.computeRecording))return 0;
     try {
       s.frameTexture=texture;
       s.frameIsProbe=!!probe;
-      s.encoder = s.device.createCommandEncoder();
+      if(!s.encoder)s.encoder = s.device.createCommandEncoder();
+      s.computeRecording=false;
       s.pass = s.encoder.beginRenderPass({
       colorAttachments: [{
         view: s.frameTexture.createView(),
@@ -941,7 +958,7 @@ mergeInto(LibraryManager.library, {
       return 1;
     } catch(error) {
       s.lastError='begin render frame failed: '+String(error);
-      s.pass=null;s.encoder=null;s.frameTexture=null;s.frameIsProbe=false;
+      s.pass=null;s.encoder=null;s.frameTexture=null;s.frameIsProbe=false;s.computeRecording=false;
       return 0;
     }
   },
@@ -980,7 +997,7 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_BeginInstanceProbeFrame: function(clearColorPtr,depthId,width,height) {
     var s=BE_WGPU,depth=s.depths[depthId];
     var span=s.checkedRange(clearColorPtr,16,HEAPF32.byteLength,4);
-    if(s.ready!==1||!s.probeColor||s.encoder||s.pass||width!==64||height!==64||
+    if(s.ready!==1||!s.probeColor||(s.encoder&&!s.computeRecording)||s.pass||width!==64||height!==64||
        !depth||depth.width!==64||depth.height!==64||!span)return 0;
     var i=span.start/4;
     return _BE_WGPU_BeginRenderFrame(s.probeColor,depth,HEAPF32[i],HEAPF32[i+1],
@@ -1060,6 +1077,24 @@ mergeInto(LibraryManager.library, {
     }
   },
 
+  // Draw only ordinary preview layouts: nonzero GPU-generated firstInstance
+  // is outside this scope (the optional WebGPU feature is not negotiated).
+  BE_WGPU_DrawIndexedIndirect__deps: ['$BE_WGPU'],
+  BE_WGPU_DrawIndexedIndirect: function(argsId,argsOffset,count,bufferId,offset) {
+    var s=BE_WGPU,args=s.buffers[argsId],buffer=s.buffers[bufferId];
+    argsOffset=s.u32(argsOffset);count=s.u32(count);
+    if(!s.pass||!s.currentPipeline||s.currentInstanced||!s.uniformLayout||!buffer||!args||
+       !(args.usage&GPUBufferUsage.INDIRECT)||!count||count>1024||argsOffset%4||
+       argsOffset>args.size||count*20>args.size-argsOffset||offset<0||
+       offset%s.device.limits.minUniformBufferOffsetAlignment||offset+64>buffer.size)return 0;
+    try{
+      if(!s.uniformBindGroups[bufferId])s.uniformBindGroups[bufferId]=s.device.createBindGroup({
+        layout:s.uniformLayout,entries:[{binding:0,resource:{buffer:buffer,offset:0,size:64}}]});
+      s.pass.setBindGroup(0,s.uniformBindGroups[bufferId],[offset]);
+      for(var i=0;i<count;++i)s.pass.drawIndexedIndirect(args,argsOffset+i*20);
+      s.drawIndex+=count;return 1;
+    } catch(error){s.lastError='indirect draw recording failed: '+String(error);return 0;}
+  },
   BE_WGPU_AbortFrame__deps: ['$BE_WGPU'],
   BE_WGPU_AbortFrame: function() {
     var s = BE_WGPU;
@@ -1139,8 +1174,12 @@ mergeInto(LibraryManager.library, {
 
   // Four disjoint sample positions: record zero must be clear, records 1/2/3
   // green. Read real offscreen texture after submission, not CPU geometry.
-  BE_WGPU_VerifyInstancePixelsStart__deps: ['$BE_WGPU'],
-  BE_WGPU_VerifyInstancePixelsStart: function() {
+  BE_WGPU_VerifyInstancePixelsStart__deps: ['$BE_WGPU','BE_WGPU_VerifyProbePixelsStart'],
+  BE_WGPU_VerifyInstancePixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(0);},
+  BE_WGPU_VerifyIndirectPixelsStart__deps: ['$BE_WGPU','BE_WGPU_VerifyProbePixelsStart'],
+  BE_WGPU_VerifyIndirectPixelsStart: function() {return _BE_WGPU_VerifyProbePixelsStart(1);},
+  BE_WGPU_VerifyProbePixelsStart__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyProbePixelsStart: function(strict) {
     var s=BE_WGPU,device=s.device,texture=s.probeColor,staging=null;
     if(s.ready!==1||!device||!texture||s.encoder||s.probePixelsState===0)return 0;
     s.probePixelsState=0;
@@ -1159,8 +1198,8 @@ mergeInto(LibraryManager.library, {
         var pixels=new Uint8Array(staging.getMappedRange()),ok=s.device===device;
         for(var i=0;i<4&&ok;i++){
           var o=i*256;
-          ok=pixels[o]<=5&&pixels[o+2]<=5&&pixels[o+3]>=240&&
-              (i===0?pixels[o+1]<=5:pixels[o+1]>=240);
+          ok=strict?pixels[o]===0&&pixels[o+2]===0&&pixels[o+3]===255&&pixels[o+1]===(i===0?0:255):
+              pixels[o]<=5&&pixels[o+2]<=5&&pixels[o+3]>=240&&(i===0?pixels[o+1]<=5:pixels[o+1]>=240);
         }
         staging.unmap();staging.destroy();staging=null;
         s.probePixelsState=ok?1:-1;

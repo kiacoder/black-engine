@@ -452,6 +452,91 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyStorageComputeRetired() {
     const int live=BE_WGPU_LiveResourcesInRange(gStorageProbeFirst,gStorageProbeLast);
     return live<0?-1:live==0?1:0;
 }
+// GPU generates a nonzero-offset dispatch record, then that indirect dispatch
+// generates four indexed draw records. A single mixed compute/render encoder
+// consumes them without a host readback or blocking wait.
+static std::unique_ptr<black::rhi::IDevice> gIndirectProbe;
+static std::uint64_t gIndirectFence=0;
+static int gIndirectFirst=0,gIndirectLast=0,gIndirectPipelines[3]{};
+EMSCRIPTEN_KEEPALIVE int BE_VerifyIndirectComputeDrawStart() {
+    using namespace black::rhi;
+    if(!gRenderer||gIndirectProbe)return 0;
+    const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
+    DeviceDesc desc{};desc.surfaceWidth=desc.surfaceHeight=64;
+    std::string error;auto d=CreateWebGPUInstanceProbeDevice(desc,error);
+    if(!d||!d->SupportsStorageComputeIndirectV1()||d->SupportsIndirectDispatch()||d->SupportsIndirectDraw())return 0;
+    auto swap=d->CreateSwapChain(desc);
+    constexpr char dimsCode[]="@group(0) @binding(1) var<storage,read_write> a:array<u32>;"
+        "@compute @workgroup_size(1) fn dims(){a[1]=4u;a[2]=1u;a[3]=1u;}";
+    constexpr char drawCode[]="@group(0) @binding(1) var<storage,read_write> a:array<u32>;"
+        "@compute @workgroup_size(1) fn commands(@builtin(global_invocation_id) id:vec3<u32>){"
+        "if(id.x<4u){let b=1u+id.x*5u;a[b]=3u;a[b+1u]=select(1u,0u,id.x==0u);"
+        "a[b+2u]=id.x*3u;a[b+3u]=0u;a[b+4u]=0u;}}";
+    constexpr char vsText[]="@vertex fn vert(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>)->@builtin(position) vec4<f32>{return vec4<f32>(p,1.0);}";
+    constexpr char fsText[]="@fragment fn frag()->@location(0) vec4<f32>{return vec4<f32>(0,1,0,1);}";
+    const ComputeStorageBindingDesc binding{1,StorageBufferAccess::ReadWrite};
+    auto ds=d->CreateShader(ShaderStage::Compute,dimsCode,sizeof(dimsCode)-1,"dims","wgsl");
+    auto cs=d->CreateShader(ShaderStage::Compute,drawCode,sizeof(drawCode)-1,"commands","wgsl");
+    auto dimsPipe=d->CreateComputePipeline({ds,&binding,1});const int dimsId=BE_WGPU_LastPipelineId();
+    auto commandPipe=d->CreateComputePipeline({cs,&binding,1});const int commandId=BE_WGPU_LastPipelineId();
+    PipelineDesc pd{};pd.vertexShader=d->CreateShader(ShaderStage::Vertex,vsText,sizeof(vsText)-1,"vert","wgsl");
+    pd.pixelShader=d->CreateShader(ShaderStage::Pixel,fsText,sizeof(fsText)-1,"frag","wgsl");
+    pd.renderTargetFormats[0]=TextureFormat::RGBA8_Unorm;pd.depthFormat=TextureFormat::Depth32_Float;
+    auto graphics=d->CreatePipeline(pd);const int graphicsId=BE_WGPU_LastPipelineId();
+    TextureDesc td{};td.width=td.height=64;td.format=TextureFormat::Depth32_Float;
+    td.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);auto depth=d->CreateTexture(td);
+    BufferDesc bd{};bd.sizeBytes=16;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::Storage)|static_cast<std::uint16_t>(BufferUsage::IndirectArgs);
+    auto dims=d->CreateBuffer(bd);
+    bd.sizeBytes=84;auto args=d->CreateBuffer(bd);
+    const float xs[4]={-.70f,-.23f,.23f,.70f};
+    float vertices[12][6]{};std::uint32_t indexes[12]{};
+    for(std::uint32_t i=0;i<4;++i){
+        vertices[i*3][0]=xs[i]-.16f;vertices[i*3][1]=-.2f;
+        vertices[i*3+1][0]=xs[i]+.16f;vertices[i*3+1][1]=-.2f;
+        vertices[i*3+2][0]=xs[i];vertices[i*3+2][1]=.2f;
+        for(std::uint32_t j=0;j<3;++j)indexes[i*3+j]=i*3+j;
+    }
+    bd.sizeBytes=sizeof(vertices);bd.initialData=vertices;bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    auto vertex=d->CreateBuffer(bd);
+    bd.sizeBytes=sizeof(indexes);bd.initialData=indexes;bd.usage=static_cast<std::uint16_t>(BufferUsage::Index);
+    auto index=d->CreateBuffer(bd);
+    if(!swap||!dimsPipe||!commandPipe||!graphics||!depth||!dims||!args||!vertex||!index)return 0;
+    auto cmd=d->BeginCommandList();
+    const float clear[4]={0,0,0,1},identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    if(!cmd||!d->BindComputePipeline(cmd,dimsPipe)||!d->BindStorageBuffer(cmd,1,dims,0,16)||
+       !d->Dispatch(cmd,1,1,1)||!d->BindComputePipeline(cmd,commandPipe)||!d->BindStorageBuffer(cmd,1,args,0,84)||
+       d->DispatchIndirect(cmd,dims,4)||!d->TransitionBuffer(cmd,dims,BufferState::IndirectArgument)||
+       d->DispatchIndirect(cmd,dims,2)||d->DispatchIndirect(cmd,dims,8)||
+       !d->DispatchIndirect(cmd,dims,4)||!d->TransitionBuffer(cmd,args,BufferState::IndirectArgument)||
+       !d->BeginRenderPass(cmd,swap,depth,clear))return 0;
+    d->SetPipeline(cmd,graphics);d->SetPushConstants(cmd,identity,sizeof(identity));
+    d->BindVertexBuffer(cmd,vertex,24);d->BindIndexBuffer(cmd,index);
+    if(d->DrawIndexedIndirect(cmd,args,2,4,20)||d->DrawIndexedIndirect(cmd,args,4,5,20)||
+       d->DrawIndexedIndirect(cmd,args,4,4,24)||!d->DrawIndexedIndirect(cmd,args,4,4,20))return 0;
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);const auto fence=d->Submit(cmd);
+    if(!fence||!BE_WGPU_VerifyIndirectPixelsStart())return 0;
+    gIndirectFirst=prior+1;gIndirectLast=BE_WGPU_LastResourceId();gIndirectFence=fence;
+    gIndirectPipelines[0]=dimsId;gIndirectPipelines[1]=commandId;gIndirectPipelines[2]=graphicsId;
+    gIndirectProbe=std::move(d);return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyIndirectComputeDrawPoll() {
+    if(!gIndirectProbe)return -1;
+    const int pixels=BE_WGPU_VerifyInstancePixelsPoll();
+    if(pixels<0){gIndirectProbe.reset();return -1;}
+    for(int id:gIndirectPipelines){
+        const int state=BE_WGPU_PipelineValidationState(id);
+        if(state<0){gIndirectProbe.reset();return -1;}
+        if(!state)return 0;
+    }
+    if(!pixels||gIndirectProbe->CompletedValue()<gIndirectFence)return 0;
+    gIndirectProbe.reset();return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyIndirectComputeDrawRetired() {
+    if(gIndirectProbe||gIndirectFirst<=0||gIndirectLast<gIndirectFirst)return -1;
+    const int live=BE_WGPU_LiveResourcesInRange(gIndirectFirst,gIndirectLast),surface=BE_WGPU_InstanceProbeSurfaceRetired();
+    return live<0||surface<0?-1:live==0&&surface==1?1:0;
+}
 EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamStart() {
     using namespace black::rhi;
     if(!gRenderer||gInstanceProbeDevice)return 0;

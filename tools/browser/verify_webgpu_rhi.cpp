@@ -49,6 +49,8 @@ int BE_WGPU_ShaderValidationState(int){return 1;}
 int BE_WGPU_CreatePipeline(int){return nextId++;}
 int BE_WGPU_CreateStorageComputePipeline(int,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){return nextId++;}
 int BE_WGPU_DispatchStorageCompute(int,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t,std::uint32_t){recording=true;return 1;}
+int BE_WGPU_DispatchStorageComputeIndirect(int,std::uint32_t,std::uint32_t,int,std::uint32_t){recording=true;return 1;}
+int BE_WGPU_DrawIndexedIndirect(int,std::uint32_t,std::uint32_t,int,int){return recording?1:0;}
 int BE_WGPU_SubmitStorageCompute(){return BE_WGPU_Submit();}
 int BE_WGPU_CreatePipelineStages(int vs,int fs,std::uint32_t,std::uint32_t vsBytes,std::uint32_t,std::uint32_t fsBytes){
     lastVertex=vs;lastFragment=fs;lastVertexBytes=vsBytes;lastFragmentBytes=fsBytes;
@@ -305,7 +307,53 @@ int main(){
         return error("storage compute binding snapshot");
     computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("storage compute submit");
     computeDevice->Destroy(compute);computeDevice->Destroy(input);computeDevice->Destroy(output);
-    computeDevice.reset();
+    BufferDesc indirectDesc{};indirectDesc.sizeBytes=16;indirectDesc.usage=static_cast<std::uint16_t>(BufferUsage::IndirectArgs);
+    auto dimArgs=computeDevice->CreateBuffer(indirectDesc);
+    computeCmd=computeDevice->BeginCommandList();
+    if(!dimArgs||!computeDevice->SupportsStorageComputeIndirectV1()||!computeDevice->BindComputePipeline(computeCmd,computeDevice->CreateComputePipeline(cp))||
+       !computeDevice->BindStorageBuffer(computeCmd,1,computeDevice->CreateBuffer(sb),0,64)||
+       !computeDevice->BindStorageBuffer(computeCmd,4,computeDevice->CreateBuffer(sb),0,64)||
+       computeDevice->DispatchIndirect(computeCmd,dimArgs,4)||!computeDevice->TransitionBuffer(computeCmd,dimArgs,BufferState::IndirectArgument)||
+       computeDevice->DispatchIndirect(computeCmd,dimArgs,2)||computeDevice->DispatchIndirect(computeCmd,dimArgs,8)||
+       !computeDevice->DispatchIndirect(computeCmd,dimArgs,4))return error("indirect dispatch state and range");
+    computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("indirect dispatch submit");
+    auto other=CreateWebGPUDevice(desc,err);
+    const auto mixedSwap=computeDevice->CreateSwapChain(desc);auto mixedDepth=computeDevice->CreateTexture(td);
+    PipelineDesc mixedPd{};
+    mixedPd.vertexShader=computeDevice->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"customVertex","wgsl");
+    mixedPd.pixelShader=computeDevice->CreateShader(ShaderStage::Pixel,fragmentCode,sizeof(fragmentCode),"customFragment","wgsl");
+    auto mixedGraphics=computeDevice->CreatePipeline(mixedPd);
+    auto mixedVertex=computeDevice->CreateBuffer(bd);
+    BufferDesc mixedIndexDesc{};mixedIndexDesc.sizeBytes=12;mixedIndexDesc.usage=static_cast<std::uint16_t>(BufferUsage::Index);
+    auto mixedIndex=computeDevice->CreateBuffer(mixedIndexDesc);
+    BufferDesc mixedArgsDesc{};mixedArgsDesc.sizeBytes=84;mixedArgsDesc.usage=static_cast<std::uint16_t>(BufferUsage::IndirectArgs)|static_cast<std::uint16_t>(BufferUsage::Storage);
+    auto mixedArgs=computeDevice->CreateBuffer(mixedArgsDesc);
+    auto mixedCompute=computeDevice->CreateComputePipeline(cp);
+    auto mixedInput=computeDevice->CreateBuffer(sb);
+    computeCmd=computeDevice->BeginCommandList();
+    if(!other||!mixedSwap||!mixedDepth||!mixedGraphics||!mixedVertex||!mixedIndex||!mixedArgs||
+       !mixedCompute||!mixedInput||!computeCmd||other->BeginCommandList()||
+       !computeDevice->BindComputePipeline(computeCmd,mixedCompute)||
+       !computeDevice->BindStorageBuffer(computeCmd,1,mixedInput,0,64)||
+       !computeDevice->BindStorageBuffer(computeCmd,4,mixedArgs,0,84)||
+       !computeDevice->TransitionBuffer(computeCmd,mixedArgs,BufferState::IndirectArgument)||
+       !computeDevice->Dispatch(computeCmd,1,1,1)||computeDevice->DispatchIndirect(computeCmd,mixedArgs,4)||
+       !computeDevice->TransitionBuffer(computeCmd,mixedArgs,BufferState::IndirectArgument)||
+       !computeDevice->BeginRenderPass(computeCmd,mixedSwap,mixedDepth,clear))return error("mixed encoder/ownership or state invalidation");
+    const float mixedIdentity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    computeDevice->SetPipeline(computeCmd,mixedGraphics);
+    computeDevice->SetPushConstants(computeCmd,mixedIdentity,sizeof(mixedIdentity));
+    computeDevice->BindVertexBuffer(computeCmd,mixedVertex,24);computeDevice->BindIndexBuffer(computeCmd,mixedIndex);
+    if(computeDevice->DrawIndexedIndirect(computeCmd,mixedArgs,2,4,20)||
+       computeDevice->DrawIndexedIndirect(computeCmd,mixedArgs,4,5,20)||
+       !computeDevice->DrawIndexedIndirect(computeCmd,mixedArgs,4,4,20))
+        return error("indirect draw bounds");
+    computeDevice->EndRenderPass(computeCmd);computeDevice->EndCommandList(computeCmd);
+    if(!computeDevice->Submit(computeCmd))return error("mixed compute/render submit");
+    const auto otherCmd=other->BeginCommandList();
+    if(!otherCmd||!other->AbortCommandList(otherCmd))return error("shared encoder owner not released");
+    other.reset();computeDevice.reset();
+    std::cout<<"PASS: mixed compute/render recording, GPU arguments, explicit state invalidation and shared encoder ownership\n";
     std::cout<<"PASS: standalone storage compute command recording and frozen binding snapshot\n";
     std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, pre-use queue ordering/late-write rejection, invalid range/stale abort and isolated probe ownership; signed host input\n";
 }

@@ -236,6 +236,9 @@ public:
     // Explicit standalone storage-only compute commands (automatic WebGPU
     // synchronization); not the complete native GPU-driven RHI contract.
     virtual bool SupportsStorageComputeV1() const noexcept { return false; }
+    // Scoped GPU-generated arguments, automatic pass synchronization, ordinary
+    // preview indexed draws. Not the full native modern/indirect capability.
+    virtual bool SupportsStorageComputeIndirectV1() const noexcept { return false; }
     virtual bool SupportsCompute() const noexcept { return false; }
     virtual bool SupportsComputeSampledTexture2D() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }

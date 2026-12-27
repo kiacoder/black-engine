@@ -15,7 +15,8 @@
 //  - Asynchrony stays in JS: adapter/device acquisition and pixel readback are
 //    promise-based on the JS side; the C surface is poll-based
 //    (BE_WGPU_Ready / BE_WGPU_ReadbackResult) so the engine stays synchronous.
-//  - v1 surface is exactly what the renderer drives: fixed vertex layout,
+//  - Preview rendering uses a fixed vertex layout; storage compute and
+//    scoped indirect commands may precede that render pass. Rendering uses
 //    one 64-byte uniform block per draw with dynamic offsets, one render pass
 //    per frame to the canvas (the canvas IS the swap chain), depth32float,
 //    triangle lists.
@@ -26,12 +27,12 @@ namespace black::rhi {
 
 // BufferUsage / TextureUsage bitmasks (engine/rhi/rhi_types.h) as plain ints
 // for the C ABI. The shim translates them to WebGPU GPUBufferUsage flags and
-// refuses anything the Modern tier cannot represent (IndirectArgs).
+// refuses unsupported bits; scoped WebGPU indirect arguments are opt-in.
 constexpr int kWebGpuBufferUsageVertex = 1 << 0;
 constexpr int kWebGpuBufferUsageIndex = 1 << 1;
 constexpr int kWebGpuBufferUsageUniform = 1 << 2;
 constexpr int kWebGpuBufferUsageStorage = 1 << 3;
-constexpr int kWebGpuBufferUsageIndirectArgs = 1 << 4; // refused: Modern tier
+constexpr int kWebGpuBufferUsageIndirectArgs = 1 << 4; // explicit scoped GPU-driven path
 constexpr int kWebGpuBufferUsageCopySource = 1 << 5;
 constexpr int kWebGpuBufferUsageCopyDestination = 1 << 6;
 
@@ -108,6 +109,8 @@ int BE_WGPU_CreateStorageComputePipeline(int moduleId,std::uint32_t entryPtr,
 // Per-dispatch immutable triples of buffer id/byte offset/byte size.
 int BE_WGPU_DispatchStorageCompute(int pipelineId,std::uint32_t bindingsPtr,
     std::uint32_t count,std::uint32_t x,std::uint32_t y,std::uint32_t z);
+int BE_WGPU_DispatchStorageComputeIndirect(int pipelineId,std::uint32_t bindingsPtr,
+    std::uint32_t count,int argsId,std::uint32_t argsOffset);
 int BE_WGPU_SubmitStorageCompute();
 int BE_WGPU_VerifyStorageBufferStart(int bufferId,std::uint32_t expectedPtr,std::uint32_t bytes);
 int BE_WGPU_LastPipelineId();
@@ -136,6 +139,7 @@ int BE_WGPU_CreateInstanceProbeSurface(int width,int height);
 void BE_WGPU_ReleaseInstanceProbeSurface();
 int BE_WGPU_BeginInstanceProbeFrame(std::uint32_t clearColorPtr,int depthId,int width,int height);
 int BE_WGPU_VerifyInstancePixelsStart();
+int BE_WGPU_VerifyIndirectPixelsStart();
 int BE_WGPU_VerifyInstancePixelsPoll();
 int BE_WGPU_InstanceProbeSurfaceRetired();
 
@@ -149,6 +153,8 @@ void BE_WGPU_SetIndexBuffer(int bufferId);
 int BE_WGPU_DrawIndexed(int indexCount, int uniformPageId, int offsetBytes);
 int BE_WGPU_DrawIndexedInstanced(int indexCount,int instanceCount,int firstInstance,
                                 int instanceBufferId,int uniformPageId,int offsetBytes);
+int BE_WGPU_DrawIndexedIndirect(int argsId,std::uint32_t argsOffset,std::uint32_t count,
+    int uniformPageId,int uniformOffset);
 void BE_WGPU_AbortFrame();
 int BE_WGPU_LastDrawCount();
 

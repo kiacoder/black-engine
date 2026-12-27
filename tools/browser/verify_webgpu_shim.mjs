@@ -9,7 +9,7 @@ const host = {
   LibraryManager: { library: lib },
   mergeInto: (dst, src) => Object.assign(dst, src),
   GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, RENDER_ATTACHMENT: 16 },
-  GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 },
+  GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256 },
   GPUMapMode: { READ: 1 },
   Uint8Array, Promise, Math, TextEncoder, TextDecoder,
   HEAPU8: new Uint8Array(64), HEAPF32: new Float32Array(16),
@@ -530,3 +530,54 @@ assert.equal(recordedCompute.length,2);
 lib.BE_WGPU_DestroyPipeline(compute);assert.equal(state.computeLayouts[compute],undefined);
 for(const id of [storageInput,intermediate,storageOutput])lib.BE_WGPU_DestroyBuffer(id);
 console.log("PASS: storage compute layout, readonly usage, per-dispatch snapshots, bounds/alias refusal, abort and independent queue ordinal");
+
+
+// Mock command encoder verifies *one* mixed compute/render recording and
+// native indirect calls with immutable offsets. Real pixels are tested in CDP.
+state.shaders[801]={};state.shaderStates[801]=1;
+host.HEAPU8.set(new TextEncoder().encode("transform"),4);
+host.HEAPU32.set([1,1],4);
+const mixedPipeline=lib.BE_WGPU_CreateStorageComputePipeline(801,4,9,16,1);
+assert.ok(mixedPipeline);
+await new Promise(setImmediate);
+const dims=lib.BE_WGPU_CreateBuffer(16,8|16), drawArgs=lib.BE_WGPU_CreateBuffer(84,8|16);
+const uniform=lib.BE_WGPU_CreateBuffer(256,4);
+assert.ok(dims&&drawArgs&&uniform);
+assert.ok(state.buffers[dims].usage&host.GPUBufferUsage.INDIRECT);
+let mixedEncoders=0;const commands=[];
+state.device.createCommandEncoder=()=>{
+  ++mixedEncoders;let steps=[];
+  return {
+    beginComputePass(){return {setPipeline(){},setBindGroup(){},
+      dispatchWorkgroups(x,y,z){steps.push(()=>commands.push(["direct",x,y,z]));},
+      dispatchWorkgroupsIndirect(buffer,offset){steps.push(()=>commands.push(["dispatchIndirect",buffer,offset]));},
+      end(){}};},
+    beginRenderPass(){return {setPipeline(){},setBindGroup(){},drawIndexedIndirect(buffer,offset){
+      steps.push(()=>commands.push(["drawIndirect",buffer,offset]));},end(){}};},
+    finish(){return steps;}
+  };
+};
+state.uniformLayout={};
+host.HEAPU32.set([dims,0,16],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(mixedPipeline,48,1,1,1,1),1);
+host.HEAPU32.set([drawArgs,0,84],12);
+assert.equal(lib.BE_WGPU_DispatchStorageComputeIndirect(mixedPipeline,48,1,dims,2),0);
+assert.equal(lib.BE_WGPU_DispatchStorageComputeIndirect(mixedPipeline,48,1,dims,8),0);
+assert.equal(lib.BE_WGPU_DispatchStorageComputeIndirect(mixedPipeline,48,1,dims,4),1);
+const dummyTexture={createView(){return {};}};
+assert.equal(lib.BE_WGPU_BeginRenderFrame(dummyTexture,dummyTexture,0,0,0,1,1),1);
+state.pipelines[802]={};lib.BE_WGPU_SetPipeline(802);
+assert.equal(lib.BE_WGPU_DrawIndexedIndirect(drawArgs,2,4,uniform,0),0);
+assert.equal(lib.BE_WGPU_DrawIndexedIndirect(drawArgs,4,5,uniform,0),0);
+assert.equal(lib.BE_WGPU_DrawIndexedIndirect(drawArgs,4,4,uniform,0),1);
+assert.equal(lib.BE_WGPU_DispatchStorageComputeIndirect(mixedPipeline,48,1,dims,4),0);
+lib.BE_WGPU_EndFrame();
+assert.equal(mixedEncoders,1);assert.equal(commands.length,0);
+const serial=state.submits;
+assert.equal(lib.BE_WGPU_Submit(),serial+1);
+assert.deepEqual(commands.map(x=>[x[0],x[0]==="direct"?x[1]:x[2]]),[
+  ["direct",1],["dispatchIndirect",4],["drawIndirect",4],["drawIndirect",24],["drawIndirect",44],["drawIndirect",64]]);
+assert.equal(state.snapshot,oldSnapshot);assert.equal(state.lastDrawCount,oldDraws);
+for(const id of [dims,drawArgs,uniform])lib.BE_WGPU_DestroyBuffer(id);
+lib.BE_WGPU_DestroyPipeline(mixedPipeline);lib.BE_WGPU_DestroyPipeline(802);
+console.log("PASS: GPU-indirect dispatch and indexed draw offsets, one mixed encoder, invalid spans, snapshot preservation");
