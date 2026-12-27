@@ -627,10 +627,11 @@ int main() {
     // Snapshot measured-frame counters before the two drain frames below.
     const auto rendererDiagnostics = renderer.Diagnostics();
     const std::uint64_t measuredEndSerial = rendererDiagnostics.lastSubmittedSerial;
-    // Two extra frames force both in-flight slots to complete. They are outside
-    // the CPU timing window and their timestamps are excluded by the serial
-    // boundary, but ensure final measured frames enter the GPU sample set.
-    for (int drain = 0; drain < 2 && gpuTimingAvailable; ++drain) {
+    // Extra frames force in-flight slots to complete. They are outside the CPU
+    // timing window and their timestamps are excluded by the serial boundary,
+    // but ensure final measured frames enter the GPU sample set. WARP can need
+    // more than the two slots used by hardware backends to retire a sample.
+    for (int drain = 0; drain < 8 && gpuTimingAvailable; ++drain) {
         if (!renderer.Render(scene)) {
             std::fprintf(stderr, "GPU timestamp drain failed: %s\\n", renderer.LastError().c_str());
             return 2;

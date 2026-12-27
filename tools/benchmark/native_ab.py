@@ -3,7 +3,9 @@
 
 The two executables must be built from the same benchmark harness.  This script
 only orchestrates and checks them; it does not substitute a mock RHI or a
-CPU-only timing for native GPU timestamps.
+CPU-only timing for native GPU timestamps. A process that explicitly reports
+an incomplete timestamp sample is retried in a fresh process; other failures
+are fatal and all attempts are retained in the logs.
 """
 
 from __future__ import annotations
@@ -126,52 +128,63 @@ def run_one(
     output_dir: Path,
 ) -> dict[str, Any]:
     require(executable.is_file(), f"{side}: executable not found: {executable}")
-    run_dir = output_dir / "runs" / f"pair-{pair:02d}-{side}"
-    run_dir.mkdir(parents=True, exist_ok=True)
-    env = run_environment(args)
-    env["BLACK_ENGINE_BENCH_LABEL"] = f"native-ab-{args.workload}-pair-{pair}"
-    try:
-        completed = subprocess.run(
-            [str(executable.resolve())],
-            cwd=run_dir,
-            env=env,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=args.timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError(f"{side} pair {pair}: benchmark timed out") from error
-    log = (
-        f"exit={completed.returncode}\n"
-        f"command={executable.resolve()}\n"
-        f"cwd={run_dir}\n"
-        "--- stdout ---\n" + completed.stdout + "\n--- stderr ---\n" + completed.stderr
-    )
-    (output_dir / "logs" / f"pair-{pair:02d}-{side}.log").write_text(log, encoding="utf-8")
-    require(completed.returncode == 0, f"{side} pair {pair}: benchmark exited {completed.returncode}\n{log}")
-    records = []
-    for line in completed.stdout.splitlines():
-        stripped = line.strip()
-        if not stripped.startswith("{"):
-            continue
+    # A WARP timestamp can occasionally be retired one drain later. Retry only
+    # that explicit harness exit; renderer errors and validation failures stay
+    # fatal and are never hidden by a successful-looking timing sample.
+    for attempt in range(1, 4):
+        run_dir = output_dir / "runs" / f"pair-{pair:02d}-{side}-attempt-{attempt}"
+        run_dir.mkdir(parents=True, exist_ok=True)
+        env = run_environment(args)
+        env["BLACK_ENGINE_BENCH_LABEL"] = f"native-ab-{args.workload}-pair-{pair}"
         try:
-            records.append(json.loads(stripped))
-        except json.JSONDecodeError as error:
-            raise RuntimeError(f"{side} pair {pair}: invalid JSON output: {stripped}") from error
-    bench_records = [record for record in records if record.get("type") == "bench"]
-    require(len(bench_records) == 1, f"{side} pair {pair}: expected one bench JSON record")
-    record = bench_records[0]
-    validate_record(record, args, f"{side} pair {pair}")
-    record["ab"] = {
-        "side": side,
-        "pair": pair,
-        "sha": args.baseline_sha if side == "baseline" else args.candidate_sha,
-    }
-    return record
+            completed = subprocess.run(
+                [str(executable.resolve())],
+                cwd=run_dir,
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=args.timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            raise RuntimeError(f"{side} pair {pair}: benchmark timed out") from error
+        log = (
+            f"exit={completed.returncode}\n"
+            f"command={executable.resolve()}\n"
+            f"cwd={run_dir}\n"
+            "--- stdout ---\n" + completed.stdout + "\n--- stderr ---\n" + completed.stderr
+        )
+        suffix = "" if attempt == 1 else f"-attempt-{attempt}"
+        (output_dir / "logs" / f"pair-{pair:02d}-{side}{suffix}.log").write_text(log, encoding="utf-8")
+        incomplete_timestamps = completed.returncode == 3 and "GPU timestamp sample mismatch" in completed.stderr
+        if incomplete_timestamps and attempt < 3:
+            print(f"  {side} pair {pair}: retrying incomplete GPU timestamps (attempt {attempt + 1})", flush=True)
+            continue
+        require(completed.returncode == 0, f"{side} pair {pair}: benchmark exited {completed.returncode}\n{log}")
+        records = []
+        for line in completed.stdout.splitlines():
+            stripped = line.strip()
+            if not stripped.startswith("{"):
+                continue
+            try:
+                records.append(json.loads(stripped))
+            except json.JSONDecodeError as error:
+                raise RuntimeError(f"{side} pair {pair}: invalid JSON output: {stripped}") from error
+        bench_records = [record for record in records if record.get("type") == "bench"]
+        require(len(bench_records) == 1, f"{side} pair {pair}: expected one bench JSON record")
+        record = bench_records[0]
+        validate_record(record, args, f"{side} pair {pair}")
+        record["ab"] = {
+            "side": side,
+            "pair": pair,
+            "sha": args.baseline_sha if side == "baseline" else args.candidate_sha,
+            "attempt": attempt,
+        }
+        return record
+    raise RuntimeError(f"{side} pair {pair}: timestamp retry loop ended unexpectedly")
 
 
 def write_markdown(summary: dict[str, Any], path: Path) -> None:
@@ -184,6 +197,7 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
         f"Backend: `{summary['backend']}`; GPU hint: `{summary['gpuHint']}`; workload: `{summary['workload']}`.",
         f"Baseline: `{summary['baselineSha']}`; candidate: `{summary['candidateSha']}`.",
         f"Pairs: {summary['pairs']}; warmup frames: {summary['warmup']}; measured frames per run: {summary['frames']}; mesh resolution: {summary['resolution']}.",
+        f"Incomplete-timestamp retries: {summary['timestampRetries']}; only exit 3 with an explicit sample mismatch was retried.",
         "",
         "CPU values are wall time around `Renderer::Render`; GPU values are native device timestamp frame times. They are reported separately.",
         "",
@@ -290,6 +304,11 @@ def main(argv: list[str] | None = None) -> int:
             }
             for group in ("cpuRenderMs", "gpuFrameMs")
         }
+        timestamp_retries = sum(
+            int(record["ab"].get("attempt", 1)) - 1
+            for side_records in records.values()
+            for record in side_records
+        )
         summary = {
             "schema": "black-engine-native-ab-v1",
             "status": "pass",
@@ -306,6 +325,7 @@ def main(argv: list[str] | None = None) -> int:
             "candidate": candidate,
             "candidateVsBaseline": changes,
             "pathValidation": "pass",
+            "timestampRetries": timestamp_retries,
             "runs": records,
         }
         (output_dir / "native-ab-summary.json").write_text(
