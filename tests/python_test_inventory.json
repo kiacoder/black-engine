@@ -397,6 +397,11 @@
       "workflow": ".github/workflows/repository-integrity.yml",
       "reason": "Portable launcher profile, legacy equivalence, platform refusal and dry-run checks."
     },
+    "tests/test_native_ab.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/repository-integrity.yml",
+      "reason": "Deterministic paired renderer timing policy and evidence classification checks without GPU hardware."
+    },
     "tests/test_portable_font.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/scene-interchange.yml",
