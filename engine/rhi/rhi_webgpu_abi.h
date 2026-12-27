@@ -103,7 +103,7 @@ int BE_WGPU_CreatePipelineStages(int vertexModuleId,int fragmentModuleId,
 int BE_WGPU_CreateInstancePipelineStages(int vertexModuleId,int fragmentModuleId,
     std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
     std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
-// Storage-only compute layout: pairs of uint32 binding/access (0 read, 1 write).
+// Compute layout: uint32 binding/type pairs (0 read, 1 writable, 2 uniform).
 int BE_WGPU_CreateStorageComputePipeline(int moduleId,std::uint32_t entryPtr,
     std::uint32_t entryBytes,std::uint32_t layoutPtr,std::uint32_t count);
 // Per-dispatch immutable triples of buffer id/byte offset/byte size.
@@ -112,6 +112,10 @@ int BE_WGPU_DispatchStorageCompute(int pipelineId,std::uint32_t bindingsPtr,
 int BE_WGPU_DispatchStorageComputeIndirect(int pipelineId,std::uint32_t bindingsPtr,
     std::uint32_t count,int argsId,std::uint32_t argsOffset);
 int BE_WGPU_SubmitStorageCompute();
+int BE_WGPU_CopyBufferRange(int src,std::uint32_t srcOffset,int dst,std::uint32_t dstOffset,std::uint32_t bytes);
+int BE_WGPU_BeginBufferReadback(int src,std::uint32_t offset,std::uint32_t bytes);
+int BE_WGPU_PollBufferReadback(int request,std::uint32_t dst,std::uint32_t bytes);
+void BE_WGPU_CancelBufferReadback(int request);
 int BE_WGPU_VerifyStorageBufferStart(int bufferId,std::uint32_t expectedPtr,std::uint32_t bytes);
 int BE_WGPU_LastPipelineId();
 int BE_WGPU_PipelineValidationState(int pipelineId);

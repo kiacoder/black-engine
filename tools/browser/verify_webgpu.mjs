@@ -391,7 +391,7 @@ try {
     }
     const computeErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(computeErrors.result?.value!==0)throw new Error("WebGPU compute device errors");
-    results.push("BE_VERIFY: PASS | actual WebGPU two storage compute dispatches, 64 exact GPU bytes, immutable bindings, stale/range/alias refusal, zero live probe objects");
+    results.push("BE_VERIFY: PASS | actual WebGPU two uniform-driven storage compute dispatches, GPU buffer copy, 80 exact async readback bytes including 16-byte sentinel, immutable bindings, stale/range/alias refusal, zero live probe objects");
     const indirect=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyIndirectComputeDrawStart()",returnByValue:true});
     if(indirect.result?.value!==1)throw new Error("actual WebGPU indirect compute/draw probe did not start");
     for(const name of ["Poll","Retired"]){

@@ -394,58 +394,80 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalRetired() {
 static std::unique_ptr<black::rhi::IDevice> gStorageProbe;
 static std::uint64_t gStorageProbeFence=0;
 static int gStorageProbePipeline=0,gStorageProbeFirst=0,gStorageProbeLast=0;
+static std::uint32_t gStorageExpected[20]{};
 EMSCRIPTEN_KEEPALIVE int BE_VerifyStorageComputeStart() {
     using namespace black::rhi;
     if(!gRenderer||gStorageProbe)return 0;
     const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
     DeviceDesc desc{};std::string error;auto d=CreateWebGPUDevice(desc,error);
-    if(!d||!d->SupportsStorageComputeV1()||d->SupportsCompute())return 0;
+    if(!d||!d->SupportsStorageComputeV1()||!d->SupportsComputeUniformTransferV1()||d->SupportsCompute())return 0;
     constexpr char wgsl[]=
         "@group(0) @binding(1) var<storage,read> src:array<u32>;"
         "@group(0) @binding(4) var<storage,read_write> dst:array<u32>;"
+        "struct Params{scale:u32,bias:u32,pad:vec2<u32>,} @group(0) @binding(6) var<uniform> params:Params;"
         "@compute @workgroup_size(4) fn transform(@builtin(global_invocation_id) id:vec3<u32>){"
-        "if(id.x<16u){dst[id.x]=src[id.x]*3u+7u;}}";
+        "if(id.x<16u){dst[id.x]=src[id.x]*params.scale+params.bias;}}";
     auto shader=d->CreateShader(ShaderStage::Compute,wgsl,sizeof(wgsl)-1,"transform","wgsl");
-    const ComputeStorageBindingDesc layout[]={{1,StorageBufferAccess::ReadOnly},{4,StorageBufferAccess::ReadWrite}};
-    ComputePipelineDesc pd{shader,layout,2};
+    const ComputeStorageBindingDesc layout[]={{1,StorageBufferAccess::ReadOnly},{4,StorageBufferAccess::ReadWrite},{6,StorageBufferAccess::ReadOnly,false,true}};
+    ComputePipelineDesc pd{shader,layout,3};
     auto pipeline=d->CreateComputePipeline(pd);
     const int pipelineId=BE_WGPU_LastPipelineId();
     if(!shader||!pipeline||pipelineId<=0)return 0;
-    std::uint32_t input[16]{},expected[16]{};
-    for(std::uint32_t i=0;i<16;++i){input[i]=i*123456789u;expected[i]=(input[i]*3u+7u)*3u+7u;}
+    std::uint32_t input[16]{},transferInitial[20]{};
+    for(std::uint32_t i=0;i<4;++i)gStorageExpected[i]=transferInitial[i]=0x12345678u+i;
+    for(std::uint32_t i=0;i<16;++i){input[i]=i*123456789u;gStorageExpected[i+4]=(input[i]*3u+7u)*3u+7u;}
     BufferDesc bd{};bd.sizeBytes=sizeof(input);bd.initialData=input;
     bd.usage=static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
     auto src=d->CreateBuffer(bd);
     bd.initialData=nullptr;bd.usage=static_cast<std::uint16_t>(BufferUsage::Storage);
     auto scratch=d->CreateBuffer(bd);
     bd.usage|=static_cast<std::uint16_t>(BufferUsage::CopySource);
-    auto dst=d->CreateBuffer(bd);const int destination=BE_WGPU_LastResourceId();
-    if(!src||!scratch||!dst)return 0;
+    auto dst=d->CreateBuffer(bd);
+    bd.sizeBytes=sizeof(transferInitial);bd.initialData=transferInitial;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::CopySource)|static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    auto transfer=d->CreateBuffer(bd);
+    const std::uint32_t params[4]={3,7,0,0};
+    bd.sizeBytes=sizeof(params);bd.initialData=params;bd.residency=MemoryResidency::HostVisible;bd.persistentMap=true;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::Uniform)|static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    auto uniform=d->CreateBuffer(bd);
+    if(!src||!scratch||!dst||!transfer||!uniform)return 0;
     auto cmd=d->BeginCommandList();
     if(!cmd||!d->BindComputePipeline(cmd,pipeline)||
        d->BindStorageBuffer(cmd,4,src,0,64)||d->BindStorageBuffer(cmd,1,src,4,60)||
        !d->BindStorageBuffer(cmd,1,src,0,64)||!d->BindStorageBuffer(cmd,4,scratch,0,64)||
-       !d->Dispatch(cmd,4,1,1)||d->BindStorageBuffer(cmd,1,scratch,0,64)||
+       d->BindStorageBuffer(cmd,6,src,0,64)||d->BindComputeUniformBuffer(cmd,6,src)||
+       !d->BindComputeUniformBuffer(cmd,6,uniform)||!d->Dispatch(cmd,4,1,1)||d->BindStorageBuffer(cmd,1,scratch,0,64)||
        !d->BindComputePipeline(cmd,pipeline)||!d->BindStorageBuffer(cmd,1,scratch,0,64)||
-       !d->BindStorageBuffer(cmd,4,dst,0,64)||!d->Dispatch(cmd,4,1,1))return 0;
+       !d->BindStorageBuffer(cmd,4,dst,0,64)||!d->BindComputeUniformBuffer(cmd,6,uniform)||!d->Dispatch(cmd,4,1,1)||
+       d->CopyBuffer(cmd,dst,0,transfer,16,64)||d->TransitionBuffer(cmd,uniform,BufferState::CopyDestination)||
+       !d->TransitionBuffer(cmd,dst,BufferState::CopySource)||!d->TransitionBuffer(cmd,transfer,BufferState::CopyDestination)||
+       d->CopyBuffer(cmd,dst,2,transfer,16,60)||!d->CopyBuffer(cmd,dst,0,transfer,16,64)||
+       d->BeginBufferReadbackV1(transfer,0,80))return 0;
     d->EndCommandList(cmd);const auto fence=d->Submit(cmd);
-    if(!fence||!BE_WGPU_VerifyStorageBufferStart(destination,
-        static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(expected)),sizeof(expected)))return 0;
+    std::uint32_t notReady[20]{};
+    if(!fence||d->BeginBufferReadbackV1(transfer,4,80)||!d->BeginBufferReadbackV1(transfer,0,80)||
+       d->BeginBufferReadbackV1(transfer,0,80)||d->PollBufferReadbackV1(notReady,76)!=-2||
+       d->PollBufferReadbackV1(notReady,80)!=0)return 0;
     const int after=BE_WGPU_SubmittedFrames();
     // Reject stale resource and alias without changing the queue ordinal.
     d->Destroy(src);cmd=d->BeginCommandList();
     if(!cmd||!d->BindComputePipeline(cmd,pipeline)||d->BindStorageBuffer(cmd,1,src,0,64)||
        !d->BindStorageBuffer(cmd,1,scratch,0,64)||!d->BindStorageBuffer(cmd,4,scratch,0,64)||
-       d->Dispatch(cmd,4,1,1)||!d->AbortCommandList(cmd)||BE_WGPU_SubmittedFrames()!=after)return 0;
+       !d->BindComputeUniformBuffer(cmd,6,uniform)||d->Dispatch(cmd,4,1,1)||!d->AbortCommandList(cmd)||BE_WGPU_SubmittedFrames()!=after)return 0;
     gStorageProbeFirst=prior+1;gStorageProbeLast=BE_WGPU_LastResourceId();
     gStorageProbePipeline=pipelineId;gStorageProbeFence=fence;gStorageProbe=std::move(d);return 1;
 }
 EMSCRIPTEN_KEEPALIVE int BE_VerifyStorageComputePoll() {
     if(!gStorageProbe)return -1;
-    const int pipeline=BE_WGPU_PipelineValidationState(gStorageProbePipeline),bytes=BE_WGPU_VerifyBufferUpdatePoll();
-    if(pipeline<0||bytes<0){gStorageProbe.reset();return -1;}
-    if(!pipeline||!bytes||gStorageProbe->CompletedValue()<gStorageProbeFence)return 0;
-    gStorageProbe.reset();return 1;
+    const int pipeline=BE_WGPU_PipelineValidationState(gStorageProbePipeline);
+    if(pipeline<0){gStorageProbe.reset();return -1;}
+    if(!pipeline||gStorageProbe->CompletedValue()<gStorageProbeFence)return 0;
+    std::uint32_t actual[20]{};
+    const int read=gStorageProbe->PollBufferReadbackV1(actual,sizeof(actual));
+    if(read==0)return 0;
+    bool same=read==1;
+    for(std::size_t i=0;i<20&&same;++i)same=actual[i]==gStorageExpected[i];
+    gStorageProbe.reset();return same?1:-1;
 }
 EMSCRIPTEN_KEEPALIVE int BE_VerifyStorageComputeRetired() {
     if(gStorageProbe||gStorageProbeFirst<=0||gStorageProbeLast<gStorageProbeFirst)return -1;

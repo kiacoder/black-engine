@@ -55,6 +55,7 @@ public:
         // An unsubmitted frame may still reference retired handles. Discard
         // only this object's recording, then retire everything at queue tail.
         if (commandPending_) AbortOwnedRecording();
+        CancelBufferReadbackV1();
         FlushRecordedDestroys();
         buffers_.ForEachLive([](const auto& entry){Retire(Kind::Buffer,entry.shimId);});
         textures_.ForEachLive([](const auto& entry){Retire(Kind::Depth,entry.shimId);});
@@ -101,6 +102,7 @@ public:
     std::string LastError() const override { return lastError_; }
     bool SupportsStorageComputeV1() const noexcept override { return true; }
     bool SupportsStorageComputeIndirectV1() const noexcept override { return true; }
+    bool SupportsComputeUniformTransferV1() const noexcept override { return true; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
@@ -357,13 +359,13 @@ public:
         std::array<std::uint32_t,16> layout{};
         for(std::uint32_t i=0;i<entry.count;++i){
             const auto& b=desc.storageBindings[i];
-            if(b.sampledTexture2D||b.uniformBuffer||b.binding>=8||
+            if(b.sampledTexture2D||(b.uniformBuffer&&b.access!=StorageBufferAccess::ReadOnly)||b.binding>=8||
                static_cast<unsigned>(b.access)>static_cast<unsigned>(StorageBufferAccess::ReadWrite))
                 return FailHandle("CreateComputePipeline: unsupported binding");
             for(std::uint32_t j=0;j<i;++j)if(entry.layout[j].binding==b.binding)
                 return FailHandle("CreateComputePipeline: duplicate binding");
             entry.layout[i]=b;layout[i*2]=b.binding;
-            layout[i*2+1]=b.access==StorageBufferAccess::ReadOnly?0u:1u;
+            layout[i*2+1]=b.uniformBuffer?2u:b.access==StorageBufferAccess::ReadOnly?0u:1u;
         }
         const int id=BE_WGPU_CreateStorageComputePipeline(static_cast<int>(shader->shimId),
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(shader->entry.data())),shader->entryBytes,
@@ -386,6 +388,7 @@ public:
            b->updateable||!bytes||offset%256||bytes%4||offset>b->logicalBytes||bytes>b->logicalBytes-offset)
             return FailText("BindStorageBuffer: invalid handle, alignment, range or frozen bindings");
         for(std::uint32_t i=0;i<pipeline->count;++i)if(pipeline->layout[i].binding==binding){
+            if(pipeline->layout[i].uniformBuffer)return FailText("BindStorageBuffer: uniform binding requires BindComputeUniformBuffer");
             const bool read=pipeline->layout[i].access==StorageBufferAccess::ReadOnly;
             const auto allowed=static_cast<std::uint16_t>(BufferUsage::Storage) |
                 (read?static_cast<std::uint16_t>(BufferUsage::StorageReadOnly):0u);
@@ -395,18 +398,35 @@ public:
         }
         return FailText("BindStorageBuffer: unknown binding");
     }
+    bool BindComputeUniformBuffer(CommandListHandle cmd,std::uint32_t binding,BufferHandle buffer) override {
+        const auto* pipeline=computePipelines_.Get(computePipeline_);const auto* b=buffers_.Get(buffer);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||computeDispatched_||!pipeline||!b||
+           !(b->usage&static_cast<std::uint16_t>(BufferUsage::Uniform))||!b->logicalBytes||b->logicalBytes%4)
+            return FailText("BindComputeUniformBuffer: invalid whole uniform buffer");
+        for(std::uint32_t i=0;i<pipeline->count;++i)if(pipeline->layout[i].binding==binding&&pipeline->layout[i].uniformBuffer){
+            computeBindings_[i]={buffer,0,b->logicalBytes};return true;
+        }
+        return FailText("BindComputeUniformBuffer: unknown uniform binding");
+    }
     bool Dispatch(CommandListHandle cmd,std::uint32_t x,std::uint32_t y,std::uint32_t z) override {
         if(!x||!y||!z)return FailText("Dispatch: empty dimensions");
         return DispatchStorage(cmd,x,y,z,{},0);
     }
     bool TransitionBuffer(CommandListHandle cmd,BufferHandle buffer,BufferState state) override {
         auto* b=buffers_.Get(buffer);
-        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||!b||b->updateable)
-            return FailText("TransitionBuffer: invalid compute/indirect recording or resource");
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||!b)
+            return FailText("TransitionBuffer: invalid compute/transfer recording or resource");
+        if(state==BufferState::CopySource||state==BufferState::CopyDestination){
+            const auto usage=state==BufferState::CopySource?BufferUsage::CopySource:BufferUsage::CopyDestination;
+            if(!(b->usage&static_cast<std::uint16_t>(usage))||(state==BufferState::CopyDestination&&b->updateable))
+                return FailText("TransitionBuffer: copy usage or CPU-shadow ownership mismatch");
+            b->indirectEpoch=0;b->copyEpoch=recordingEpoch_;b->copyState=state;return true;
+        }
+        if(b->updateable)return FailText("TransitionBuffer: unsupported CPU-owned state");
         if(state==BufferState::IndirectArgument){
             if(!(b->usage&static_cast<std::uint16_t>(BufferUsage::IndirectArgs)))
                 return FailText("TransitionBuffer: indirect usage required");
-            b->indirectEpoch=recordingEpoch_;return true;
+            b->copyEpoch=0;b->indirectEpoch=recordingEpoch_;return true;
         }
         const bool read=state==BufferState::StorageRead;
         if(!read&&state!=BufferState::StorageWrite&&state!=BufferState::StorageReadWrite)
@@ -414,7 +434,7 @@ public:
         if(!(b->usage&(static_cast<std::uint16_t>(BufferUsage::Storage)|
             (read?static_cast<std::uint16_t>(BufferUsage::StorageReadOnly):0u))))
             return FailText("TransitionBuffer: incompatible storage usage");
-        b->indirectEpoch=0;return true;
+        b->indirectEpoch=0;b->copyEpoch=0;return true;
     }
     bool DispatchIndirect(CommandListHandle cmd,BufferHandle args,std::uint64_t offset) override {
         const auto* b=buffers_.Get(args);
@@ -446,9 +466,52 @@ public:
         if(!dispatched){
             CopyShimError();recordingFailed_=true;return false;
         }
-        for(std::uint32_t i=0;i<p->count;++i)if(p->layout[i].access!=StorageBufferAccess::ReadOnly)
-            buffers_.Get(computeBindings_[i].buffer)->indirectEpoch=0;
+        for(std::uint32_t i=0;i<p->count;++i){
+            auto* b=buffers_.Get(computeBindings_[i].buffer);
+            b->recordedUseEpoch=recordingEpoch_;
+            if(p->layout[i].access!=StorageBufferAccess::ReadOnly){b->indirectEpoch=0;b->copyEpoch=0;}
+        }
         computeDispatched_=true;return true;
+    }
+
+    bool CopyBuffer(CommandListHandle cmd,BufferHandle source,std::uint64_t sourceOffset,
+                    BufferHandle destination,std::uint64_t destinationOffset,std::uint64_t bytes) override {
+        auto* src=buffers_.Get(source);auto* dst=buffers_.Get(destination);
+        if(!ValidCommandList(cmd)||!encoderOpen_||renderRecording_||recordingFailed_||!src||!dst||source==destination||
+           src->copyEpoch!=recordingEpoch_||dst->copyEpoch!=recordingEpoch_||
+           src->copyState!=BufferState::CopySource||dst->copyState!=BufferState::CopyDestination||dst->updateable||
+           !bytes||sourceOffset%4||destinationOffset%4||bytes%4||sourceOffset>src->logicalBytes||
+           bytes>src->logicalBytes-sourceOffset||destinationOffset>dst->logicalBytes||bytes>dst->logicalBytes-destinationOffset)
+            return FailText("CopyBuffer: invalid copy state, ownership or aligned range");
+        computeRecording_=true;
+        if(!BE_WGPU_CopyBufferRange(static_cast<int>(src->shimId),static_cast<std::uint32_t>(sourceOffset),
+            static_cast<int>(dst->shimId),static_cast<std::uint32_t>(destinationOffset),static_cast<std::uint32_t>(bytes))){
+            CopyShimError();recordingFailed_=true;return false;
+        }
+        src->recordedUseEpoch=recordingEpoch_;dst->recordedUseEpoch=recordingEpoch_;return true;
+    }
+    bool BeginBufferReadbackV1(BufferHandle source,std::uint64_t offset,std::uint64_t bytes) override {
+        const auto* src=buffers_.Get(source);
+        if(!initialized_||recordingOwner_||readbackId_||!src||!(src->usage&static_cast<std::uint16_t>(BufferUsage::CopySource))||
+           !bytes||offset%4||bytes%4||bytes>16u*1024u*1024u||offset>src->logicalBytes||bytes>src->logicalBytes-offset)
+            return FailText("BeginBufferReadback: invalid range, copy usage or active request");
+        const int request=BE_WGPU_BeginBufferReadback(static_cast<int>(src->shimId),static_cast<std::uint32_t>(offset),static_cast<std::uint32_t>(bytes));
+        if(request<=0){CopyShimError();return false;}
+        readbackId_=request;readbackBytes_=static_cast<std::uint32_t>(bytes);
+        const int ordinal=BE_WGPU_SubmittedFrames();if(ordinal>0)submittedFrames_=static_cast<std::uint64_t>(ordinal);
+        return true;
+    }
+    int PollBufferReadbackV1(void* dst,std::uint64_t bytes) override {
+        if(!readbackId_||!dst||bytes!=readbackBytes_)return -2;
+        const int result=BE_WGPU_PollBufferReadback(readbackId_,
+            static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(dst)),readbackBytes_);
+        if(result==1||result==-1){readbackId_=0;readbackBytes_=0;}
+        if(result<0)CopyShimError();
+        return result;
+    }
+    void CancelBufferReadbackV1() override {
+        if(readbackId_)BE_WGPU_CancelBufferReadback(readbackId_);
+        readbackId_=0;readbackBytes_=0;
     }
 
     // --- IDevice: command encoding ------------------------------------------
@@ -745,7 +808,8 @@ private:
         std::uint32_t shimId=0,logicalBytes=0;
         bool updateable=false;
         std::uint16_t usage=0;
-        std::uint64_t recordedUseEpoch=0,indirectEpoch=0;
+        std::uint64_t recordedUseEpoch=0,indirectEpoch=0,copyEpoch=0;
+        BufferState copyState=BufferState::Undefined;
     };
     struct TextureEntry { std::uint32_t shimId = 0; };
     struct ShaderEntry {
@@ -760,6 +824,7 @@ private:
     ComputePipelineHandle computePipeline_{};
     std::array<ComputeBinding,8> computeBindings_{};
     bool computeDispatched_=false,computeRecording_=false,renderRecording_=false,renderPassActive_=false;
+    int readbackId_=0;std::uint32_t readbackBytes_=0;
 
     bool ValidCommandList(CommandListHandle handle) const {
         return initialized_ && commandPending_ && recordingOwner_==this && handle == CommandListHandle(Handle{1, 1});

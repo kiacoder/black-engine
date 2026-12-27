@@ -239,6 +239,13 @@ public:
     // Scoped GPU-generated arguments, automatic pass synchronization, ordinary
     // preview indexed draws. Not the full native modern/indirect capability.
     virtual bool SupportsStorageComputeIndirectV1() const noexcept { return false; }
+    // Explicit scoped buffer transfer and poll-based host access; no blocking.
+    virtual bool SupportsComputeUniformTransferV1() const noexcept { return false; }
+    virtual bool BeginBufferReadbackV1(BufferHandle,std::uint64_t,std::uint64_t) { return false; }
+    // 0 pending, 1 exact bytes delivered (consumed), -1 failed, -2 invalid.
+    // Invalid output span does not consume an otherwise live request.
+    virtual int PollBufferReadbackV1(void*,std::uint64_t) { return -2; }
+    virtual void CancelBufferReadbackV1() {}
     virtual bool SupportsCompute() const noexcept { return false; }
     virtual bool SupportsComputeSampledTexture2D() const noexcept { return false; }
     virtual bool SupportsStorageBuffers() const noexcept { return false; }

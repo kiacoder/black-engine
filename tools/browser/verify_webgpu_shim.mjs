@@ -581,3 +581,76 @@ assert.equal(state.snapshot,oldSnapshot);assert.equal(state.lastDrawCount,oldDra
 for(const id of [dims,drawArgs,uniform])lib.BE_WGPU_DestroyBuffer(id);
 lib.BE_WGPU_DestroyPipeline(mixedPipeline);lib.BE_WGPU_DestroyPipeline(802);
 console.log("PASS: GPU-indirect dispatch and indexed draw offsets, one mixed encoder, invalid spans, snapshot preservation");
+
+
+// Explicit uniform binding, copy-only command encoder and poll-based host
+// readback. The fake independently checks bytes and retention, while CDP
+// verifies actual GPU-generated output when a browser adapter is available.
+state.device.limits.maxUniformBufferBindingSize=4096;
+state.shaders[803]={};state.shaderStates[803]=1;
+host.HEAPU8.set(new TextEncoder().encode("transform"),4);
+host.HEAPU32.set([6,2],4);
+const uniformPipeline=lib.BE_WGPU_CreateStorageComputePipeline(803,4,9,16,1);
+assert.ok(uniformPipeline);
+await new Promise(setImmediate);
+const cpuUniform=lib.BE_WGPU_CreateUpdateableBuffer(16,4|32|64);
+const transferBuffer=lib.BE_WGPU_CreateBuffer(32,32|64);
+assert.ok(cpuUniform&&transferBuffer);
+const values=Array.from({length:16},(_,i)=>i*7+1);
+host.HEAPU8.set(values,128);
+assert.equal(lib.BE_WGPU_UpdateBufferRange(cpuUniform,0,128,16),1);
+state.buffers[transferBuffer].data.fill(0x5a);
+let boundUniform=null;
+state.device.createCommandEncoder=()=>{
+  const steps=[];
+  return {
+    beginComputePass(){return {setPipeline(){},setBindGroup(_,group){boundUniform=group.entries[0];},dispatchWorkgroups(){},end(){}};},
+    copyBufferToBuffer(src,so,dst,doff,n){steps.push(()=>dst.data.set(src.data.subarray(so,so+n),doff));},
+    finish(){return steps;}
+  };
+};
+host.HEAPU32.set([cpuUniform,0,16],12);
+assert.equal(lib.BE_WGPU_DispatchStorageCompute(uniformPipeline,48,1,1,1,1),1);
+assert.equal(boundUniform.binding,6);assert.equal(boundUniform.resource.buffer,state.buffers[cpuUniform]);
+assert.equal(lib.BE_WGPU_CopyBufferRange(cpuUniform,2,transferBuffer,8,12),0);
+assert.equal(lib.BE_WGPU_CopyBufferRange(transferBuffer,0,cpuUniform,0,16),0);
+const implicitUploadOnly=lib.BE_WGPU_CreateBuffer(32,1);
+assert.ok(implicitUploadOnly);
+assert.equal(lib.BE_WGPU_CopyBufferRange(cpuUniform,0,implicitUploadOnly,0,16),0);
+lib.BE_WGPU_DestroyBuffer(implicitUploadOnly);
+assert.equal(lib.BE_WGPU_CopyBufferRange(cpuUniform,0,transferBuffer,8,16),1);
+assert.equal(lib.BE_WGPU_BeginBufferReadback(transferBuffer,0,32),0);
+assert.ok(lib.BE_WGPU_SubmitStorageCompute());
+const expectedTransfer=[...Array(8).fill(0x5a),...values,...Array(8).fill(0x5a)];
+assert.deepEqual(Array.from(state.buffers[transferBuffer].data),expectedTransfer);
+const readbackBefore=state.submits;
+const read=lib.BE_WGPU_BeginBufferReadback(transferBuffer,0,32);
+assert.ok(read);assert.equal(state.submits,readbackBefore+1);assert.equal(state.asyncReadbackBytes,32);
+assert.equal(lib.BE_WGPU_PollBufferReadback(read,160,28),-2);
+assert.equal(lib.BE_WGPU_PollBufferReadback(read,160,32),0);
+await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_PollBufferReadback(read,160,32),1);
+assert.deepEqual(Array.from(host.HEAPU8.subarray(160,192)),expectedTransfer);
+assert.equal(lib.BE_WGPU_PollBufferReadback(read,160,32),-2);assert.equal(state.asyncReadbackBytes,0);
+const cancelled=lib.BE_WGPU_BeginBufferReadback(transferBuffer,8,16);
+assert.ok(cancelled);lib.BE_WGPU_CancelBufferReadback(cancelled);
+assert.equal(state.asyncReadbackBytes,16);
+await new Promise(setImmediate);
+assert.equal(state.asyncReadbackBytes,0);assert.equal(state.asyncReadbacks[cancelled],undefined);
+const readyCancel=lib.BE_WGPU_BeginBufferReadback(transferBuffer,0,32);
+await new Promise(setImmediate);lib.BE_WGPU_CancelBufferReadback(readyCancel);
+assert.equal(state.asyncReadbackBytes,0);assert.equal(state.asyncReadbacks[readyCancel],undefined);
+const createReadbackBuffer=state.device.createBuffer;
+state.device.createBuffer=desc=>{
+  const b=createReadbackBuffer(desc);
+  if(desc.usage&host.GPUBufferUsage.MAP_READ)b.mapAsync=()=>Promise.reject(new Error("intentional map failure"));
+  return b;
+};
+const failedRead=lib.BE_WGPU_BeginBufferReadback(transferBuffer,0,16);
+assert.ok(failedRead);await new Promise(setImmediate);
+assert.equal(lib.BE_WGPU_PollBufferReadback(failedRead,160,16),-1);
+assert.equal(state.asyncReadbacks[failedRead],undefined);assert.equal(state.asyncReadbackBytes,0);
+state.device.createBuffer=createReadbackBuffer;
+for(const id of [cpuUniform,transferBuffer])lib.BE_WGPU_DestroyBuffer(id);
+lib.BE_WGPU_DestroyPipeline(uniformPipeline);
+console.log("PASS: compute uniform binding, GPU copy ranges, exact poll delivery, pending/ready cancellation and staging accounting");

@@ -382,6 +382,7 @@ mergeInto(LibraryManager.library, {
     if (!id) return 0;
     try {
       s.buffers[id] = s.device.createBuffer({ size: sizeBytes, usage: usage });
+      if(!s.bufferUsageFlags)s.bufferUsageFlags={};s.bufferUsageFlags[id]=usageFlags;
       if (usageFlags&(8|128)) {
         if(!s.storageFlags)s.storageFlags={};
         s.storageFlags[id]=usageFlags;
@@ -705,9 +706,9 @@ mergeInto(LibraryManager.library, {
     var entries=[], seen={};
     for(var i=0;i<count;++i){
       var binding=HEAPU32[layout.start/4+i*2],access=HEAPU32[layout.start/4+i*2+1];
-      if(binding>=8||seen[binding]||access>1)return 0;
+      if(binding>=8||seen[binding]||access>2)return 0;
       seen[binding]=true;
-      entries.push({binding:binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:access?'storage':'read-only-storage'}});
+      entries.push({binding:binding,visibility:GPUShaderStage.COMPUTE,buffer:{type:access===2?'uniform':access?'storage':'read-only-storage'}});
     }
     var id=s.allocateResourceId();if(!id)return 0;
     if(!s.computeLayouts)s.computeLayouts={};
@@ -755,11 +756,14 @@ mergeInto(LibraryManager.library, {
     var bindings=[], used=[];
     for(var i=0;i<count;++i){
       var word=span.start/4+i*3,bufferId=HEAPU32[word],offset=HEAPU32[word+1],size=HEAPU32[word+2];
-      var buffer=s.buffers[bufferId], writable=layout.entries[i].buffer.type==='storage';
-      if(!buffer||s.updateableBuffers[bufferId]||!(buffer.usage&GPUBufferUsage.STORAGE)||
-         !s.storageFlags||!(s.storageFlags[bufferId]&(writable?8:136))||
-         !size||size%4||offset%device.limits.minStorageBufferOffsetAlignment||
-         size>device.limits.maxStorageBufferBindingSize||offset>buffer.size||size>buffer.size-offset||
+      var buffer=s.buffers[bufferId],kind=layout.entries[i].buffer.type,writable=kind==='storage',uniform=kind==='uniform';
+      var logical=s.updateableBuffers[bufferId]?s.updateableBuffers[bufferId].logicalBytes:buffer&&buffer.size;
+      if(!buffer||!size||size%4||offset>logical||size>logical-offset||
+         (uniform?(!(buffer.usage&GPUBufferUsage.UNIFORM)||offset!==0||
+           size>device.limits.maxUniformBufferBindingSize):
+           (s.updateableBuffers[bufferId]||!(buffer.usage&GPUBufferUsage.STORAGE)||
+            !s.storageFlags||!(s.storageFlags[bufferId]&(writable?8:136))||
+            offset%device.limits.minStorageBufferOffsetAlignment||size>device.limits.maxStorageBufferBindingSize))||
          (argsId===bufferId&&writable)||used.some(function(b){return b.id===bufferId&&(b.writable||writable);}))return 0;
       used.push({id:bufferId,writable:writable});
       bindings.push({binding:layout.entries[i].binding,resource:{buffer:buffer,offset:offset,size:size}});
@@ -773,6 +777,88 @@ mergeInto(LibraryManager.library, {
       finally{pass.end();}
       return 1;
     }catch(error){s.lastError='storage compute dispatch failed: '+String(error);return 0;}
+  },
+  BE_WGPU_CopyBufferRange__deps: ['$BE_WGPU'],
+  BE_WGPU_CopyBufferRange: function(srcId,srcOffset,dstId,dstOffset,bytes) {
+    var s=BE_WGPU,src=s.buffers[srcId],dst=s.buffers[dstId],shadow=s.updateableBuffers[srcId];
+    srcOffset=s.u32(srcOffset);dstOffset=s.u32(dstOffset);bytes=s.u32(bytes);
+    var logical=shadow?shadow.logicalBytes:src&&src.size;
+    if(s.ready!==1||!s.device||!src||!dst||src===dst||s.updateableBuffers[dstId]||
+       !(src.usage&GPUBufferUsage.COPY_SRC)||!(dst.usage&GPUBufferUsage.COPY_DST)||
+       !s.bufferUsageFlags||!(s.bufferUsageFlags[dstId]&64)||
+       !bytes||bytes%4||srcOffset%4||dstOffset%4||srcOffset>logical||bytes>logical-srcOffset||
+       dstOffset>dst.size||bytes>dst.size-dstOffset||s.pass||(s.encoder&&!s.computeRecording))return 0;
+    try{
+      if(!s.encoder){s.encoder=s.device.createCommandEncoder();s.computeRecording=true;}
+      s.encoder.copyBufferToBuffer(src,srcOffset,dst,dstOffset,bytes);return 1;
+    }catch(error){s.lastError='buffer copy failed: '+String(error);return 0;}
+  },
+  // One bounded asynchronous staging request per logical C++ device; global
+  // budget remains charged until the real GPU staging buffer is destroyed.
+  BE_WGPU_BeginBufferReadback__deps: ['$BE_WGPU'],
+  BE_WGPU_BeginBufferReadback: function(srcId,offset,bytes) {
+    var s=BE_WGPU,device=s.device,src=s.buffers[srcId],shadow=s.updateableBuffers[srcId];
+    offset=s.u32(offset);bytes=s.u32(bytes);var logical=shadow?shadow.logicalBytes:src&&src.size;
+    if(!s.asyncReadbacks){s.asyncReadbacks={};s.asyncReadbackBytes=0;}
+    if(!src||!(src.usage&GPUBufferUsage.COPY_SRC)||s.encoder||s.pass||!s.canIssueOrdinal()||
+       !bytes||bytes%4||offset%4||offset>logical||bytes>logical-offset||
+       bytes>16*1024*1024||bytes>32*1024*1024-s.asyncReadbackBytes||Object.keys(s.asyncReadbacks).length>=16)return 0;
+    var id=s.allocateResourceId();if(!id)return 0;
+    var entry={bytes:bytes,state:0,staging:null,cancelled:false,device:device};
+    s.asyncReadbacks[id]=entry;s.asyncReadbackBytes+=bytes;
+    entry.release=function(mapped,remove){
+      try{
+        if(entry.staging){if(mapped)entry.staging.unmap();entry.staging.destroy();}
+        entry.staging=null;s.asyncReadbackBytes-=bytes;
+        if(remove)delete s.asyncReadbacks[id];return true;
+      }catch(error){
+        ++s.deviceErrors;s.lastError='asynchronous staging release failed: '+String(error);
+        entry.state=-1;entry.cancelled=true;return false;
+      }
+    };
+    function fail(error){
+      entry.state=-1;s.lastError='asynchronous buffer readback failed: '+String(error);
+      if(!entry.staging){entry.release(false,entry.cancelled);return;}
+      try{
+        Promise.resolve(device.queue.onSubmittedWorkDone()).then(function(){entry.release(false,entry.cancelled);})
+          .catch(function(e){++s.deviceErrors;s.lastError='readback staging retirement unproven: '+String(e);});
+      }catch(e){++s.deviceErrors;s.lastError='readback staging retirement unproven: '+String(e);}
+    }
+    try{
+      entry.staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      var encoder=device.createCommandEncoder();encoder.copyBufferToBuffer(src,offset,entry.staging,0,bytes);
+      device.queue.submit([encoder.finish()]);s.issueOrdinal(true);
+      Promise.resolve(entry.staging.mapAsync(GPUMapMode.READ)).then(function(){
+        entry.state=1;
+        if(entry.cancelled)entry.release(true,true);
+        else if(s.device!==device){entry.state=-1;entry.release(true,false);}
+      }).catch(fail);
+      return id;
+    }catch(error){entry.cancelled=true;fail(error);return 0;}
+  },
+  BE_WGPU_PollBufferReadback__deps: ['$BE_WGPU'],
+  BE_WGPU_PollBufferReadback: function(id,dst,bytes) {
+    var s=BE_WGPU,entry=s.asyncReadbacks&&s.asyncReadbacks[id];
+    var span=s.checkedRange(dst,bytes,HEAPU8.byteLength,1);
+    if(!entry||entry.cancelled||!span||span.size!==entry.bytes)return -2;
+    if(entry.state===0)return 0;
+    if(entry.state<0){entry.cancelled=true;if(!entry.staging)delete s.asyncReadbacks[id];return -1;}
+    try{
+      var actual=new Uint8Array(entry.staging.getMappedRange());
+      if(actual.byteLength!==span.size)throw new Error('readback extent mismatch');
+      HEAPU8.set(actual,span.start);
+      return entry.release(true,true)?1:-1;
+    }catch(error){
+      s.lastError='buffer readback delivery failed: '+String(error);entry.release(true,true);return -1;
+    }
+  },
+  BE_WGPU_CancelBufferReadback__deps: ['$BE_WGPU'],
+  BE_WGPU_CancelBufferReadback: function(id) {
+    var s=BE_WGPU,entry=s.asyncReadbacks&&s.asyncReadbacks[id];
+    if(!entry||entry.cancelled)return;
+    entry.cancelled=true;
+    if(entry.state===1)entry.release(true,true);
+    else if(entry.state<0&&!entry.staging)delete s.asyncReadbacks[id];
   },
   BE_WGPU_SubmitStorageCompute__deps: ['$BE_WGPU'],
   BE_WGPU_SubmitStorageCompute: function() {
@@ -807,6 +893,7 @@ mergeInto(LibraryManager.library, {
     }
     delete BE_WGPU.uniformBindGroups[bufferId];
     if(BE_WGPU.storageFlags)delete BE_WGPU.storageFlags[bufferId];
+    if(BE_WGPU.bufferUsageFlags)delete BE_WGPU.bufferUsageFlags[bufferId];
   },
 
   BE_WGPU_DestroyShaderModule__deps: ['$BE_WGPU'],
@@ -892,7 +979,7 @@ mergeInto(LibraryManager.library, {
     var s = BE_WGPU;
     if (!Number.isInteger(first)||!Number.isInteger(last)||first<=0||last<first||last>=s.nextId) return -1;
     var count=0;
-    for (var table of [s.buffers,s.depths,s.shaders,s.pipelines])
+    for (var table of [s.buffers,s.depths,s.shaders,s.pipelines,s.asyncReadbacks||{}])
       for (var raw of Object.keys(table)) {
         var id=Number(raw);
         if (id>=first && id<=last) ++count;

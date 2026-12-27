@@ -52,6 +52,12 @@ int BE_WGPU_DispatchStorageCompute(int,std::uint32_t,std::uint32_t,std::uint32_t
 int BE_WGPU_DispatchStorageComputeIndirect(int,std::uint32_t,std::uint32_t,int,std::uint32_t){recording=true;return 1;}
 int BE_WGPU_DrawIndexedIndirect(int,std::uint32_t,std::uint32_t,int,int){return recording?1:0;}
 int BE_WGPU_SubmitStorageCompute(){return BE_WGPU_Submit();}
+int BE_WGPU_CopyBufferRange(int,std::uint32_t,int,std::uint32_t,std::uint32_t){recording=true;return 1;}
+int fakeReadback=0,fakeReady=0;
+int BE_WGPU_BeginBufferReadback(int,std::uint32_t,std::uint32_t){++issued;fakeReady=0;return fakeReadback=nextId++;}
+int BE_WGPU_PollBufferReadback(int id,std::uint32_t,std::uint32_t){if(id!=fakeReadback)return -2;if(!fakeReady)return 0;fakeReadback=0;return 1;}
+void BE_WGPU_CancelBufferReadback(int id){if(id==fakeReadback)fakeReadback=0;}
+
 int BE_WGPU_CreatePipelineStages(int vs,int fs,std::uint32_t,std::uint32_t vsBytes,std::uint32_t,std::uint32_t fsBytes){
     lastVertex=vs;lastFragment=fs;lastVertexBytes=vsBytes;lastFragmentBytes=fsBytes;
     return nextId++;
@@ -352,7 +358,38 @@ int main(){
     if(!computeDevice->Submit(computeCmd))return error("mixed compute/render submit");
     const auto otherCmd=other->BeginCommandList();
     if(!otherCmd||!other->AbortCommandList(otherCmd))return error("shared encoder owner not released");
-    other.reset();computeDevice.reset();
+    other.reset();
+    // A uniform can be CPU-owned, but may never be a copy destination.
+    ComputeStorageBindingDesc ub{6,StorageBufferAccess::ReadOnly,false,true};
+    auto uniformPipeline=computeDevice->CreateComputePipeline({cs,&ub,1});
+    BufferDesc ubd{};ubd.sizeBytes=16;ubd.usage=static_cast<std::uint16_t>(BufferUsage::Uniform)|static_cast<std::uint16_t>(BufferUsage::CopySource)|static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    ubd.residency=MemoryResidency::HostVisible;ubd.persistentMap=true;
+    auto uniformBuffer=computeDevice->CreateBuffer(ubd);
+    BufferDesc cbd{};cbd.sizeBytes=32;cbd.usage=static_cast<std::uint16_t>(BufferUsage::CopySource)|static_cast<std::uint16_t>(BufferUsage::CopyDestination);
+    auto transfer=computeDevice->CreateBuffer(cbd);
+    computeCmd=computeDevice->BeginCommandList();
+    if(!computeDevice->SupportsComputeUniformTransferV1()||!uniformPipeline||!uniformBuffer||!transfer||
+       !computeCmd||!computeDevice->BindComputePipeline(computeCmd,uniformPipeline)||
+       computeDevice->BindStorageBuffer(computeCmd,6,uniformBuffer,0,16)||
+       !computeDevice->BindComputeUniformBuffer(computeCmd,6,uniformBuffer)||!computeDevice->Dispatch(computeCmd,1,1,1)||
+       computeDevice->CopyBuffer(computeCmd,uniformBuffer,0,transfer,8,16)||
+       computeDevice->TransitionBuffer(computeCmd,uniformBuffer,BufferState::CopyDestination)||
+       !computeDevice->TransitionBuffer(computeCmd,uniformBuffer,BufferState::CopySource)||
+       !computeDevice->TransitionBuffer(computeCmd,transfer,BufferState::CopyDestination)||
+       computeDevice->CopyBuffer(computeCmd,uniformBuffer,2,transfer,8,12)||
+       !computeDevice->CopyBuffer(computeCmd,uniformBuffer,0,transfer,8,16)||
+       computeDevice->BeginBufferReadbackV1(transfer,0,32))return error("uniform and copy scope");
+    computeDevice->EndCommandList(computeCmd);if(!computeDevice->Submit(computeCmd))return error("transfer submit");
+    std::uint8_t readback[32]{};
+    if(computeDevice->BeginBufferReadbackV1(transfer,4,32)||!computeDevice->BeginBufferReadbackV1(transfer,0,32)||
+       computeDevice->BeginBufferReadbackV1(transfer,0,32)||computeDevice->PollBufferReadbackV1(readback,28)!=-2||
+       computeDevice->PollBufferReadbackV1(readback,32)!=0)return error("readback pending/invalid state");
+    fakeReady=1;
+    if(computeDevice->PollBufferReadbackV1(readback,32)!=1||computeDevice->PollBufferReadbackV1(readback,32)!=-2||
+       !computeDevice->BeginBufferReadbackV1(transfer,0,32))return error("readback consume/reuse");
+    computeDevice->CancelBufferReadbackV1();if(fakeReadback||computeDevice->PollBufferReadbackV1(readback,32)!=-2)return error("readback cancel");
+    computeDevice.reset();
+    std::cout<<"PASS: compute uniform binding, aligned GPU copy, asynchronous readback request/poll/cancel\n";
     std::cout<<"PASS: mixed compute/render recording, GPU arguments, explicit state invalidation and shared encoder ownership\n";
     std::cout<<"PASS: standalone storage compute command recording and frozen binding snapshot\n";
     std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, pre-use queue ordering/late-write rejection, invalid range/stale abort and isolated probe ownership; signed host input\n";
