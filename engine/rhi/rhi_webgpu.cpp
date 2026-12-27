@@ -62,6 +62,7 @@ public:
         pipelines_.ForEachLive([](const auto& entry){Retire(Kind::Pipeline,entry.shimId);});
         for (const int page : uniformPages_) Retire(Kind::Buffer,static_cast<std::uint32_t>(page));
         if (ownsSurface_) BE_WGPU_ReleaseSurface();
+        if (probeSurface_) BE_WGPU_ReleaseInstanceProbeSurface();
     }
 
     bool Initialize(const DeviceDesc& desc) {
@@ -79,6 +80,13 @@ public:
         return true; // uniform pages are allocated lazily on the first draw
     }
 
+    bool InitializeProbe(const DeviceDesc& desc) {
+        if(desc.surfaceWidth!=64||desc.surfaceHeight!=64||!Initialize(desc)||
+           !BE_WGPU_CreateInstanceProbeSurface(64,64))
+            return FailText("WebGPU instance probe surface unavailable");
+        probeSurface_=true;return true;
+    }
+
     // --- IDevice: identity ---------------------------------------------------
     black::rhi::Api Api() const noexcept override { return Api::WebGPU; }
     std::string_view BackendName() const noexcept override { return "WebGPU"; }
@@ -91,12 +99,17 @@ public:
     std::string_view ShaderLanguage() const noexcept override { return "wgsl"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsBufferUpdates() const noexcept override { return true; }
-    bool SupportsInstanceStream() const noexcept override { return false; }
+    bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
         if (!initialized_) return FailHandle("Device not initialized");
+        if (probeSurface_) {
+            if(desc.surfaceWidth!=width_||desc.surfaceHeight!=height_)
+                return FailHandle("CreateSwapChain: verification extent mismatch");
+            return SwapChainHandle(Handle{1,1});
+        }
         if (ownsSurface_) return FailHandle("CreateSwapChain: preview surface already owned");
         width_ = desc.surfaceWidth;
         height_ = desc.surfaceHeight;
@@ -109,7 +122,7 @@ public:
     }
 
     bool ResizeSwapChain(std::uint32_t width, std::uint32_t height) override {
-        if (!initialized_ || commandPending_ || !width || !height)
+        if (!initialized_ || probeSurface_ || commandPending_ || !width || !height)
             return FailText("ResizeSwapChain: invalid extent or open encoder");
         if (!BE_WGPU_Resize(static_cast<int>(width), static_cast<int>(height))) {
             CopyShimError();
@@ -159,7 +172,7 @@ public:
             }
         }
         try {
-            return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id),size,desc.persistentMap});
+            return buffers_.Add(BufferEntry{static_cast<std::uint32_t>(id),size,desc.persistentMap,desc.usage});
         } catch (const std::exception&) {
             Retire(Kind::Buffer,static_cast<std::uint32_t>(id));
             return FailHandle("CreateBuffer: unable to retain WebGPU buffer handle");
@@ -249,6 +262,12 @@ public:
     }
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        return CreatePreviewPipeline(desc,false);
+    }
+    PipelineHandle CreateInstancePipelineV1(const PipelineDesc& desc) override {
+        return CreatePreviewPipeline(desc,true);
+    }
+    PipelineHandle CreatePreviewPipeline(const PipelineDesc& desc,bool instanced) {
         if(desc.depthEqualV1)return FailHandle("CreatePipeline: depth equality unsupported");
         if (!initialized_) return FailHandle("Device not initialized");
         // H3.6B-007: only D3D12/Vulkan implement opt-in RGB-only writes.
@@ -273,14 +292,15 @@ public:
            desc.depthAlphaTestV1||desc.cullModeV1!=GraphicsCullModeV1::None||
            desc.blendModeV1!=GraphicsBlendModeV1::Opaque)
             return FailHandle("CreatePipeline: unsupported WebGPU preview layout or raster state");
-        const int id=BE_WGPU_CreatePipelineStages(static_cast<int>(vertex->shimId),static_cast<int>(pixel->shimId),
+        const auto create=instanced?BE_WGPU_CreateInstancePipelineStages:BE_WGPU_CreatePipelineStages;
+        const int id=create(static_cast<int>(vertex->shimId),static_cast<int>(pixel->shimId),
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(vertex->entry.data())),vertex->entryBytes,
             static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(pixel->entry.data())),pixel->entryBytes);
         if (!id) {
             CopyShimError();
             return {};
         }
-        try { return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id)}); }
+        try { return pipelines_.Add(PipelineEntry{static_cast<std::uint32_t>(id),instanced}); }
         catch(const std::exception&) {
             Retire(Kind::Pipeline,static_cast<std::uint32_t>(id));
             return FailHandle("CreatePipeline: slot allocation failed");
@@ -305,12 +325,13 @@ public:
     // --- IDevice: command encoding ------------------------------------------
     CommandListHandle BeginCommandList() override {
         if (!initialized_) return FailHandle("Device not initialized");
-        if (!ownsSurface_) return FailHandle("BeginCommandList: no owned preview surface");
+        if (!ownsSurface_&&!probeSurface_) return FailHandle("BeginCommandList: no owned preview surface");
         if (commandPending_) return FailHandle("BeginCommandList: previous recording not submitted or aborted");
         encoderOpen_ = true;
         commandPending_ = true;
         recordingFailed_ = false;
         pushConstantsValid_ = false;
+        selectedPipeline_={};instanceBuffer_={};indexBuffer_={};vertexBuffer_={};
         pushStaging_.clear();
         return CommandListHandle(Handle{1, 1});
     }
@@ -322,7 +343,8 @@ public:
         const TextureEntry* depthEntry = textures_.Get(depth);
         if (!depthEntry) return FailText("BeginRenderPass: invalid depth texture");
         const int depthId = static_cast<int>(depthEntry->shimId);
-        if (!BE_WGPU_BeginFrame(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(clearColor)), depthId,
+        const auto begin=probeSurface_?BE_WGPU_BeginInstanceProbeFrame:BE_WGPU_BeginFrame;
+        if (!begin(static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(clearColor)), depthId,
                                static_cast<int>(width_), static_cast<int>(height_))) {
             CopyShimError();
             return false;
@@ -339,7 +361,8 @@ public:
     void SetPipeline(CommandListHandle handle, PipelineHandle pipelineHandle) override {
         if (!ValidCommandList(handle)) return;
         const PipelineEntry* entry = pipelines_.Get(pipelineHandle);
-        if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; return; }
+        if (!entry) { lastError_ = "SetPipeline: invalid pipeline"; recordingFailed_=true; return; }
+        selectedPipeline_=pipelineHandle;
         BE_WGPU_SetPipeline(static_cast<int>(entry->shimId));
     }
 
@@ -356,22 +379,45 @@ public:
 
     void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
         if (!ValidCommandList(handle)) return;
-        if (stride != sizeof(float) * 6) { lastError_ = "BindVertexBuffer: fixed 24-byte layout expected"; return; }
+        if (stride != sizeof(float) * 6) { lastError_ = "BindVertexBuffer: fixed 24-byte layout expected"; recordingFailed_=true; return; }
         const BufferEntry* entry = buffers_.Get(buffer);
-        if (!entry) { lastError_ = "BindVertexBuffer: invalid handle"; return; }
+        if (!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))) {
+            lastError_ = "BindVertexBuffer: invalid handle or usage"; recordingFailed_=true; return;
+        }
+        vertexBuffer_=buffer;
         BE_WGPU_SetVertexBuffer(static_cast<int>(entry->shimId));
     }
 
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
         if (!ValidCommandList(handle)) return;
         const BufferEntry* entry = buffers_.Get(buffer);
-        if (!entry) { lastError_ = "BindIndexBuffer: invalid handle"; return; }
+        if (!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))) {
+            lastError_ = "BindIndexBuffer: invalid handle or usage"; recordingFailed_=true; return;
+        }
+        indexBuffer_=buffer;
         BE_WGPU_SetIndexBuffer(static_cast<int>(entry->shimId));
     }
 
     void DrawIndexed(CommandListHandle handle, std::uint32_t indexCount) override {
+        RecordDraw(handle,indexCount,1,0,false);
+    }
+
+    void RecordDraw(CommandListHandle handle,std::uint32_t indexCount,std::uint32_t instanceCount,
+                    std::uint32_t firstInstance,bool instanced) {
         if (!ValidCommandList(handle) || recordingFailed_) return;
-        if (!pushConstantsValid_ || indexCount == 0 ||
+        const auto* pipeline=pipelines_.Get(selectedPipeline_);
+        const auto* index=buffers_.Get(indexBuffer_);
+        const auto* vertex=buffers_.Get(vertexBuffer_);
+        const auto* instances=buffers_.Get(instanceBuffer_);
+        if(!pipeline||pipeline->instanced!=instanced||!index||!vertex||
+           static_cast<std::uint64_t>(indexCount)*4>index->logicalBytes||
+           (instanced&&(!instances||!instanceCount||firstInstance>=instances->logicalBytes/64||
+             instanceCount>instances->logicalBytes/64-firstInstance))) {
+            lastError_="DrawIndexed: invalid WebGPU pipeline, handle or instance/index range";
+            recordingFailed_=true;return;
+        }
+        if (!pushConstantsValid_ || indexCount == 0 || !instanceCount ||
+            instanceCount>static_cast<std::uint32_t>((std::numeric_limits<int>::max)()) ||
             indexCount > static_cast<std::uint32_t>((std::numeric_limits<int>::max)()) ||
             pushStaging_.size() > pushStaging_.max_size() - kPushSlotBytes) {
             lastError_ = "DrawIndexed: invalid constants or draw extent";
@@ -389,28 +435,55 @@ public:
                 recordingFailed_ = true;
                 return;
             }
-            uniformPages_.push_back(page);
+            try { uniformPages_.push_back(page); }
+            catch(const std::exception&) {
+                Retire(Kind::Buffer,static_cast<std::uint32_t>(page));
+                lastError_="DrawIndexed: uniform page allocation failed";recordingFailed_=true;return;
+            }
         }
-        pushStaging_.resize(offset + kPushSlotBytes, 0);
+        try { pushStaging_.resize(offset + kPushSlotBytes, 0); }
+        catch(const std::exception&) {
+            lastError_="DrawIndexed: uniform staging allocation failed";recordingFailed_=true;return;
+        }
         std::memcpy(pushStaging_.data() + offset, currentPushConstants_.data(),
                     currentPushConstants_.size());
-        if (!BE_WGPU_DrawIndexed(static_cast<int>(indexCount), uniformPages_[pageIndex],
-                                 static_cast<int>(pageOffset))) {
+        const bool ok=(instanced||instanceCount>1)?BE_WGPU_DrawIndexedInstanced(static_cast<int>(indexCount),
+            static_cast<int>(instanceCount),static_cast<int>(firstInstance),
+            instances?static_cast<int>(instances->shimId):0,uniformPages_[pageIndex],static_cast<int>(pageOffset))
+            :BE_WGPU_DrawIndexed(static_cast<int>(indexCount),uniformPages_[pageIndex],static_cast<int>(pageOffset));
+        if (!ok) {
             CopyShimError();
             recordingFailed_ = true;
         }
     }
 
-    void BindInstanceBuffer(CommandListHandle handle, BufferHandle, std::uint32_t) override {
+    void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
         if (!ValidCommandList(handle)) return;
+        if(!buffer){instanceBuffer_={};return;}
+        const auto* entry=buffers_.Get(buffer);
+        if(!entry||stride!=64||entry->logicalBytes<64||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))) {
+            instanceBuffer_={};recordingFailed_=true;
+            lastError_="BindInstanceBuffer: invalid WebGPU 64-byte matrix stream";return;
+        }
+        instanceBuffer_=buffer;
     }
 
     void DrawIndexedInstanced(CommandListHandle handle, std::uint32_t indexCount,
                               std::uint32_t instanceCount,
                               std::uint32_t firstInstance = 0) override {
-        if (!ValidCommandList(handle) || !instanceCount) return;
-        (void)firstInstance;
-        for (std::uint32_t i = 0; i < instanceCount; ++i) DrawIndexed(handle, indexCount);
+        if (!ValidCommandList(handle) || !instanceCount || recordingFailed_) return;
+        const auto* pipeline=pipelines_.Get(selectedPipeline_);
+        if(pipeline&&pipeline->instanced) {
+            RecordDraw(handle,indexCount,instanceCount,firstInstance,true);
+            return;
+        }
+        // Preserve the old repeat-draw fallback for an ordinary pipeline,
+        // but never silently ignore a real stream or nonzero firstInstance.
+        if(firstInstance||instanceBuffer_||!pipeline) {
+            recordingFailed_=true;lastError_="DrawIndexedInstanced: explicit WebGPU instance pipeline required";return;
+        }
+        RecordDraw(handle,indexCount,instanceCount,0,false);
     }
 
     void EndRenderPass(CommandListHandle handle) override {
@@ -509,14 +582,14 @@ private:
     enum class Kind { Buffer, Depth, Shader, Pipeline };
     struct PendingDestroy { Kind kind; std::uint32_t shimId; };
 
-    struct BufferEntry { std::uint32_t shimId = 0, logicalBytes = 0; bool updateable = false; };
+    struct BufferEntry { std::uint32_t shimId=0,logicalBytes=0; bool updateable=false; std::uint16_t usage=0; };
     struct TextureEntry { std::uint32_t shimId = 0; };
     struct ShaderEntry {
         std::uint32_t shimId=0,entryBytes=0;
         ShaderStage stage=ShaderStage::Vertex;
         std::array<char,kMaxEntryBytes> entry{};
     };
-    struct PipelineEntry { std::uint32_t shimId = 0; };
+    struct PipelineEntry { std::uint32_t shimId=0; bool instanced=false; };
 
     bool ValidCommandList(CommandListHandle handle) const {
         return initialized_ && commandPending_ && handle == CommandListHandle(Handle{1, 1});
@@ -577,6 +650,9 @@ private:
     bool encoderOpen_ = false;
     bool commandPending_ = false;
     bool ownsSurface_ = false;
+    bool probeSurface_ = false;
+    PipelineHandle selectedPipeline_{};
+    BufferHandle vertexBuffer_{},indexBuffer_{},instanceBuffer_{};
     bool recordingFailed_ = false;
     bool pushConstantsValid_ = false;
     std::array<std::uint8_t, 64> currentPushConstants_{};
@@ -602,6 +678,15 @@ std::unique_ptr<IDevice> CreateWebGPUDevice(const DeviceDesc& desc, std::string&
         return nullptr;
     }
     return device;
+}
+
+std::unique_ptr<IDevice> CreateWebGPUInstanceProbeDevice(const DeviceDesc& desc,std::string& outError) {
+    auto device=std::make_unique<WebGPUDevice>();
+    if(!device->InitializeProbe(desc)) {
+        outError=device->LastError();
+        return nullptr;
+    }
+    outError.clear();return device;
 }
 
 } // namespace black::rhi

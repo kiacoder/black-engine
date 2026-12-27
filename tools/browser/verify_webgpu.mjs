@@ -352,6 +352,25 @@ try {
     }
     const error=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(!completed || !retired || error.result?.value!==0) throw new Error("WebGPU Signal did not complete cleanly");
+    const started=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyInstanceStreamStart()",returnByValue:true});
+    if(started.result?.value!==1)throw new Error("actual WebGPU instance stream probe did not start");
+    let instancePixels=false,instanceRetired=false;
+    for(let i=0;i<60;++i){
+      await delay(50);
+      const poll=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyInstanceStreamPoll()",returnByValue:true});
+      if(poll.result?.value===1){instancePixels=true;break;}
+      if(poll.result?.value!==0)throw new Error("actual WebGPU instance pixels/pipeline failed");
+    }
+    for(let i=0;i<60&&instancePixels;++i){
+      await delay(50);
+      const poll=await send("Runtime.evaluate",{expression:"window.__be._BE_VerifyInstanceStreamRetired()",returnByValue:true});
+      if(poll.result?.value===1){instanceRetired=true;break;}
+      if(poll.result?.value!==0)throw new Error("actual WebGPU instance resources failed retirement");
+    }
+    const instanceErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
+    if(!instancePixels||!instanceRetired||instanceErrors.result?.value!==0)
+      throw new Error("actual WebGPU instance stream not qualified");
+    results.push("BE_VERIFY: PASS | actual WebGPU firstInstance 1/3 offscreen pixels, rejected range/stale recordings, zero live probe objects and surface retired");
     results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with exact 16-byte real GPU readback after aligned, unaligned and overlapping updates, zero surviving probe resources and validated independent WGSL stage pipeline");
     const capture = await send("Runtime.evaluate", {
       expression: '(() => {const m=window.__be, format=m._BE_WGPU_GetCanvasFormat(), preferred=navigator.gpu.getPreferredCanvasFormat();const before=m._BE_VerificationSnapshotCopies();const off=m._BE_SetVerificationCapture(0);m._BE_Frame(0);m._BE_Frame(0);const disabled=m._BE_VerificationSnapshotCopies();const noRead=m._BE_ReadPixel(0,0);const on=m._BE_SetVerificationCapture(1);m._BE_Frame(0);return {format,preferred,before,disabled,after:m._BE_VerificationSnapshotCopies(),off,on,noRead};})()',

@@ -99,6 +99,9 @@ int BE_WGPU_CreatePipeline(int shaderModuleId);
 int BE_WGPU_CreatePipelineStages(int vertexModuleId,int fragmentModuleId,
     std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
     std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
+int BE_WGPU_CreateInstancePipelineStages(int vertexModuleId,int fragmentModuleId,
+    std::uint32_t vertexEntryPtr,std::uint32_t vertexEntryBytes,
+    std::uint32_t fragmentEntryPtr,std::uint32_t fragmentEntryBytes);
 int BE_WGPU_LastPipelineId();
 int BE_WGPU_PipelineValidationState(int pipelineId);
 
@@ -121,6 +124,12 @@ int BE_WGPU_LiveResourcesInRange(int first,int last);
 // Begins a command encoder + render pass on the canvas texture with the given
 // clear color (4 floats at ptr) and the depth texture created earlier.
 int BE_WGPU_BeginFrame(std::uint32_t clearColorPtr, int depthId, int width, int height);
+int BE_WGPU_CreateInstanceProbeSurface(int width,int height);
+void BE_WGPU_ReleaseInstanceProbeSurface();
+int BE_WGPU_BeginInstanceProbeFrame(std::uint32_t clearColorPtr,int depthId,int width,int height);
+int BE_WGPU_VerifyInstancePixelsStart();
+int BE_WGPU_VerifyInstancePixelsPoll();
+int BE_WGPU_InstanceProbeSurfaceRetired();
 
 // Binds the pipeline and the vertex/index buffers for the current pass.
 void BE_WGPU_SetPipeline(int pipelineId);
@@ -130,6 +139,8 @@ void BE_WGPU_SetIndexBuffer(int bufferId);
 // Records one indexed draw using an explicitly identified uniform page/slot.
 // Page data is written by the device before submitting the encoder.
 int BE_WGPU_DrawIndexed(int indexCount, int uniformPageId, int offsetBytes);
+int BE_WGPU_DrawIndexedInstanced(int indexCount,int instanceCount,int firstInstance,
+                                int instanceBufferId,int uniformPageId,int offsetBytes);
 void BE_WGPU_AbortFrame();
 int BE_WGPU_LastDrawCount();
 

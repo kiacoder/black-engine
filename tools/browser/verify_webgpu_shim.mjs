@@ -8,7 +8,7 @@ const lib = {};
 const host = {
   LibraryManager: { library: lib },
   mergeInto: (dst, src) => Object.assign(dst, src),
-  GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2 },
+  GPUTextureUsage: { COPY_SRC: 1, COPY_DST: 2, RENDER_ATTACHMENT: 16 },
   GPUBufferUsage: { MAP_READ: 1, COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128 },
   GPUMapMode: { READ: 1 },
   Uint8Array, Promise, Math, TextEncoder, TextDecoder,
@@ -194,6 +194,33 @@ assert.equal(lib.BE_WGPU_LastPipelineId(),customPipeline);
 assert.equal(lib.BE_WGPU_PipelineValidationState(customPipeline),0);
 await new Promise(setImmediate);
 assert.equal(lib.BE_WGPU_PipelineValidationState(customPipeline),1);
+const instancedPipe=lib.BE_WGPU_CreateInstancePipelineStages(vs,fs,8,vn.length,32,fn.length);
+assert.ok(instancedPipe);assert.equal(createdPipeline.vertex.buffers.length,2);
+assert.equal(createdPipeline.vertex.buffers[1].arrayStride,64);
+assert.equal(createdPipeline.vertex.buffers[1].stepMode,"instance");
+assert.deepEqual(Array.from(createdPipeline.vertex.buffers[1].attributes,a=>[a.shaderLocation,a.offset,a.format]),
+  [[2,0,"float32x4"],[3,16,"float32x4"],[4,32,"float32x4"],[5,48,"float32x4"]]);
+const idraw=[],ibind=[];
+state.buffers[600]={size:256,usage:host.GPUBufferUsage.VERTEX};
+state.buffers[601]={size:4096,usage:host.GPUBufferUsage.UNIFORM};
+state.pass={setPipeline(){},setVertexBuffer(slot,b){ibind.push([slot,b]);},setBindGroup(){},
+  drawIndexed(...args){idraw.push(args);},end(){}};
+lib.BE_WGPU_SetPipeline(instancedPipe);
+assert.equal(lib.BE_WGPU_DrawIndexedInstanced(3,2,1,600,601,0),1);
+assert.equal(lib.BE_WGPU_DrawIndexedInstanced(3,1,3,600,601,256),1);
+assert.equal(lib.BE_WGPU_DrawIndexedInstanced(3,2,3,600,601,512),0);
+assert.equal(lib.BE_WGPU_DrawIndexed(3,601,512),0);
+assert.deepEqual(idraw,[[3,2,0,0,1],[3,1,0,0,3]]);
+assert.equal(ibind.length,2);assert.equal(ibind[0][0],1);assert.equal(ibind[0][1],state.buffers[600]);
+lib.BE_WGPU_SetPipeline(customPipeline);
+assert.equal(lib.BE_WGPU_DrawIndexedInstanced(3,1,0,600,601,0),0);
+assert.equal(lib.BE_WGPU_DrawIndexedInstanced(3,4,0,0,601,0),1);
+assert.deepEqual(idraw.at(-1),[3,4,0,0,0]);assert.equal(ibind.length,2);
+lib.BE_WGPU_AbortFrame();
+delete state.buffers[600];delete state.buffers[601];delete state.uniformBindGroups[601];
+await new Promise(setImmediate);assert.equal(lib.BE_WGPU_PipelineValidationState(instancedPipe),1);
+lib.BE_WGPU_DestroyPipeline(instancedPipe);assert.equal(state.pipelineInstances[instancedPipe],undefined);
+console.log("PASS: explicit instance layout, native firstInstance/count, invalid range and ordinary fallback");
 host.HEAPU8[8]=33; // '!' is not an accepted entry identifier.
 assert.equal(lib.BE_WGPU_CreatePipelineStages(vs,fs,8,vn.length,32,fn.length),0);
 lib.BE_WGPU_DestroyPipeline(customPipeline);
@@ -398,3 +425,42 @@ lib.BE_WGPU_DestroyBuffer(dynamicId);
 assert.equal(state.updateShadowBytes,previousBudget);assert.equal(state.updateableBuffers[dynamicId],undefined);
 assert.equal(lib.BE_WGPU_UpdateBufferRange(dynamicId,0,20,1),0);
 console.log("PASS: byte-range updates preserve neighbors and zero padding, reject invalid spans/usage/budget, preserve shadow on failure, exact copy verification and shadow retirement");
+
+
+// Isolated probe surface shares the same queue, never the canvas snapshot.
+// Pixel comparison and asynchronous surface destruction are independent of
+// the production readback state; this fake only checks orchestration.
+let probeTextureDestroys=0,unexpectedCopies=0;
+state.device.createTexture=desc=>({width:desc.size[0],height:desc.size[1],
+    createView(){return {};},destroy(){++probeTextureDestroys;}});
+state.depths[700]={width:64,height:64,createView(){return {};}};
+state.device.createCommandEncoder=()=>{
+  const commands=[];
+  return {beginRenderPass(){return {end(){}};},copyTextureToTexture(){++unexpectedCopies;},
+    copyTextureToBuffer(src,dst){commands.push(()=>dst.buffer.data.set(
+      src.origin.x===9?[0,0,0,255]:[0,255,0,255],dst.offset));},
+    finish(){return commands;}};
+};
+state.device.queue.submit=commands=>commands.forEach(list=>list.forEach(command=>command()));
+state.device.queue.onSubmittedWorkDone=()=>Promise.resolve();
+state.captureEnabled=true;state.snapshot={};state.snapshotReady=true;
+const oldSnapshot=state.snapshot,oldCopies=state.snapshotCopies,oldDraws=state.lastDrawCount;
+host.HEAPF32.set([0,0,0,1],1);
+assert.equal(lib.BE_WGPU_CreateInstanceProbeSurface(63,64),0);
+assert.equal(lib.BE_WGPU_CreateInstanceProbeSurface(64,64),1);
+assert.equal(lib.BE_WGPU_CreateInstanceProbeSurface(64,64),0);
+assert.equal(lib.BE_WGPU_BeginInstanceProbeFrame(4,700,64,64),1);
+lib.BE_WGPU_EndFrame();assert.ok(lib.BE_WGPU_Submit());
+assert.equal(state.snapshot,oldSnapshot);assert.equal(state.snapshotReady,true);
+assert.equal(state.snapshotCopies,oldCopies);assert.equal(state.lastDrawCount,oldDraws);
+assert.equal(unexpectedCopies,0);
+assert.equal(lib.BE_WGPU_VerifyInstancePixelsStart(),1);
+assert.equal(lib.BE_WGPU_VerifyInstancePixelsPoll(),0);
+await new Promise(setImmediate);assert.equal(lib.BE_WGPU_VerifyInstancePixelsPoll(),1);
+lib.BE_WGPU_ReleaseInstanceProbeSurface();
+assert.equal(lib.BE_WGPU_InstanceProbeSurfaceRetired(),0);assert.equal(probeTextureDestroys,0);
+await new Promise(setImmediate);assert.equal(lib.BE_WGPU_InstanceProbeSurfaceRetired(),1);
+assert.equal(probeTextureDestroys,1);assert.equal(state.probeColor,null);
+assert.equal(state.snapshot,oldSnapshot);
+delete state.depths[700];
+console.log("PASS: isolated offscreen probe queue, no canvas snapshot mutation, exact fake pixels and asynchronous surface retirement");

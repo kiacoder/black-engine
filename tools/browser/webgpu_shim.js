@@ -50,6 +50,12 @@ mergeInto(LibraryManager.library, {
     shaderStates: {},
     pipelines: {},
     pipelineStates: {},
+    pipelineInstances: {},
+    currentInstanced: false,
+    probeColor: null,
+    frameIsProbe: false,
+    probePixelsState: -2,
+    probeSurfaceRetired: 1,
     lastPipelineId: 0,
     depths: {},
     uniformLayout: null,
@@ -569,9 +575,18 @@ mergeInto(LibraryManager.library, {
     return _BE_WGPU_CreatePipelineStages(shaderModuleId,shaderModuleId,0,0,0,0);
   },
 
-  BE_WGPU_CreatePipelineStages__deps: ['$BE_WGPU'],
+  BE_WGPU_CreatePipelineStages__deps: ['$BE_WGPU','BE_WGPU_CreatePreviewPipelineStages'],
   BE_WGPU_CreatePipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes) {
+    return _BE_WGPU_CreatePreviewPipelineStages(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,0);
+  },
+  BE_WGPU_CreateInstancePipelineStages__deps: ['$BE_WGPU','BE_WGPU_CreatePreviewPipelineStages'],
+  BE_WGPU_CreateInstancePipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes) {
+    return _BE_WGPU_CreatePreviewPipelineStages(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,1);
+  },
+  BE_WGPU_CreatePreviewPipelineStages__deps: ['$BE_WGPU'],
+  BE_WGPU_CreatePreviewPipelineStages: function(vertexId,fragmentId,vertexPtr,vertexBytes,fragmentPtr,fragmentBytes,instanced) {
     var s = BE_WGPU;
+    if(instanced!==0&&instanced!==1){s.lastError='invalid preview instance layout';return 0;}
     if (s.ready !== 1) { s.lastError = 'BE_WGPU_CreatePipeline: device not ready'; return 0; }
     var vertexModule = s.shaders[vertexId], fragmentModule = s.shaders[fragmentId];
     if (!vertexModule || !fragmentModule) { s.lastError = 'BE_WGPU_CreatePipeline: invalid shader module'; return 0; }
@@ -602,6 +617,16 @@ mergeInto(LibraryManager.library, {
       });
     }
     var layout = s.uniformLayout;
+    var vertexBuffers=[{arrayStride:24,attributes:[
+      {shaderLocation:0,format:'float32x3',offset:0},
+      {shaderLocation:1,format:'float32x3',offset:12}
+    ]}];
+    if(instanced)vertexBuffers.push({arrayStride:64,stepMode:'instance',attributes:[
+      {shaderLocation:2,format:'float32x4',offset:0},
+      {shaderLocation:3,format:'float32x4',offset:16},
+      {shaderLocation:4,format:'float32x4',offset:32},
+      {shaderLocation:5,format:'float32x4',offset:48}
+    ]});
     var id = s.allocateResourceId();
     if (!id) return 0;
     s.device.pushErrorScope('validation');
@@ -611,13 +636,7 @@ mergeInto(LibraryManager.library, {
         vertex: {
           module: vertexModule,
           entryPoint: vertexEntry,
-          buffers: [{
-            arrayStride: 24,
-            attributes: [
-              { shaderLocation: 0, format: 'float32x3', offset: 0 },
-              { shaderLocation: 1, format: 'float32x3', offset: 12 },
-            ],
-          }],
+          buffers: vertexBuffers,
         },
         fragment: {
           module: fragmentModule,
@@ -633,6 +652,7 @@ mergeInto(LibraryManager.library, {
         multisample: { count: 1 },
       });
       s.pipelineStates[id] = 0;
+      s.pipelineInstances[id] = !!instanced;
       s.lastPipelineId = id;
     } catch (error) {
       s.lastError = 'createRenderPipeline failed: ' + String(error && error.message ? error.message : error);
@@ -692,6 +712,7 @@ mergeInto(LibraryManager.library, {
     var pipeline = BE_WGPU.pipelines[pipelineId];
     if (pipeline) { delete BE_WGPU.pipelines[pipelineId]; }
     delete BE_WGPU.pipelineStates[pipelineId];
+    delete BE_WGPU.pipelineInstances[pipelineId];
   },
 
   BE_WGPU_CreateDepth__deps: ['$BE_WGPU'],
@@ -773,7 +794,7 @@ mergeInto(LibraryManager.library, {
     _BE_WGPU_RetireResource(0, bufferId);
   },
 
-  BE_WGPU_BeginFrame__deps: ['$BE_WGPU'],
+  BE_WGPU_BeginFrame__deps: ['$BE_WGPU','BE_WGPU_BeginRenderFrame'],
   BE_WGPU_BeginFrame: function(clearColorPtr, depthId, width, height) {
     var s = BE_WGPU;
     if (s.ready !== 1 || !s.context || s.encoder ||
@@ -793,9 +814,18 @@ mergeInto(LibraryManager.library, {
     var g = HEAPF32[word + 1];
     var b = HEAPF32[word + 2];
     var a = HEAPF32[word + 3];
-    s.frameTexture = s.context.getCurrentTexture();
-    s.encoder = s.device.createCommandEncoder();
-    s.pass = s.encoder.beginRenderPass({
+    return _BE_WGPU_BeginRenderFrame(s.context.getCurrentTexture(),depth,r,g,b,a,0);
+  },
+
+  // Both production canvas and isolated verification use this exact encoder.
+  BE_WGPU_BeginRenderFrame__deps: ['$BE_WGPU'],
+  BE_WGPU_BeginRenderFrame: function(texture,depth,r,g,b,a,probe) {
+    var s=BE_WGPU;
+    try {
+      s.frameTexture=texture;
+      s.frameIsProbe=!!probe;
+      s.encoder = s.device.createCommandEncoder();
+      s.pass = s.encoder.beginRenderPass({
       colorAttachments: [{
         view: s.frameTexture.createView(),
         clearValue: { r: r, g: g, b: b, a: a },
@@ -810,8 +840,55 @@ mergeInto(LibraryManager.library, {
       },
     });
     s.drawIndex = 0;
-    s.currentPipeline = null;
-    return 1;
+      s.currentPipeline = null;
+      s.currentInstanced=false;
+      return 1;
+    } catch(error) {
+      s.lastError='begin render frame failed: '+String(error);
+      s.pass=null;s.encoder=null;s.frameTexture=null;s.frameIsProbe=false;
+      return 0;
+    }
+  },
+
+  BE_WGPU_CreateInstanceProbeSurface__deps: ['$BE_WGPU'],
+  BE_WGPU_CreateInstanceProbeSurface: function(width,height) {
+    var s=BE_WGPU;
+    if(s.ready!==1||!s.device||s.probeColor||s.probeSurfaceRetired!==1||s.encoder||width!==64||height!==64)return 0;
+    try {
+      s.probeColor=s.device.createTexture({size:[64,64],format:s.format,
+        usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.COPY_SRC});
+      s.probeSurfaceRetired=0;
+      return 1;
+    } catch(error){s.lastError='instance probe surface: '+String(error);return 0;}
+  },
+  BE_WGPU_ReleaseInstanceProbeSurface__deps: ['$BE_WGPU'],
+  BE_WGPU_ReleaseInstanceProbeSurface: function() {
+    var s=BE_WGPU,t=s.probeColor;
+    if(s.encoder&&s.frameIsProbe)return;
+    s.probeColor=null;
+    if(!t)return;
+    var device=s.device;
+    function fail(error){
+      s.probeSurfaceRetired=-1;s.unprovenRetirements.push(t);
+      s.lastError='instance probe surface retirement failed: '+String(error);
+    }
+    try {
+      Promise.resolve(device.queue.onSubmittedWorkDone()).then(function(){
+        t.destroy();s.probeSurfaceRetired=1;
+      }).catch(fail);
+    } catch(error){fail(error);}
+  },
+  BE_WGPU_InstanceProbeSurfaceRetired__deps: ['$BE_WGPU'],
+  BE_WGPU_InstanceProbeSurfaceRetired: function(){return BE_WGPU.probeSurfaceRetired;},
+  BE_WGPU_BeginInstanceProbeFrame__deps: ['$BE_WGPU','BE_WGPU_BeginRenderFrame'],
+  BE_WGPU_BeginInstanceProbeFrame: function(clearColorPtr,depthId,width,height) {
+    var s=BE_WGPU,depth=s.depths[depthId];
+    var span=s.checkedRange(clearColorPtr,16,HEAPF32.byteLength,4);
+    if(s.ready!==1||!s.probeColor||s.encoder||s.pass||width!==64||height!==64||
+       !depth||depth.width!==64||depth.height!==64||!span)return 0;
+    var i=span.start/4;
+    return _BE_WGPU_BeginRenderFrame(s.probeColor,depth,HEAPF32[i],HEAPF32[i+1],
+                                     HEAPF32[i+2],HEAPF32[i+3],1);
   },
 
   BE_WGPU_SetPipeline__deps: ['$BE_WGPU'],
@@ -821,6 +898,7 @@ mergeInto(LibraryManager.library, {
     if (!s.pass || !pipeline) { s.lastError = 'BE_WGPU_SetPipeline: invalid pass or pipeline'; return; }
     s.pass.setPipeline(pipeline);
     s.currentPipeline = pipeline;
+    s.currentInstanced=!!s.pipelineInstances[pipelineId];
   },
 
   BE_WGPU_SetVertexBuffer__deps: ['$BE_WGPU'],
@@ -839,18 +917,37 @@ mergeInto(LibraryManager.library, {
     s.pass.setIndexBuffer(buffer, 'uint32');
   },
 
-  BE_WGPU_DrawIndexed__deps: ['$BE_WGPU'],
+  BE_WGPU_DrawIndexed__deps: ['$BE_WGPU','BE_WGPU_RecordPreviewDraw'],
   BE_WGPU_DrawIndexed: function(indexCount, bufferId, offset) {
+    return _BE_WGPU_RecordPreviewDraw(indexCount,1,0,0,bufferId,offset);
+  },
+  BE_WGPU_DrawIndexedInstanced__deps: ['$BE_WGPU','BE_WGPU_RecordPreviewDraw'],
+  BE_WGPU_DrawIndexedInstanced: function(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset) {
+    return _BE_WGPU_RecordPreviewDraw(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset);
+  },
+  BE_WGPU_RecordPreviewDraw__deps: ['$BE_WGPU'],
+  BE_WGPU_RecordPreviewDraw: function(indexCount,instanceCount,firstInstance,instanceId,bufferId,offset) {
     var s = BE_WGPU;
     var buffer = s.buffers[bufferId];
     if (!s.pass || !s.currentPipeline || !s.uniformLayout || !buffer ||
-        indexCount <= 0 || offset < 0 ||
+        indexCount <= 0 || instanceCount<=0 || firstInstance<0 || offset < 0 ||
         offset % s.device.limits.minUniformBufferOffsetAlignment !== 0 ||
         offset + 64 > buffer.size) {
       s.lastError = 'BE_WGPU_DrawIndexed: invalid uniform page or draw state';
       return 0;
     }
+    var instanceBuffer=s.buffers[instanceId],shadow=s.updateableBuffers[instanceId];
+    if(s.currentInstanced) {
+      var records=instanceBuffer?Math.floor((shadow?shadow.logicalBytes:instanceBuffer.size)/64):0;
+      if(!instanceBuffer||!(instanceBuffer.usage&GPUBufferUsage.VERTEX)||
+         firstInstance>=records||instanceCount>records-firstInstance) {
+        s.lastError='WebGPU instance range or usage invalid';return 0;
+      }
+    } else if(instanceId||firstInstance) {
+      s.lastError='WebGPU explicit matrix pipeline required';return 0;
+    }
     try {
+      if(s.currentInstanced)s.pass.setVertexBuffer(1,instanceBuffer);
       if (!s.uniformBindGroups[bufferId]) {
         s.uniformBindGroups[bufferId] = s.device.createBindGroup({
           layout: s.uniformLayout,
@@ -858,7 +955,7 @@ mergeInto(LibraryManager.library, {
         });
       }
       s.pass.setBindGroup(0, s.uniformBindGroups[bufferId], [offset]);
-      s.pass.drawIndexed(indexCount);
+      s.pass.drawIndexed(indexCount,instanceCount,0,0,firstInstance);
       s.drawIndex++;
       return 1;
     } catch (error) {
@@ -877,6 +974,8 @@ mergeInto(LibraryManager.library, {
     s.encoder = null;
     s.frameTexture = null;
     s.currentPipeline = null;
+    s.currentInstanced=false;
+    s.frameIsProbe=false;
   },
 
   BE_WGPU_LastDrawCount__deps: ['$BE_WGPU'],
@@ -893,26 +992,29 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_Submit__deps: ['$BE_WGPU'],
   BE_WGPU_Submit: function() {
     var s = BE_WGPU;
-    if (!s.encoder || s.pass || !s.frameTexture || (s.captureEnabled && !s.snapshot)) {
+    if (!s.encoder || s.pass || !s.frameTexture || (!s.frameIsProbe && s.captureEnabled && !s.snapshot)) {
       s.lastError = 'BE_WGPU_Submit: invalid frame state'; return 0;
     }
     if (!s.canIssueOrdinal()) return 0;
     try {
-      if (s.captureEnabled) s.encoder.copyTextureToTexture(
+      if (!s.frameIsProbe && s.captureEnabled) s.encoder.copyTextureToTexture(
         { texture: s.frameTexture },
         { texture: s.snapshot },
         [s.snapshotW, s.snapshotH, 1]);
       s.device.queue.submit([s.encoder.finish()]);
-      if (s.captureEnabled) ++s.snapshotCopies;
-      s.snapshotReady = s.captureEnabled;
-      s.lastDrawCount = s.drawIndex;
+      if (!s.frameIsProbe) {
+        if(s.captureEnabled)++s.snapshotCopies;
+        s.snapshotReady=s.captureEnabled;
+        s.lastDrawCount=s.drawIndex;
+      }
     } catch (error) {
       s.lastError = 'frame submit failed: ' + String(error);
-      s.snapshotReady = false;
+      if(!s.frameIsProbe)s.snapshotReady = false;
       return 0;
     } finally {
       s.encoder = null;
       s.frameTexture = null;
+      s.frameIsProbe=false;
     }
     return s.issueOrdinal(true);
   },
@@ -937,6 +1039,41 @@ mergeInto(LibraryManager.library, {
   BE_WGPU_CompletedFrames: function() {
     return BE_WGPU.completed;
   },
+
+  // Four disjoint sample positions: record zero must be clear, records 1/2/3
+  // green. Read real offscreen texture after submission, not CPU geometry.
+  BE_WGPU_VerifyInstancePixelsStart__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyInstancePixelsStart: function() {
+    var s=BE_WGPU,device=s.device,texture=s.probeColor,staging=null;
+    if(s.ready!==1||!device||!texture||s.encoder||s.probePixelsState===0)return 0;
+    s.probePixelsState=0;
+    function fail(error){
+      s.probePixelsState=-1;s.lastError='instance pixel verification: '+String(error);
+      if(staging)s.retireDetached(staging,'instance pixel staging');
+    }
+    try {
+      staging=device.createBuffer({size:1024,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      var encoder=device.createCommandEncoder(),xs=[9,24,39,54];
+      for(var i=0;i<4;i++)encoder.copyTextureToBuffer(
+        {texture:texture,origin:{x:xs[i],y:32}},
+        {buffer:staging,offset:i*256,bytesPerRow:256,rowsPerImage:1},[1,1,1]);
+      device.queue.submit([encoder.finish()]);
+      staging.mapAsync(GPUMapMode.READ).then(function(){
+        var pixels=new Uint8Array(staging.getMappedRange()),ok=s.device===device;
+        for(var i=0;i<4&&ok;i++){
+          var o=i*256;
+          ok=pixels[o]<=5&&pixels[o+2]<=5&&pixels[o+3]>=240&&
+              (i===0?pixels[o+1]<=5:pixels[o+1]>=240);
+        }
+        staging.unmap();staging.destroy();staging=null;
+        s.probePixelsState=ok?1:-1;
+        if(!ok)s.lastError='instance probe pixels mismatched expected clear/green pattern';
+      }).catch(fail);
+      return 1;
+    } catch(error){fail(error);return 0;}
+  },
+  BE_WGPU_VerifyInstancePixelsPoll__deps: ['$BE_WGPU'],
+  BE_WGPU_VerifyInstancePixelsPoll: function(){return BE_WGPU.probePixelsState;},
 
   BE_WGPU_RequestReadback__deps: ['$BE_WGPU'],
   BE_WGPU_RequestReadback: function(x, y) {

@@ -15,7 +15,9 @@ int issued=11,completed=10,nextId=1,aborts=0,surfaceReleases=0,retireCalls=0,las
 std::uint32_t lastVertexBytes=0,lastFragmentBytes=0;
 bool recording=false,failSignal=false,failSubmit=false,failUpdate=false;
 std::uint32_t dynamicCapacity=0,writeOffset=0,writeBytes=0;
-int updateCalls=0,updateId=0;
+int updateCalls=0,updateId=0,instancePipelineCalls=0,probeReleases=0;
+struct InstanceDraw {int indexes,count,first,buffer,page,offset;};
+std::vector<InstanceDraw> instanceDraws;
 std::vector<int> freed;
 struct Retirement {int kind,id,fence;};
 std::vector<Retirement> retirements;
@@ -49,14 +51,23 @@ int BE_WGPU_CreatePipelineStages(int vs,int fs,std::uint32_t,std::uint32_t vsByt
     lastVertex=vs;lastFragment=fs;lastVertexBytes=vsBytes;lastFragmentBytes=fsBytes;
     return nextId++;
 }
+int BE_WGPU_CreateInstancePipelineStages(int vs,int fs,std::uint32_t vp,std::uint32_t vb,std::uint32_t fp,std::uint32_t fb){
+    ++instancePipelineCalls;return BE_WGPU_CreatePipelineStages(vs,fs,vp,vb,fp,fb);
+}
 void BE_WGPU_DestroyBuffer(int id){freed.push_back(id);}
 void BE_WGPU_DestroyShaderModule(int){}
 void BE_WGPU_DestroyPipeline(int){}
 int BE_WGPU_BeginFrame(std::uint32_t,int,int,int){recording=true;return 1;}
+int BE_WGPU_CreateInstanceProbeSurface(int w,int h){return w==64&&h==64;}
+void BE_WGPU_ReleaseInstanceProbeSurface(){++probeReleases;}
+int BE_WGPU_BeginInstanceProbeFrame(std::uint32_t ptr,int depth,int w,int h){return BE_WGPU_BeginFrame(ptr,depth,w,h);}
 void BE_WGPU_SetPipeline(int){}
 void BE_WGPU_SetVertexBuffer(int){}
 void BE_WGPU_SetIndexBuffer(int){}
 int BE_WGPU_DrawIndexed(int,int,int){return 1;}
+int BE_WGPU_DrawIndexedInstanced(int index,int count,int first,int buffer,int page,int offset){
+    instanceDraws.push_back({index,count,first,buffer,page,offset});return 1;
+}
 void BE_WGPU_AbortFrame(){recording=false;++aborts;}
 int BE_WGPU_LastDrawCount(){return 0;}
 void BE_WGPU_EndFrame(){}
@@ -157,7 +168,7 @@ int main(){
         return error("live buffer/depth and surface not retired at device teardown");
     auto updateDevice=CreateWebGPUDevice(desc,err);
     if(!updateDevice||!updateDevice->SupportsBufferUpdates()||updateDevice->SupportsCompletionWait()||
-       updateDevice->SupportsInstanceStream())return error("update-only capability truth");
+       !updateDevice->SupportsInstanceStream())return error("instance/update capability without synchronous wait");
     BufferDesc dynamic=bd;dynamic.sizeBytes=15;dynamic.persistentMap=true;
     const std::uint8_t payload[15]={};
     dynamic.initialData=payload;
@@ -198,5 +209,56 @@ int main(){
     updateDevice->Destroy(update);
     if(updateDevice->UpdateBuffer(update,0,payload,4)||updateCalls!=4)
         return error("stale handle accepted");
-    std::cout<<"PASS: actual C++ backend shared baseline/Signal/Submit, deferred retirement, failed submit recovery, recording/abort live surface teardown, independent shader stages and byte-range update transport/refusal; signed extents and four invalid dt values\n";
+    DeviceDesc probeDesc{};probeDesc.surfaceWidth=probeDesc.surfaceHeight=64;
+    auto inst=CreateWebGPUInstanceProbeDevice(probeDesc,err);
+    if(!inst)return error("isolated probe creation");
+    const auto probeSwap=inst->CreateSwapChain(probeDesc);
+    td.width=td.height=64;const auto probeDepth=inst->CreateTexture(td);
+    const auto ivs=inst->CreateShader(ShaderStage::Vertex,vertexCode,sizeof(vertexCode),"customVertex","wgsl");
+    const auto ifs=inst->CreateShader(ShaderStage::Pixel,fragmentCode,sizeof(fragmentCode),"customFragment","wgsl");
+    PipelineDesc ipd{};ipd.vertexShader=ivs;ipd.pixelShader=ifs;
+    const auto ip=inst->CreateInstancePipelineV1(ipd);
+    const auto ordinary=inst->CreatePipeline(ipd);
+    BufferDesc stream=bd;stream.sizeBytes=256;const auto matrices=inst->CreateBuffer(stream);
+    stream.sizeBytes=72;const auto vbuf=inst->CreateBuffer(stream);
+    stream.usage=static_cast<std::uint16_t>(BufferUsage::Index);stream.sizeBytes=12;
+    const auto ibuf=inst->CreateBuffer(stream);
+    if(!probeSwap||!probeDepth||!ip||!ordinary||!matrices||!vbuf||!ibuf||instancePipelineCalls!=1)
+        return error("instance layout fixture");
+    const auto start=[&](PipelineHandle p,BufferHandle b,std::uint32_t stride){
+        auto cmd=inst->BeginCommandList();
+        if(!cmd||!inst->BeginRenderPass(cmd,probeSwap,probeDepth,clear))return CommandListHandle{};
+        float wvp[16]{};
+        inst->SetPipeline(cmd,p);inst->SetPushConstants(cmd,wvp,sizeof(wvp));
+        inst->BindVertexBuffer(cmd,vbuf,24);inst->BindIndexBuffer(cmd,ibuf);
+        inst->BindInstanceBuffer(cmd,b,stride);return cmd;
+    };
+    auto icmd=start(ip,matrices,64);
+    if(!icmd)return error("instance command");
+    inst->DrawIndexedInstanced(icmd,3,2,1);inst->DrawIndexedInstanced(icmd,3,1,3);
+    if(instanceDraws.size()!=2||instanceDraws[0].count!=2||instanceDraws[0].first!=1||
+       instanceDraws[1].first!=3||instanceDraws[1].buffer!=instanceDraws[0].buffer||
+       instanceDraws[0].offset!=0||instanceDraws[1].offset!=256)
+        return error("native firstInstance/one-uniform-slot-per-draw transport");
+    inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
+    if(!inst->Submit(icmd))return error("valid instance frame did not submit");
+    const int beforeInvalid=issued;
+    icmd=start(ip,matrices,64);inst->DrawIndexedInstanced(icmd,3,2,3);
+    inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
+    if(inst->Submit(icmd)||issued!=beforeInvalid||instanceDraws.size()!=2)
+        return error("out of range instance read reached API");
+    icmd=start(ordinary,matrices,64);inst->DrawIndexedInstanced(icmd,3,1,0);
+    inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
+    if(inst->Submit(icmd)||instanceDraws.size()!=2)return error("ordinary pipeline accepted real stream");
+    icmd=start(ordinary,{},0);inst->DrawIndexedInstanced(icmd,3,4,0);
+    inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
+    if(!inst->Submit(icmd)||instanceDraws.size()!=3||instanceDraws[2].count!=4||instanceDraws[2].buffer!=0)
+        return error("ordinary repeat fallback did not use one native draw");
+    inst->Destroy(matrices);
+    icmd=start(ip,matrices,64);inst->DrawIndexedInstanced(icmd,3,1,0);
+    inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
+    if(inst->Submit(icmd)||instanceDraws.size()!=3)return error("stale matrix handle accepted");
+    inst.reset();
+    if(probeReleases!=1||surfaceReleases!=1)return error("probe unconfigured normal canvas");
+    std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, invalid range/stale abort and isolated probe ownership; signed host input\n";
 }

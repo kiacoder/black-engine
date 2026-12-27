@@ -60,6 +60,9 @@ std::uint64_t gQueueProbeFence = 0;
 int gQueueProbePipeline = 0;
 int gQueueProbeFirstId=0,gQueueProbeLastId=0;
 int gShaderProbeModule = 0;
+std::unique_ptr<black::rhi::IDevice> gInstanceProbeDevice;
+std::uint64_t gInstanceProbeFence=0;
+int gInstanceProbePipeline=0,gInstanceProbeFirst=0,gInstanceProbeLast=0;
 #endif
 
 constexpr const char* kBackendName =
@@ -372,6 +375,92 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyQueueSignalRetired() {
     if(gQueueProbeDevice||gQueueProbeFirstId<=0||gQueueProbeLastId<gQueueProbeFirstId)return -1;
     const int remaining=BE_WGPU_LiveResourcesInRange(gQueueProbeFirstId,gQueueProbeLastId);
     return remaining<0?-1:remaining==0?1:0;
+}
+// Render actual RHI native instancing on a bounded isolated texture on the
+// existing WebGPU device. No second canvas/context, no normal snapshot change.
+EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamStart() {
+    using namespace black::rhi;
+    if(!gRenderer||gInstanceProbeDevice)return 0;
+    const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
+    DeviceDesc desc{};desc.surfaceWidth=desc.surfaceHeight=64;
+    std::string error;auto d=CreateWebGPUInstanceProbeDevice(desc,error);
+    if(!d||!d->SupportsInstanceStream()||d->SupportsCompletionWait())return 0;
+    auto swap=d->CreateSwapChain(desc);
+    constexpr char vsText[]=
+        "struct Out{@builtin(position) pos:vec4<f32>,@location(0) color:vec3<f32>,} "
+        "@vertex fn VSInst(@location(0) p:vec3<f32>,@location(1) c:vec3<f32>,"
+        "@location(2) a:vec4<f32>,@location(3) b:vec4<f32>,@location(4) e:vec4<f32>,@location(5) f:vec4<f32>)->Out{"
+        "var o:Out;o.pos=mat4x4<f32>(a,b,e,f)*vec4<f32>(p,1.0);o.color=c;return o;}";
+    constexpr char fsText[]=
+        "@fragment fn FSInst(@location(0) c:vec3<f32>)->@location(0) vec4<f32>{return vec4<f32>(c,1.0);}";
+    auto vs=d->CreateShader(ShaderStage::Vertex,vsText,sizeof(vsText)-1,"VSInst","wgsl");
+    auto fs=d->CreateShader(ShaderStage::Pixel,fsText,sizeof(fsText)-1,"FSInst","wgsl");
+    PipelineDesc pd{};pd.vertexShader=vs;pd.pixelShader=fs;
+    pd.renderTargetFormats[0]=TextureFormat::RGBA8_Unorm;pd.depthFormat=TextureFormat::Depth32_Float;
+    auto pipeline=d->CreateInstancePipelineV1(pd);
+    const int pipelineId=BE_WGPU_LastPipelineId();
+    TextureDesc td{};td.width=td.height=64;td.format=TextureFormat::Depth32_Float;
+    td.usage=static_cast<std::uint16_t>(TextureUsage::DepthStencil);
+    auto depth=d->CreateTexture(td);
+    const float vertices[3][6]={{-.8f,-.8f,0,0,1,0},{.8f,-.8f,0,0,1,0},{0,.8f,0,0,1,0}};
+    const std::uint32_t indexes[3]={0,1,2};
+    const float xs[4]={-.70f,-.23f,.23f,.70f};
+    float matrices[4][16]{};
+    for(std::size_t i=0;i<4;++i){
+        matrices[i][0]=matrices[i][5]=.24f;matrices[i][10]=matrices[i][15]=1.f;matrices[i][12]=xs[i];
+    }
+    BufferDesc bd{};bd.sizeBytes=sizeof(vertices);bd.initialData=vertices;
+    bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    auto vertex=d->CreateBuffer(bd);
+    bd.sizeBytes=sizeof(indexes);bd.initialData=indexes;bd.usage=static_cast<std::uint16_t>(BufferUsage::Index);
+    auto index=d->CreateBuffer(bd);
+    bd.sizeBytes=sizeof(matrices);bd.initialData=matrices;bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    bd.residency=MemoryResidency::HostVisible;bd.persistentMap=true;
+    auto instance=d->CreateBuffer(bd);
+    if(!swap||!vs||!fs||!pipeline||!depth||!vertex||!index||!instance||pipelineId<=0)return 0;
+    const float updated=.26f;
+    if(!d->UpdateBuffer(instance,3*64,&updated,sizeof(updated)))return 0;
+    const float clear[4]={0,0,0,1},identity[16]={1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
+    auto begin=[&](BufferHandle stream,std::uint32_t stride){
+        auto cmd=d->BeginCommandList();
+        if(!cmd||!d->BeginRenderPass(cmd,swap,depth,clear))return CommandListHandle{};
+        d->SetPipeline(cmd,pipeline);d->SetPushConstants(cmd,identity,sizeof(identity));
+        d->BindVertexBuffer(cmd,vertex,24);d->BindIndexBuffer(cmd,index);
+        d->BindInstanceBuffer(cmd,stream,stride);return cmd;
+    };
+    auto cmd=begin(instance,64);if(!cmd)return 0;
+    d->DrawIndexedInstanced(cmd,3,2,1);d->DrawIndexedInstanced(cmd,3,1,3);
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);
+    const auto fence=d->Submit(cmd);
+    if(!fence||!BE_WGPU_VerifyInstancePixelsStart())return 0;
+    // Refused range and invalidated stream must abort only the new recording,
+    // never submit a partially valid frame or change shared queue ordinals.
+    const int after=BE_WGPU_SubmittedFrames();
+    cmd=begin(instance,64);if(!cmd)return 0;
+    d->DrawIndexedInstanced(cmd,3,2,3);
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);
+    if(d->Submit(cmd)!=0||BE_WGPU_SubmittedFrames()!=after)return 0;
+    d->Destroy(instance);
+    cmd=begin(instance,64);if(!cmd)return 0;
+    d->DrawIndexedInstanced(cmd,3,1,0);
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);
+    if(d->Submit(cmd)!=0||BE_WGPU_SubmittedFrames()!=after)return 0;
+    gInstanceProbeFirst=prior+1;gInstanceProbeLast=BE_WGPU_LastResourceId();
+    gInstanceProbePipeline=pipelineId;gInstanceProbeFence=fence;gInstanceProbeDevice=std::move(d);
+    return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamPoll() {
+    if(!gInstanceProbeDevice)return -1;
+    const int pixels=BE_WGPU_VerifyInstancePixelsPoll(), pipeline=BE_WGPU_PipelineValidationState(gInstanceProbePipeline);
+    if(pixels<0||pipeline<0){gInstanceProbeDevice.reset();return -1;}
+    if(!pixels||!pipeline||gInstanceProbeDevice->CompletedValue()<gInstanceProbeFence)return 0;
+    gInstanceProbeDevice.reset();return 1;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamRetired() {
+    if(gInstanceProbeDevice||gInstanceProbeFirst<=0||gInstanceProbeLast<gInstanceProbeFirst)return -1;
+    const auto count=BE_WGPU_LiveResourcesInRange(gInstanceProbeFirst,gInstanceProbeLast);
+    const int surface=BE_WGPU_InstanceProbeSurfaceRetired();
+    return count<0||surface<0?-1:count==0&&surface==1?1:0;
 }
 EMSCRIPTEN_KEEPALIVE int BE_DrawCount() { return BE_WGPU_LastDrawCount(); }
 

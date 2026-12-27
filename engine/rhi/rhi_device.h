@@ -218,6 +218,10 @@ public:
                                       std::uint64_t sourceSize, const char* entryPoint,
                                       const char* stageTarget) = 0;
     virtual PipelineHandle CreatePipeline(const PipelineDesc& desc) = 0;
+    // Explicit matrix-stream vertex layout for backends that require a
+    // separate pipeline layout (WebGPU preview). Default refusal does not
+    // change existing native pipelines which already include that stream.
+    virtual PipelineHandle CreateInstancePipelineV1(const PipelineDesc&) { return {}; }
     // Explicit GPU-driven path. These report complete engine RHI support, not
     // merely API-level shader capability. Default implementations refuse
     // unsupported backends. Current native implementations are D3D12/Vulkan;
