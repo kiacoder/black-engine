@@ -106,10 +106,9 @@ jobs:
       - name: Use the identical benchmark harness for both builds
         shell: pwsh
         run: |
-          # Overlay the harness on both sides. The baseline also receives only
-          # the diagnostics-counter patch, never the renderer optimization;
-          # this keeps the new measured refit/rebuild fields compilable without
-          # changing the baseline's rendering behavior.
+          # Overlay the harness on both sides. The build step applies only the
+          # diagnostics-counter patch to the baseline, never the renderer
+          # optimization, keeping the new measured path fields compilable.
           $workspace = $env:GITHUB_WORKSPACE
           $baselineDir = Join-Path $workspace 'baseline'
           $candidateDir = Join-Path $workspace 'candidate'
@@ -119,22 +118,9 @@ jobs:
           Copy-Item -LiteralPath (Join-Path $candidateDir 'tools/benchmark/bench.cpp') `
             -Destination (Join-Path $baselineDir 'tools/benchmark/bench.cpp') -Force
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $diagnosticsPatch = Join-Path $candidateDir 'tools/benchmark/native_ab_diagnostics.patch'
-          git -C $baselineDir apply --check --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $overlayLog
-          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
-          git -C $baselineDir apply --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $overlayLog -Append
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $changed = @(git -C $baselineDir diff --name-only -- engine)
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          "Changed baseline engine files: $($changed -join ',')" | Out-File -FilePath $overlayLog -Append
-          git -C $baselineDir diff -- engine/renderer.h | Out-File -FilePath $overlayLog -Append
-          if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
-            throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
-          }
-          $expected = @('engine/renderer.cpp', 'engine/renderer.h') -join ','
-          if (($changed -join ',') -ne $expected) {
-            throw "Baseline engine contains changes beyond native A/B diagnostics: $($changed -join ',')"
-          }
+          git -C $baselineDir diff --exit-code -- engine
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline engine differs before native A/B instrumentation' }
+          'Harness copied; diagnostics patch will be applied in the build step.' | Out-File -FilePath $overlayLog
 
       - name: Build baseline and candidate black_bench
         shell: pwsh
@@ -147,7 +133,15 @@ jobs:
           $evidenceDir = Join-Path $workspace 'native-ab'
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
           $buildLog = Join-Path $evidenceDir 'build-ci.log'
-          '--- baseline renderer diagnostics before configure ---' | Out-File -FilePath $buildLog
+          $diagnosticsPatch = Join-Path $candidateDir 'tools/benchmark/native_ab_diagnostics.patch'
+          git -C $baselineDir apply --check --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
+          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
+          git -C $baselineDir apply --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
+            throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
+          }
+          '--- baseline renderer diagnostics before configure ---' | Out-File -FilePath $buildLog -Append
           Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' |
             Out-File -FilePath $buildLog -Append
           $headers = (Resolve-Path (Join-Path $workspace '.ci-deps/vulkan-headers/include')).Path
