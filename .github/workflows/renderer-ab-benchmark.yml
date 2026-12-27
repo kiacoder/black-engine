@@ -138,6 +138,9 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path native-ab | Out-Null
           $buildLog = 'native-ab/build-ci.log'
+          '--- baseline renderer diagnostics before configure ---' | Out-File -FilePath $buildLog
+          Select-String -LiteralPath baseline/engine/renderer.h -Pattern 'geometryRebuildCount' |
+            Out-File -FilePath $buildLog -Append
           $headers = (Resolve-Path .ci-deps/vulkan-headers/include).Path
           $generator = 'Visual Studio 18 2026'
           cmake -S baseline -B baseline-build -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
@@ -145,6 +148,11 @@ jobs:
             2>&1 | Tee-Object -FilePath $buildLog
           $exitCode = $LASTEXITCODE
           if ($exitCode -ne 0) { exit $exitCode }
+          '--- baseline renderer diagnostics after configure ---' | Out-File -FilePath $buildLog -Append
+          Select-String -LiteralPath baseline/engine/renderer.h -Pattern 'geometryRebuildCount' |
+            Out-File -FilePath $buildLog -Append
+          '--- baseline engine diff after configure ---' | Out-File -FilePath $buildLog -Append
+          git -C baseline diff --name-only -- engine | Out-File -FilePath $buildLog -Append
           cmake --build baseline-build --config Release --parallel 2 --target black_bench `
             2>&1 | Tee-Object -FilePath $buildLog -Append
           $exitCode = $LASTEXITCODE
