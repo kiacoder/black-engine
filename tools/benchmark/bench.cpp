@@ -393,15 +393,43 @@ int main() {
     }
     black::Scene scene;
     black::EntityHandle movable;
+    struct MovingMesh { black::EntityHandle handle; black::math::Mat4 home; };
+    std::vector<MovingMesh> movingMeshes;
+    float motionScale = 1.0f;
     int meshResolution = 0;
     if (blackMeshWorkload) {
-        instances = 1;
+        if (!worldMeshMotionWorkload || black::EnvAnsi("BLACK_ENGINE_BENCH_INSTANCES").empty()) instances = 1;
         const std::string requestedResolution = black::EnvAnsi("BLACK_ENGINE_BENCH_MESH_RESOLUTION");
         meshResolution = requestedResolution.empty() ? 128 : std::atoi(requestedResolution.c_str());
         meshResolution = std::clamp(meshResolution, 8, 2300);
-        if (!CreateBlackMeshGridScene(scene, meshResolution, movable, atlasMeshWorkload)) {
-            std::fprintf(stderr, "Black-Mesh grid scene rejected at resolution %d\n", meshResolution);
+        // Keep total vertices bounded. Each moving tile owns its own mesh.
+        if (instances > 64 || static_cast<std::uint64_t>(instances) * meshResolution * meshResolution > 2300ull * 2300ull) {
+            std::fprintf(stderr, "Black-Mesh grid instance/vertex limit exceeded\n");
             return 2;
+        }
+        const int side = static_cast<int>(std::ceil(std::sqrt(static_cast<double>(instances))));
+        motionScale = 1.0f / static_cast<float>(side);
+        for (int i = 0; i < instances; ++i) {
+            black::EntityHandle handle;
+            if (!CreateBlackMeshGridScene(scene, meshResolution, handle, atlasMeshWorkload)) {
+                std::fprintf(stderr, "Black-Mesh grid scene rejected at resolution %d\n", meshResolution);
+                return 2;
+            }
+            if (i == 0) movable = handle;
+            if (!worldMeshMotionWorkload) continue;
+            black::math::Mat4 home{};
+            if (!scene.GetTransform(handle, home)) return 2;
+            if (instances > 1) {
+                home.at(0, 0) = motionScale;
+                home.at(1, 1) = motionScale;
+                home.at(2, 2) = motionScale;
+                const float center = (static_cast<float>(side) - 1.0f) * 0.5f;
+                const float spacing = 82.0f * motionScale;
+                home.at(3, 0) = (static_cast<float>(i % side) - center) * spacing;
+                home.at(3, 2) = (static_cast<float>(i / side) - center) * spacing;
+                if (!scene.UpdateTransform(handle, home)) return 2;
+            }
+            movingMeshes.push_back({handle, home});
         }
     } else if (!CreateGridScene(scene, instances, uniqueMeshes,
                                 needsMovable ? &movable : nullptr)) {
@@ -430,12 +458,18 @@ int main() {
     unsigned motionFrame = 0;
     unsigned replacementFrame = 0;
     const auto updateWorldMeshMotion = [&]() {
-        black::math::Mat4 moved{};
-        if (!scene.GetTransform(movable, moved)) return false;
         const float phase = static_cast<float>(motionFrame++) * 0.17f;
-        moved.at(3, 0) = 0.35f * std::sin(phase);
-        moved.at(3, 2) = 0.20f * std::cos(phase);
-        return scene.UpdateTransform(movable, moved);
+        for (std::size_t i = 0; i < movingMeshes.size(); ++i) {
+            const auto& mesh = movingMeshes[i];
+            auto moved = mesh.home;
+            const float objectPhase = phase + static_cast<float>(i) * 0.31f;
+            moved.at(3, 0) += 0.35f * motionScale * std::sin(objectPhase);
+            moved.at(3, 2) += 0.20f * motionScale * std::cos(objectPhase);
+            black::math::Mat4 previous{};
+            if (!scene.GetTransform(mesh.handle, previous) || previous.values == moved.values ||
+                !scene.UpdateTransform(mesh.handle, moved)) return false;
+        }
+        return movingMeshes.size() == static_cast<std::size_t>(instances);
     };
     const auto updateWorldMeshReplacement = [&]() {
         black::math::Mat4 currentWorld{};
@@ -498,6 +532,7 @@ int main() {
     // warmup boundary so the A/B validator cannot mistake earlier setup work
     // for activity in the measured frames.
     const auto measuredStartDiagnostics = renderer.Diagnostics();
+    const auto measuredStartTransformRevision = scene.TransformRevision();
 
     // Capture memory and CPU counters after setup/warmup so steady-state
     // changes are separated from device and scene initialization.
@@ -645,6 +680,7 @@ int main() {
         rendererDiagnostics.geometryRefitCount - measuredStartDiagnostics.geometryRefitCount;
     const std::uint64_t measuredRebuildCount =
         rendererDiagnostics.geometryRebuildCount - measuredStartDiagnostics.geometryRebuildCount;
+    const std::uint64_t measuredTransformUpdates = scene.TransformRevision() - measuredStartTransformRevision;
     const std::uint64_t measuredEndSerial = rendererDiagnostics.lastSubmittedSerial;
     // Extra frames force in-flight slots to complete. They are outside the CPU
     // timing window and their timestamps are excluded by the serial boundary,
@@ -765,7 +801,7 @@ int main() {
                 "\"blackMeshAtlasBuilds\":%u,\"blackMeshAtlasTransformUpdates\":%u,"
                 "\"path\":{\"gpuCullingEnabled\":%s,\"adaptiveDirect\":%s,\"sharedInstances\":%s,"
                 "\"refitCount\":%llu,\"refitCountMeasured\":%llu,\"rebuildCount\":%llu,\"rebuildCountMeasured\":%llu,\"gpuCullingClusters\":%u,\"atlasBuilds\":%u,"
-                "\"cpuGpuSceneBuildMs\":%.3f},\"timestamp\":\"%s\"}\n",
+                "\"transformUpdatesMeasured\":%llu,\"cpuGpuSceneBuildMs\":%.3f},\"timestamp\":\"%s\"}\n",
                 backendName, gpuHint.c_str(), adapter.c_str(), surfaceW, surfaceH,
                 workload.c_str(), instances, label, warmupFrames, samples.size(), coldInitMs, firstFrameMs, binaryMiB,
                 p50, p95, p99, totalP50, totalP95, totalP99,
@@ -809,6 +845,7 @@ int main() {
                 static_cast<unsigned long long>(measuredRebuildCount),
                 rendererDiagnostics.gpuCullingClusterCount,
                 rendererDiagnostics.blackMeshLodAtlasBuilds,
+                static_cast<unsigned long long>(measuredTransformUpdates),
                 static_cast<double>(rendererDiagnostics.cpuGpuSceneBuildNanoseconds) / 1000000.0,
                 timestamp);
     // Path evidence is emitted after the timed region. The CI A/B harness uses

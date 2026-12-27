@@ -2,6 +2,7 @@
 
 #include "mesh.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -131,11 +132,19 @@ inline bool TransformMeshVerticesV1(const MeshData& source,const MeshTransformV1
     if(output.size()!=source.vertices.size())return false;
     for(float value:transform.coefficients)if(!std::isfinite(value))return false;
     if(dirty) {
-        if(source.vertices.size()>std::numeric_limits<std::size_t>::max()-dirty->size()||
+        if(source.vertices.size()>dirty->max_size()-dirty->size()||
            static_cast<std::uint64_t>(source.vertices.size())>
                static_cast<std::uint64_t>(std::numeric_limits<std::uint32_t>::max())-base+1)
             return false;
-        dirty->reserve(dirty->size()+source.vertices.size());
+        const auto required=dirty->size()+source.vertices.size();
+        if(required>dirty->capacity()) {
+            // Reserve before touching output, but grow geometrically. Exact
+            // reserve on every batch would repeatedly copy all prior dirty
+            // indices when editing many small objects in one frame.
+            const auto capacity=dirty->capacity();
+            const auto growth=std::min(capacity,dirty->max_size()-capacity);
+            dirty->reserve(std::max(required,capacity+growth));
+        }
         if(copyAttributes)mesh_transform_detail::TransformMeshVerticesV1Impl<true,true>(
             source,transform,output,base,dirty);
         else mesh_transform_detail::TransformMeshVerticesV1Impl<false,true>(

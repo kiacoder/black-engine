@@ -330,6 +330,109 @@ static bool CaptureFogGallery(HWND hwnd,black::rhi::Api api,bool vk) {
     return true;
 }
 
+// Render cloud edits on one live HDR renderer against the analytic oracle,
+// with no weather, camera, or renderer reset between separate API calls.
+static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
+    using namespace black;
+    using namespace black::horizon;
+    const auto registry=MakeBuiltinWeatherRegistryV1();
+    Scene scene;
+    CloudLayerV1 original{};
+    original.id="cloud_edit_oracle";
+    original.enabled=true;
+    original.densityId=std::string(kCloudEllipsoidV1);
+    original.densityParameters={5,3,7,.8f,.18f};
+    original.lightingId=std::string(kCloudConstantLightV1);
+    original.lightingParameters={.6f,.7f,.8f};
+    original.placement.originMeters={0,0,-12};
+    original.placement.windMetersPerSecond={2,0,0};
+    auto disabled=original;
+    disabled.enabled=false;
+    FogLayerV1 noFog{};noFog.id="no_fog";
+    WeatherEnvironmentV1 weather{};
+    weather.fogLayers={noFog};weather.cloudLayers={disabled};
+    if(!scene.SetWeatherV1(weather,registry))return false;
+    Renderer renderer;
+    renderer.SetVsync(false);
+    renderer.SetVerificationReadbackEnabled(true);
+    if(warp)renderer.SetGpuHint("warp");
+    constexpr std::uint32_t w=320,h=240;
+    if(!renderer.Initialize(hwnd,w,h,api)){
+        std::cerr<<"Cloud edit init: "<<renderer.LastError()<<"\n";return false;
+    }
+    if(warp&&!renderer.IsVerifiedSoftwareAdapterV1())return false;
+    Camera camera;camera.position={0,0,3};
+    constexpr float fov=1.0471975512f;
+    renderer.SetView(camera.View());
+    renderer.SetProjection(math::PerspectiveFovRH(fov,float(w)/h,.1f,100.f));
+    if(!renderer.SetWeatherTimeSecondsV1(0.f))return false;
+    int center=0;
+    const auto verify=[&](const char* label,const CloudLayerV1& expectedCloud){
+        for(int i=0;i<4;++i)if(!renderer.Render(scene)){
+            std::cerr<<label<<" Cloud edit render: "<<renderer.LastError()<<"\n";return false;
+        }
+        std::vector<std::uint8_t> pixels;
+        if(!renderer.LastVerificationFramePixels(pixels)||pixels.size()!=std::uint64_t(w)*h*4)return false;
+        for(std::uint32_t py:{h/4,h/2,3*h/4})
+            for(std::uint32_t px:{w/4,w/2,3*w/4}){
+                const float t=std::tan(fov*.5f);
+                const float x=(2.f*(float(px)+.5f)/w-1.f)*t*float(w)/h;
+                const float y=(1.f-2.f*(float(py)+.5f)/h)*t;
+                const float len=std::sqrt(1.f+x*x+y*y);
+                WeatherHdrInputV1 in{};
+                in.ray.cameraWorldMeters={0,0,3};
+                in.ray.unitDirection={x/len,y/len,-1.f/len};
+                in.depth.backgroundDistanceMeters=100000.f;
+                in.preWeatherHdr={.025f,.035f,.055f};
+                WeatherOpticalResultV1 expected{};
+                if(!EvaluateCloudHdrReferenceV1(expectedCloud,registry,in,0,expected))return false;
+                const auto at=(std::uint64_t(py)*w+px)*4;
+                for(int ch=0;ch<3;++ch){
+                    const double hdr=expected.compositedHdr[ch];
+                    const int value=int(std::lround(255.*4*hdr/(1+4*hdr)));
+                    if(std::abs(int(pixels[at+ch])-value)>2){
+                        std::cerr<<label<<" Cloud edit mismatch "<<px<<","<<py<<" ch="<<ch
+                                 <<" actual="<<int(pixels[at+ch])<<" expected="<<value<<"\n";
+                        return false;
+                    }
+                }
+                if(px==w/2&&py==h/2)center=pixels[at];
+            }
+        std::cout<<"Cloud edit "<<label<<" centerR="<<center<<"\n";
+        return true;
+    };
+    if(!verify("disabled",disabled))return false;
+    const int sky=center;
+    if(!scene.SetCloudLayerV1(0,original,registry)||!verify("enabled",original)||center<=sky+20)return false;
+    const int baseline=center;
+    auto moved=original;
+    moved.placement.originMeters[0]=80.f;
+    if(!scene.SetCloudPlacementV1(0,moved.placement,registry)||!verify("origin",moved)||std::abs(center-sky)>2)return false;
+    auto advected=original;
+    advected.placement.timeOffsetSeconds=4.f;
+    if(!scene.SetCloudPlacementV1(0,advected.placement,registry)||!verify("wind_time",advected)||std::abs(center-sky)>2)return false;
+    auto bounded=original;
+    bounded.placement.bounded=true;
+    bounded.placement.localMinMeters={-5,-3,-7};
+    bounded.placement.localMaxMeters={5,3,0};
+    if(!scene.SetCloudPlacementV1(0,bounded.placement,registry)||!verify("bounded",bounded))return false;
+    if(!scene.SetCloudPlacementV1(0,original.placement,registry)||!verify("placement_restored",original)||std::abs(center-baseline)>2)return false;
+    auto empty=original;
+    empty.densityParameters[4]=0.f;
+    if(!scene.SetCloudDensityParametersV1(0,empty.densityParameters,registry)||!verify("density",empty)||std::abs(center-sky)>2)return false;
+    if(!scene.SetCloudDensityParametersV1(0,original.densityParameters,registry)||!verify("density_restored",original)||std::abs(center-baseline)>2)return false;
+    auto dim=original;
+    dim.lightingParameters={.1f,.2f,.3f};
+    if(!scene.SetCloudLightingParametersV1(0,dim.lightingParameters,registry)||!verify("lighting",dim)||center>=baseline-10)return false;
+    if(!scene.SetCloudLightingParametersV1(0,original.lightingParameters,registry)||!verify("lighting_restored",original)||std::abs(center-baseline)>2)return false;
+    const auto revision=scene.WeatherRevision();
+    if(scene.SetCloudDensityParametersV1(0,{},registry)||
+       scene.SetCloudPlacementV1(1,original.placement,registry)||
+       !scene.SetCloudPlacementV1(0,original.placement,registry)||
+       scene.WeatherRevision()!=revision||!verify("rollback_noop",original)||std::abs(center-baseline)>2)return false;
+    return scene.SetCloudLayerV1(0,disabled,registry)&&verify("disabled_again",disabled)&&std::abs(center-sky)<=2;
+}
+
 // H3.6B-012: actual cloud ray marching compared to exact analytic
 // ellipsoid integration, with animated authoring, bounds and scene depth.
 static bool VerifyCloudVolume(HWND hwnd,black::rhi::Api api,bool vk) {
@@ -4029,6 +4132,13 @@ int main(int argc,char** argv) {
         const bool pass=VerifySunCloud(hwnd,vk?black::rhi::Api::Vulkan:black::rhi::Api::Direct3D,vk);
         DestroyWindow(hwnd);
         std::cout<<"H3.6B-013 sun cloud "<<(pass?"PASS":"FAIL")<<"\n";
+        return pass?EXIT_SUCCESS:EXIT_FAILURE;
+    }
+    if(argc>2 && std::string(argv[2])=="cloudedit") {
+        const bool warp=argc>3&&std::string(argv[3])=="warp";
+        const bool pass=(!warp||!vk)&&VerifyCloudEdits(hwnd,vk?black::rhi::Api::Vulkan:black::rhi::Api::Direct3D,warp);
+        DestroyWindow(hwnd);
+        std::cout<<"Rendered cloud edits "<<(warp?"(verified WARP software adapter) ":"")<<(pass?"PASS":"FAIL")<<"\n";
         return pass?EXIT_SUCCESS:EXIT_FAILURE;
     }
     if(cloudMode) {

@@ -79,6 +79,40 @@ int main() {
     check(dirty==std::vector<std::uint32_t>({3,11,12,13}),
           "refit dirty indices append");
 
+    // Same shared dirty vector as Renderer::TryRefitGpuDrivenScene, with
+    // hundreds of separately moved meshes. Count capacity changes rather
+    // than timing allocation noise. Exact reservation grows on every object.
+    constexpr std::uint32_t objectCount=256;
+    std::vector<std::uint32_t> allDirty;
+    std::vector<black::MeshVertex> many(source.vertices.size()*objectCount);
+    std::uint32_t capacityChanges=0;
+    for(std::uint32_t object=0;object<objectCount;++object) {
+        auto moved=world;
+        moved.at(3,0)+=static_cast<float>(object);
+        black::mesh::MeshTransformV1 itemTransform;
+        check(black::mesh::MeshTransformV1::FromMat4(moved,itemTransform),
+              "independent object transform succeeds");
+        const auto base=object*static_cast<std::uint32_t>(source.vertices.size());
+        auto destination=std::span<black::MeshVertex>(many).subspan(base,source.vertices.size());
+        for(auto& vertex:destination)vertex.color[0]=9;
+        const auto capacity=allDirty.capacity();
+        check(black::mesh::TransformMeshVerticesV1(source,itemTransform,destination,
+                  base,&allDirty,false),"multi-object refit succeeds");
+        if(allDirty.capacity()!=capacity)++capacityChanges;
+        for(std::size_t i=0;i<destination.size();++i) {
+            const auto expected=Reference(source.vertices[i],moved);
+            check(std::memcmp(destination[i].position,expected.position,
+                      sizeof(expected.position))==0 && destination[i].color[0]==9,
+                  "multi-object refit preserves attributes and exact positions");
+        }
+    }
+    check(allDirty.size()==many.size(),"all dirty indices appended");
+    for(std::size_t i=0;i<allDirty.size();++i)
+        check(allDirty[i]==i,"multi-object dirty index order preserved");
+    check(capacityChanges<=10,"dirty capacity grows logarithmically across objects");
+    std::cout<<"Multi-object refit: "<<objectCount<<" objects, "<<capacityChanges
+             <<" dirty capacity changes\n";
+
     const auto before=output;
     const auto dirtyBefore=dirty;
     check(!black::mesh::TransformMeshVerticesV1(source,transform,

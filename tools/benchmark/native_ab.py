@@ -46,6 +46,29 @@ def speedup_percent(baseline: float, candidate: float) -> float:
     return (baseline - candidate) * 100.0 / baseline
 
 
+def paired_effects(records: dict[str, list[dict[str, Any]]], threshold: float) -> dict[str, Any]:
+    """Practical repeatability criterion, not a statistical significance test."""
+    pairs = len(records["baseline"])
+    require(pairs == len(records["candidate"]) and pairs > 0, "incomplete A/B pairing")
+    required = math.ceil(0.8 * pairs)
+    result = {}
+    for group in ("cpuRenderMs", "gpuFrameMs"):
+        result[group] = {}
+        for percentile in PERCENTILES:
+            deltas = []
+            for before, after in zip(records["baseline"], records["candidate"]):
+                require(before["ab"]["pair"] == after["ab"]["pair"], "A/B pair order mismatch")
+                deltas.append(-speedup_percent(float(before[group][percentile]), float(after[group][percentile])))
+            slower = sum(delta >= threshold for delta in deltas)
+            faster = sum(delta <= -threshold for delta in deltas)
+            status = "insufficient-pairs" if pairs < 5 else (
+                "repeated-regression" if slower >= required else
+                "repeated-improvement" if faster >= required else "mixed-or-within-threshold")
+            result[group][percentile] = {"pairDeltasPercent": deltas, "medianPercent": median(deltas),
+                "slowerPairs": slower, "fasterPairs": faster, "requiredPairs": required, "status": status}
+    return result
+
+
 def run_environment(args: argparse.Namespace) -> dict[str, str]:
     env = os.environ.copy()
     # Do not inherit test-only failure injection or an upload-mode selection.
@@ -62,7 +85,7 @@ def run_environment(args: argparse.Namespace) -> dict[str, str]:
             "BLACK_ENGINE_BENCH_FRAMES": str(args.frames),
             "BLACK_ENGINE_BENCH_MESH_RESOLUTION": str(args.resolution),
             "BLACK_ENGINE_BENCH_MESH_CAMERA": "far",
-            "BLACK_ENGINE_BENCH_INSTANCES": "1",
+            "BLACK_ENGINE_BENCH_INSTANCES": str(args.instances),
             "BLACK_ENGINE_BENCH_LABEL": "native-ab-" + args.workload,
             "BLACK_ENGINE_BENCH_VERBOSE": "0",
             "BLACK_ENGINE_FRAME_GRAPH": "0",
@@ -92,7 +115,7 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     require(record.get("warmupFrames") == args.warmup, f"{where}: warmup count mismatch")
     require(record.get("measuredFrames") == args.frames, f"{where}: measured count mismatch")
     require(record.get("meshResolution") == args.resolution, f"{where}: mesh resolution mismatch")
-    require(record.get("instances") == 1, f"{where}: world-mesh workload must have one instance")
+    require(record.get("instances") == args.instances, f"{where}: instance count mismatch")
     require(record.get("vsync") is False, f"{where}: vsync must be disabled")
     require(record.get("blackMeshCamera") == "far", f"{where}: far camera workload was not selected")
     require(record.get("blackMesh") is True, f"{where}: grid workload was not selected")
@@ -142,12 +165,14 @@ def validate_record(record: dict[str, Any], args: argparse.Namespace, side: str)
     refits = int(path.get("refitCountMeasured", -1))
     rebuilds = int(path.get("rebuildCountMeasured", -1))
     if args.workload == "world-mesh-moving":
-        require(refits >= args.frames,
+        require(path.get("transformUpdatesMeasured") == args.instances * args.frames,
+                f"{where}: not all independently moving objects updated each measured frame")
+        require(refits == args.frames,
                 f"{where}: measured incremental refit path was not exercised ({refits}/{args.frames})")
         require(rebuilds == 0, f"{where}: moving workload unexpectedly rebuilt the GPU scene {rebuilds} times")
     elif args.workload == "world-mesh-rebuild":
         require(refits == 0, f"{where}: rebuild workload unexpectedly used incremental refit")
-        require(rebuilds >= args.frames,
+        require(rebuilds == args.frames,
                 f"{where}: measured GPU scene rebuild path was not exercised ({rebuilds}/{args.frames})")
     else:
         raise RuntimeError(f"unsupported A/B workload: {args.workload}")
@@ -237,7 +262,7 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
         f"Backend: `{summary['backend']}`; GPU hint: `{summary['gpuHint']}`; workload: `{summary['workload']}`.",
         f"Adapter: `{summary['adapter']}`.",
         f"Baseline: `{summary['baselineSha']}`; candidate: `{summary['candidateSha']}`.",
-        f"Pairs: {summary['pairs']}; warmup frames: {summary['warmup']}; measured frames per run: {summary['frames']}; mesh resolution: {summary['resolution']}.",
+        f"Pairs: {summary['pairs']}; warmup frames: {summary['warmup']}; measured frames per run: {summary['frames']}; mesh resolution per object: {summary['resolution']}; objects: {summary['instances']}.",
         f"Incomplete-timestamp retries: {summary['timestampRetries']}; only exit 3 with an explicit sample mismatch was retried.",
         "",
         "CPU values are wall time around `Renderer::Render`; GPU values are Frame-scope native device timestamp frame times. They are reported separately.",
@@ -292,14 +317,22 @@ def write_markdown(summary: dict[str, Any], path: Path) -> None:
     lines.extend(
         [
             "",
-            "A single stalled run (host or software-adapter scheduling) moves the median of the "
-            "per-run percentiles while leaving the other runs unchanged, so read the ranges before "
-            "treating a p95 difference as a renderer change. These values are not hardware-GPU proof.",
+            "Overlapping per-run spreads can indicate noise, but cannot establish the cause. Use the paired evidence below; software-adapter timings are not hardware-GPU proof.",
             "",
             "Path validation: **PASS** — identical workload, explicit adapter selection, native GPU timestamps, GPU world-mesh submission, and measured-window refit/rebuild deltas were verified for every run.",
             "",
         ]
     )
+    lines.extend([
+        "Paired effects use candidate minus baseline percentages within each alternating-order pair.",
+        f"Practical repeatability threshold: {summary['effectThresholdPercent']}%; at least five pairs and 80% agreement. This is not statistical significance.",
+        "", "| Metric | Paired median change % | Slower/faster pairs | Assessment |", "|---|---:|---:|---|",
+    ])
+    for group, label in (("cpuRenderMs", "CPU"), ("gpuFrameMs", "GPU")):
+        for percentile in PERCENTILES:
+            evidence = summary["pairedEffects"][group][percentile]
+            lines.append(f"| {label} {percentile} | {evidence['medianPercent']:+.2f} | {evidence['slowerPairs']}/{evidence['fasterPairs']} of {summary['pairs']} | {evidence['status']} |")
+    lines.extend(["", f"Performance gate: **{summary['performanceGate']}**.", f"Repeated tail regression: **{summary['tailRegression']}**.", ""])
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -336,7 +369,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend", choices=("d3d12", "vulkan"), default="d3d12")
     parser.add_argument("--gpu", default="warp")
     parser.add_argument("--workload", choices=("world-mesh-moving", "world-mesh-rebuild"), default="world-mesh-moving")
-    parser.add_argument("--pairs", type=int, default=3)
+    parser.add_argument("--pairs", type=int, default=5)
+    parser.add_argument("--instances", type=int, default=1)
+    parser.add_argument("--effect-threshold-percent", type=float, default=10.0)
+    parser.add_argument("--fail-tail-regression", action="store_true")
     parser.add_argument("--warmup", type=int, default=30)
     parser.add_argument("--frames", type=int, default=120)
     parser.add_argument("--resolution", type=int, default=256)
@@ -349,6 +385,11 @@ def main(argv: list[str] | None = None) -> int:
     require(args.warmup >= 1 and args.frames >= 1, "warmup and frames must be positive")
     require(8 <= args.resolution <= 2300, "resolution must be in [8, 2300]")
     require(args.timeout >= 1, "timeout must be positive")
+    require(1 <= args.instances <= 64 and args.instances * args.resolution ** 2 <= 2300 ** 2, "invalid world-mesh instance/vertex count")
+    require(args.workload == "world-mesh-moving" or args.instances == 1, "only moving supports multiple instances")
+    require(math.isfinite(args.effect_threshold_percent) and 1 <= args.effect_threshold_percent < 100, "effect threshold must be finite and in [1, 100)")
+    if args.fail_tail_regression or args.require_improvement:
+        require(args.pairs >= 5, "performance gates require at least five A/B pairs")
     output_dir = args.output_dir.resolve()
     (output_dir / "logs").mkdir(parents=True, exist_ok=True)
     jsonl_path = output_dir / "native-ab.jsonl"
@@ -414,9 +455,14 @@ def main(argv: list[str] | None = None) -> int:
             for side_records in records.values()
             for record in side_records
         )
+        effects = paired_effects(records, args.effect_threshold_percent)
+        tail_regression = any(effects[group][metric]["status"] == "repeated-regression" for group in effects for metric in ("p95", "p99"))
+        improvement = all(effects[group]["p50"]["status"] == "repeated-improvement" for group in effects)
+        gate_failed = ((args.fail_tail_regression and tail_regression) or (args.require_improvement and not improvement))
+        performance_gate = ("fail" if gate_failed else "pass") if (args.fail_tail_regression or args.require_improvement) else "report-only"
         summary = {
             "schema": "black-engine-native-ab-v1",
-            "status": "pass",
+            "status": "fail" if gate_failed else "pass",
             "backend": args.backend,
             "gpuHint": args.gpu,
             "gpuTimestampScope": "Frame",
@@ -428,6 +474,11 @@ def main(argv: list[str] | None = None) -> int:
             "warmup": args.warmup,
             "frames": args.frames,
             "resolution": args.resolution,
+            "instances": args.instances,
+            "effectThresholdPercent": args.effect_threshold_percent,
+            "pairedEffects": effects,
+            "tailRegression": tail_regression,
+            "performanceGate": performance_gate,
             "baseline": baseline,
             "candidate": candidate,
             "candidateVsBaseline": changes,
@@ -440,11 +491,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         write_markdown(summary, output_dir / "native-ab-summary.md")
         print((output_dir / "native-ab-summary.md").read_text(encoding="utf-8"), flush=True)
-        if args.require_improvement:
-            cpu_speedup = changes["speedupPercent"]["cpuRenderMs"]["p50"]
-            gpu_speedup = changes["speedupPercent"]["gpuFrameMs"]["p50"]
-            require(cpu_speedup > 0.0 and gpu_speedup > 0.0,
-                    f"no renderer-wide speedup proven (CPU {cpu_speedup:.2f}%, GPU {gpu_speedup:.2f}%)")
+        if tail_regression:
+            print("WARNING: repeated paired tail regression; investigate before attributing to host noise.", file=sys.stderr, flush=True)
+        require(not gate_failed, "paired performance gate failed; see retained evidence")
         return 0
     except (RuntimeError, KeyError, TypeError, ValueError) as error:
         print(f"native A/B FAILED: {error}", file=sys.stderr)

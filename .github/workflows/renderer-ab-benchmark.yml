@@ -7,6 +7,7 @@ on:
       - 'cmake/**'
       - 'engine/**'
       - 'tools/benchmark/**'
+      - 'tests/test_native_ab.py'
       - '.github/workflows/renderer-ab-benchmark.yml'
   workflow_dispatch:
     inputs:
@@ -19,7 +20,7 @@ on:
         required: true
         type: string
       require_improvement:
-        description: Fail after writing evidence unless both CPU and GPU p50 improve
+        description: Require repeatable 10% CPU and GPU p50 improvement
         required: false
         default: false
         type: boolean
@@ -30,14 +31,14 @@ on:
         type: choice
         options: ['128', '256', '512', '1024']
       pairs:
-        description: Number of alternating baseline/candidate pairs
+        description: Number of alternating baseline/candidate pairs (at least 5 for timing gate)
         required: false
-        default: 3
+        default: 5
         type: number
       frames:
         description: Measured frames per executable
         required: false
-        default: 60
+        default: 120
         type: number
 
 permissions:
@@ -61,8 +62,8 @@ jobs:
       BENCH_BACKEND: ${{ matrix.backend }}
       BENCH_REQUIRE_IMPROVEMENT: ${{ github.event.inputs.require_improvement || false }}
       BENCH_RESOLUTION: ${{ github.event.inputs.resolution || '256' }}
-      BENCH_PAIRS: ${{ github.event.inputs.pairs || 3 }}
-      BENCH_FRAMES: ${{ github.event.inputs.frames || 60 }}
+      BENCH_PAIRS: ${{ github.event.inputs.pairs || 5 }}
+      BENCH_FRAMES: ${{ github.event.inputs.frames || 120 }}
     steps:
       - name: Check out candidate revision
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -72,6 +73,10 @@ jobs:
           path: candidate
           fetch-depth: 0
           persist-credentials: false
+
+      - name: Verify paired evidence policy
+        shell: pwsh
+        run: python candidate/tests/test_native_ab.py
 
       - name: Check out baseline revision
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -83,6 +88,7 @@ jobs:
           persist-credentials: false
 
       - name: Probe native Vulkan support
+        id: vulkan-preflight
         if: matrix.backend == 'vulkan'
         shell: pwsh
         run: |
@@ -107,14 +113,21 @@ jobs:
           foreach ($entry in $icdEntries) { $lines.Add("  $entry") }
           $evidenceDir = Join-Path $env:GITHUB_WORKSPACE 'native-ab'
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          if (-not $loaderPresent -or $icdEntries.Count -eq 0) {
+            $message = 'SKIPPED: no native Vulkan loader/registered ICD; no Vulkan performance or correctness result.'
+            $lines.Add($message)
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+            "## Vulkan A/B: SKIPPED" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $message | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Output "::notice::$message"
+          } else {
+            "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          }
           $lines | ForEach-Object { Write-Output $_ }
           $lines | Set-Content -LiteralPath (Join-Path $evidenceDir 'vulkan-preflight-ci.log') -Encoding utf8
-          if (-not $loaderPresent -or $icdEntries.Count -eq 0) {
-            Write-Output '::error::This runner exposes no Vulkan loader/ICD, so native Vulkan A/B cannot execute. This is an environment gap, not a renderer result; native Vulkan validation requires a GPU-capable runner.'
-            exit 1
-          }
 
       - name: Fetch pinned Vulkan headers
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           repository: KhronosGroup/Vulkan-Headers
@@ -123,6 +136,7 @@ jobs:
           persist-credentials: false
 
       - name: Record exact revisions
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
         shell: pwsh
         run: |
           $baseline = git -C baseline rev-parse HEAD
@@ -134,6 +148,7 @@ jobs:
           "Baseline=$baseline`nCandidate=$candidate"
 
       - name: Use the identical benchmark harness for both builds
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
         shell: pwsh
         run: |
           # Overlay the harness on both sides. The build step applies only the
@@ -153,6 +168,7 @@ jobs:
           'Harness copied; diagnostics patch will be applied in the build step.' | Out-File -FilePath $overlayLog
 
       - name: Build baseline and candidate black_bench
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
         shell: pwsh
         run: |
           $workspace = $env:GITHUB_WORKSPACE
@@ -196,6 +212,7 @@ jobs:
           exit $LASTEXITCODE
 
       - name: Run identical-workload native A/B pairs
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
         shell: pwsh
         run: |
           # WARP is an explicitly requested D3D12 software adapter, not hardware-GPU proof.
@@ -212,27 +229,37 @@ jobs:
             '--pairs', $env:BENCH_PAIRS,
             '--warmup', '20',
             '--frames', $env:BENCH_FRAMES,
-            '--resolution', $env:BENCH_RESOLUTION,
             '--timeout', '600',
             '--baseline-sha', $env:BASELINE_SHA,
             '--candidate-sha', $env:CANDIDATE_SHA
           )
           if ($env:BENCH_REQUIRE_IMPROVEMENT -eq 'true') { $common += '--require-improvement' }
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
-          foreach ($workload in @('world-mesh-moving', 'world-mesh-rebuild')) {
-            $output = Join-Path $evidenceDir $workload
+          $common += '--fail-tail-regression'
+          if ([int]$env:BENCH_PAIRS -lt 5) { throw 'The repeatability gate needs at least five pairs' }
+          $tileResolution = [Math]::Max(8, [int]([int]$env:BENCH_RESOLUTION / 8))
+          $workloads = @(
+            @{ label = 'world-mesh-moving'; workload = 'world-mesh-moving'; instances = 1; resolution = $env:BENCH_RESOLUTION },
+            @{ label = 'world-mesh-rebuild'; workload = 'world-mesh-rebuild'; instances = 1; resolution = $env:BENCH_RESOLUTION },
+            @{ label = 'world-mesh-moving-many'; workload = 'world-mesh-moving'; instances = 64; resolution = $tileResolution }
+          )
+          $failed = 0
+          foreach ($case in $workloads) {
+            $output = Join-Path $evidenceDir $case.label
             $arguments = @(
               (Join-Path $candidateDir 'tools/benchmark/native_ab.py'),
               '--baseline-exe', $baselineExe,
               '--candidate-exe', $candidateExe,
               '--output-dir', $output,
-              '--workload', $workload
+              '--workload', $case.workload,
+              '--instances', $case.instances,
+              '--resolution', $case.resolution
             ) + $common
-            & python @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidenceDir ($workload + '-ci.log'))
+            & python @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidenceDir ($case.label + '-ci.log'))
             $exitCode = $LASTEXITCODE
-            if ($exitCode -ne 0) { exit $exitCode }
+            if ($exitCode -ne 0) { $failed = $exitCode }
           }
-          exit $LASTEXITCODE
+          exit $failed
 
       - name: Publish A/B summaries and failure logs to the pull request
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -252,9 +279,14 @@ jobs:
               $body += "## $($file.Directory.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
             }
             $logFiles = @(Get-ChildItem -LiteralPath $evidenceDir -Filter '*-ci.log')
+            # Keep the PR comment bounded; complete logs and JSONL are
+            # retained as artifacts even when a workload or build fails.
             foreach ($file in $logFiles) {
-              $body += "## $($file.Name)`n```text`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n```n"
+              $tail = (Get-Content -LiteralPath $file.FullName -Tail 30) -join "`n"
+              if ($tail.Length -gt 2500) { $tail = $tail.Substring($tail.Length - 2500) }
+              $body += "## $($file.Name) (tail)`n" + '~~~text' + "`n" + $tail + "`n" + '~~~' + "`n"
             }
+            $body += "`nComplete logs and per-pair JSONL: see the run's retained artifacts.`n"
           }
           if ($summaryFiles.Count -eq 0 -and $logFiles.Count -eq 0) {
             $body += 'No A/B summaries or logs were produced.'
