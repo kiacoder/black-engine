@@ -331,6 +331,12 @@ try {
     results.push("BE_VERIFY: PASS | real GL buffer updates: zero-index clear, byte-index red triangle, dynamic-vertex green triangle, rejected invalid update, preserved bindings and recovered original pixels, zero RHI probe glFinish calls"+(expectedBackend==="WebGL 2.0"?"; exact 15-byte uniform readback; actual firstInstance 1/3 multi-run pixels, bad range/stride/stale handle rejection and direct draw after unbind":"; rejected R32 index above 65535"));
   }
   if (expectedBackend === "WebGPU") {
+    const auto=await send("Runtime.evaluate",{expression:'({instanced:window.__be._BE_VerifyRendererInstancing(),draws:window.__be._BE_DrawCount(),error:window.__be._BE_DeviceError()})',returnByValue:true});
+    const automatic=auto.result?.value;
+    if(!automatic||automatic.instanced!==1||automatic.error!==0||
+       (!drawProbe&&automatic.draws!==1))
+      throw new Error("actual WebGPU renderer automatic instancing not active: "+JSON.stringify(auto));
+    results.push("BE_VERIFY: PASS | actual WebGPU renderer automatic instancing, draws="+automatic.draws);
     const start = await send("Runtime.evaluate", {
       expression: "window.__be._BE_VerifyQueueSignalStart()", returnByValue:true
     });
@@ -370,7 +376,7 @@ try {
     const instanceErrors=await send("Runtime.evaluate",{expression:"window.__be._BE_DeviceError()",returnByValue:true});
     if(!instancePixels||!instanceRetired||instanceErrors.result?.value!==0)
       throw new Error("actual WebGPU instance stream not qualified");
-    results.push("BE_VERIFY: PASS | actual WebGPU firstInstance 1/3 offscreen pixels, rejected range/stale recordings, zero live probe objects and surface retired");
+    results.push("BE_VERIFY: PASS | actual WebGPU firstInstance 1/3 offscreen pixels after pre-use queue write with prior frame in flight, late-write/range/stale refusal, zero live probe objects and surface retired");
     results.push("BE_VERIFY: PASS | actual RHI Signal ordinal="+ordinal+" completed with exact 16-byte real GPU readback after aligned, unaligned and overlapping updates, zero surviving probe resources and validated independent WGSL stage pipeline");
     const capture = await send("Runtime.evaluate", {
       expression: '(() => {const m=window.__be, format=m._BE_WGPU_GetCanvasFormat(), preferred=navigator.gpu.getPreferredCanvasFormat();const before=m._BE_VerificationSnapshotCopies();const off=m._BE_SetVerificationCapture(0);m._BE_Frame(0);m._BE_Frame(0);const disabled=m._BE_VerificationSnapshotCopies();const noRead=m._BE_ReadPixel(0,0);const on=m._BE_SetVerificationCapture(1);m._BE_Frame(0);return {format,preferred,before,disabled,after:m._BE_VerificationSnapshotCopies(),off,on,noRead};})()',
@@ -388,6 +394,42 @@ try {
     }
     if(clear!==0x06090eff)throw new Error("preferred format RGBA readback mismatch: "+clear);
     results.push("BE_VERIFY: PASS | preferred "+cv.format+", zero snapshots across two play frames, opt-in capture restored exact RGBA clear pixel");
+
+    // Exercise every ring slot plus reuse, with a real scene transform edit
+    // and exact framebuffer evidence. The normal two cubes share one mesh.
+    // The draw-page and interactive-pending scenarios have different samples.
+    if(!drawProbe&&!pendingInputProbe){
+      const xy=/pixel\((\d+),(\d+)\)=/.exec(results[0]);
+      if(!xy)throw new Error("renderer instance transform sample coordinates missing");
+      const x=Number(xy[1]),y=Number(xy[2]);
+      const pixel=async()=>{
+        const query=async()=> (await send("Runtime.evaluate",{expression:"window.__be._BE_ReadPixel("+x+","+y+")",returnByValue:true})).result?.value;
+        if(await query()!==-1)throw new Error("dirty instance pixel request did not start");
+        for(let i=0;i<60;++i){await delay(50);const rgba=await query();if(rgba!==-1)return rgba;}
+        throw new Error("dirty instance pixel readback timed out");
+      };
+      const move=async phase=>(await send("Runtime.evaluate",{
+        expression:'(() => {const m=window.__be;if(m._BE_VerifyRendererMoveInstance('+phase+')!==1)return null;const uploads=[],instancing=[];for(let i=0;i<4;i++){m._BE_Frame(0);uploads.push(m._BE_VerifyRendererInstanceUpdateBytes());instancing.push(m._BE_VerifyRendererInstancing());}return {uploads,instancing,draws:m._BE_DrawCount(),error:m._BE_DeviceError(),status:m.UTF8ToString(m._BE_Status())};})()',returnByValue:true
+      })).result?.value;
+      const good=u=>u&&u.error===0&&u.draws===1&&u.status?.includes("frames rendered")&&
+        u.instancing.every(v=>v===1)&&u.uploads.slice(0,3).every(v=>v>=64)&&u.uploads[3]===0;
+      const before=await pixel();
+      if(before<0||before===0x06090eff)throw new Error("original renderer instance sample was not geometry");
+      let moved,restored,removed,after;
+      try{
+        moved=await move(1);
+        if(!good(moved))throw new Error("dirty instance upload or slot reuse failed: "+JSON.stringify(moved));
+        removed=await pixel();
+        if(removed!==0x06090eff)throw new Error("moved renderer instance did not clear original pixel: "+removed);
+      }finally{
+        restored=await move(0);
+      }
+      if(!good(restored))throw new Error("restored instance slot reuse failed: "+JSON.stringify(restored));
+      after=await pixel();
+      if(after!==before)throw new Error("restored renderer instance pixel did not match exactly: "+before+" / "+after);
+      results.push("BE_VERIFY: PASS | automatic WebGPU dirty instances: three slot uploads "+moved.uploads.join(",")+
+        ", restored "+restored.uploads.join(",")+", original pixel cleared and exactly restored, one draw");
+    }
 
   }
   if (process.env.BLACK_ENGINE_BROWSER_VERIFY_INPUT === "1") {

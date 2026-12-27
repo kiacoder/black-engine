@@ -127,6 +127,13 @@ public:
     };
     virtual bool SupportsOrderedBufferUpdatesV1() const noexcept {return false;}
     virtual bool QueueOrderedBufferUpdatesV1(const OrderedBufferUpdateV1*,std::size_t){return false;}
+    // Explicit queue-ordered CPU-owned matrix upload during recording, only
+    // before this encoder references the destination. Prior submitted draws
+    // precede the queued write; future submitted draws follow it. This is
+    // not a synchronous completion wait or a general mapped-buffer API.
+    virtual bool SupportsQueueOrderedInstanceUpdateV1() const noexcept { return false; }
+    virtual bool QueueOrderedInstanceUpdateV1(CommandListHandle,BufferHandle,std::uint64_t,
+                                              const void*,std::uint64_t) { return false; }
     virtual bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,
                               const void* data, std::uint64_t sizeBytes) = 0;
     virtual TextureHandle CreateTexture(const TextureDesc& desc) = 0;

@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "b85d429ec940fe14309d94b7d0793909b1362837",
-      "bytes": 803188,
-      "reason": "Existing large handwritten renderer; reviewed unchanged multi-actor streamed lane plus explicit WGSL fragment entry selection. Future content changes require explicit review."
+      "oid": "aae62739fcd7b8efb7d13e396348e15750f32b5e",
+      "bytes": 806023,
+      "reason": "Existing large handwritten renderer; reviewed isolated WebGPU matrix shader, explicit pipeline and pre-use queue-ordered instance ring integration. Unrelated local edits excluded. Future content changes require explicit review."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

@@ -168,7 +168,8 @@ int main(){
         return error("live buffer/depth and surface not retired at device teardown");
     auto updateDevice=CreateWebGPUDevice(desc,err);
     if(!updateDevice||!updateDevice->SupportsBufferUpdates()||updateDevice->SupportsCompletionWait()||
-       !updateDevice->SupportsInstanceStream())return error("instance/update capability without synchronous wait");
+       !updateDevice->SupportsInstanceStream()||!updateDevice->SupportsQueueOrderedInstanceUpdateV1())
+        return error("instance/update capability without synchronous wait");
     BufferDesc dynamic=bd;dynamic.sizeBytes=15;dynamic.persistentMap=true;
     const std::uint8_t payload[15]={};
     dynamic.initialData=payload;
@@ -219,7 +220,9 @@ int main(){
     PipelineDesc ipd{};ipd.vertexShader=ivs;ipd.pixelShader=ifs;
     const auto ip=inst->CreateInstancePipelineV1(ipd);
     const auto ordinary=inst->CreatePipeline(ipd);
-    BufferDesc stream=bd;stream.sizeBytes=256;const auto matrices=inst->CreateBuffer(stream);
+    BufferDesc stream=bd;stream.sizeBytes=256;stream.residency=MemoryResidency::HostVisible;stream.persistentMap=true;
+    const auto matrices=inst->CreateBuffer(stream);
+    stream.residency=MemoryResidency::DeviceLocal;stream.persistentMap=false;
     stream.sizeBytes=72;const auto vbuf=inst->CreateBuffer(stream);
     stream.usage=static_cast<std::uint16_t>(BufferUsage::Index);stream.sizeBytes=12;
     const auto ibuf=inst->CreateBuffer(stream);
@@ -233,15 +236,32 @@ int main(){
         inst->BindVertexBuffer(cmd,vbuf,24);inst->BindIndexBuffer(cmd,ibuf);
         inst->BindInstanceBuffer(cmd,b,stride);return cmd;
     };
-    auto icmd=start(ip,matrices,64);
+    auto icmd=start(ip,{},0);
     if(!icmd)return error("instance command");
+    float matrix[16]{};
+    const int preUseCalls=updateCalls;
+    if(inst->UpdateBuffer(matrices,0,matrix,64)||
+       inst->QueueOrderedInstanceUpdateV1(icmd,matrices,1,matrix,64)||
+       !inst->QueueOrderedInstanceUpdateV1(icmd,matrices,64,matrix,64)||
+       updateCalls!=preUseCalls+1||writeOffset!=64||writeBytes!=64)
+        return error("pre-use ordered matrix upload did not preserve generic pending refusal/bounds");
+    inst->BindInstanceBuffer(icmd,matrices,64);
+    if(inst->QueueOrderedInstanceUpdateV1(icmd,matrices,0,matrix,64)||updateCalls!=preUseCalls+1)
+        return error("late matrix upload altered an unsubmitted binding");
     inst->DrawIndexedInstanced(icmd,3,2,1);inst->DrawIndexedInstanced(icmd,3,1,3);
     if(instanceDraws.size()!=2||instanceDraws[0].count!=2||instanceDraws[0].first!=1||
        instanceDraws[1].first!=3||instanceDraws[1].buffer!=instanceDraws[0].buffer||
        instanceDraws[0].offset!=0||instanceDraws[1].offset!=256)
         return error("native firstInstance/one-uniform-slot-per-draw transport");
     inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
-    if(!inst->Submit(icmd))return error("valid instance frame did not submit");
+    const auto firstFence=inst->Submit(icmd);
+    if(!firstFence||inst->CompletedValue()>=firstFence)return error("expected previous frame still pending");
+    icmd=start(ip,{},0);
+    if(!icmd||!inst->QueueOrderedInstanceUpdateV1(icmd,matrices,192,matrix,64)||
+       updateCalls!=preUseCalls+2||writeOffset!=192)
+        return error("queue-ordered reuse refused prior in-flight frame");
+    inst->BindInstanceBuffer(icmd,matrices,64);
+    if(!inst->AbortCommandList(icmd))return error("ordered recording abort");
     const int beforeInvalid=issued;
     icmd=start(ip,matrices,64);inst->DrawIndexedInstanced(icmd,3,2,3);
     inst->EndRenderPass(icmd);inst->EndCommandList(icmd);
@@ -260,5 +280,5 @@ int main(){
     if(inst->Submit(icmd)||instanceDraws.size()!=3)return error("stale matrix handle accepted");
     inst.reset();
     if(probeReleases!=1||surfaceReleases!=1)return error("probe unconfigured normal canvas");
-    std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, invalid range/stale abort and isolated probe ownership; signed host input\n";
+    std::cout<<"PASS: actual C++ backend shared queue/retirement, independent stages, byte ranges, explicit instance pipeline, firstInstance native transport, pre-use queue ordering/late-write rejection, invalid range/stale abort and isolated probe ownership; signed host input\n";
 }

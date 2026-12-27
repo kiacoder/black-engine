@@ -101,6 +101,7 @@ public:
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return false; }
+    bool SupportsQueueOrderedInstanceUpdateV1() const noexcept override { return true; }
 
     // --- IDevice: swap chain -------------------------------------------------
     SwapChainHandle CreateSwapChain(const DeviceDesc& desc) override {
@@ -181,11 +182,28 @@ public:
 
     bool UpdateBuffer(BufferHandle handle, std::uint64_t offset, const void* data,
                       std::uint64_t bytes) override {
+        if (commandPending_)
+            return FailText("UpdateBuffer: complete or abort the pending recording first");
+        return WriteUpdateableBuffer(handle,offset,data,bytes);
+    }
+
+    bool QueueOrderedInstanceUpdateV1(CommandListHandle command,BufferHandle handle,
+                                     std::uint64_t offset,const void* data,std::uint64_t bytes) override {
+        const auto* entry=buffers_.Get(handle);
+        if(!ValidCommandList(command)||!encoderOpen_||recordingFailed_||
+           !entry||!entry->updateable||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))||
+           offset%64||bytes%64||entry->recordedUseEpoch==recordingEpoch_)
+            return FailText("QueueOrderedInstanceUpdate: requires unused updateable matrix stream in open recording");
+        // Queue writes cannot overwrite earlier submitted reads. Refuse after
+        // any binding in this encoder, because writes precede its submission.
+        return WriteUpdateableBuffer(handle,offset,data,bytes);
+    }
+
+    bool WriteUpdateableBuffer(BufferHandle handle,std::uint64_t offset,const void* data,std::uint64_t bytes) {
         const auto* entry = buffers_.Get(handle);
         if (!entry || !entry->updateable)
             return FailText("UpdateBuffer: invalid or non-updateable WebGPU buffer");
-        if (commandPending_)
-            return FailText("UpdateBuffer: complete or abort the pending recording first");
         if (!data || !bytes || offset > entry->logicalBytes ||
             bytes > entry->logicalBytes - offset)
             return FailText("UpdateBuffer: invalid byte range");
@@ -327,6 +345,9 @@ public:
         if (!initialized_) return FailHandle("Device not initialized");
         if (!ownsSurface_&&!probeSurface_) return FailHandle("BeginCommandList: no owned preview surface");
         if (commandPending_) return FailHandle("BeginCommandList: previous recording not submitted or aborted");
+        if(recordingEpoch_==(std::numeric_limits<std::uint64_t>::max)())
+            return FailHandle("BeginCommandList: recording epoch exhausted");
+        ++recordingEpoch_;
         encoderOpen_ = true;
         commandPending_ = true;
         recordingFailed_ = false;
@@ -380,20 +401,22 @@ public:
     void BindVertexBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
         if (!ValidCommandList(handle)) return;
         if (stride != sizeof(float) * 6) { lastError_ = "BindVertexBuffer: fixed 24-byte layout expected"; recordingFailed_=true; return; }
-        const BufferEntry* entry = buffers_.Get(buffer);
+        BufferEntry* entry = buffers_.Get(buffer);
         if (!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))) {
             lastError_ = "BindVertexBuffer: invalid handle or usage"; recordingFailed_=true; return;
         }
+        entry->recordedUseEpoch=recordingEpoch_;
         vertexBuffer_=buffer;
         BE_WGPU_SetVertexBuffer(static_cast<int>(entry->shimId));
     }
 
     void BindIndexBuffer(CommandListHandle handle, BufferHandle buffer) override {
         if (!ValidCommandList(handle)) return;
-        const BufferEntry* entry = buffers_.Get(buffer);
+        BufferEntry* entry = buffers_.Get(buffer);
         if (!entry||!(entry->usage&static_cast<std::uint16_t>(BufferUsage::Index))) {
             lastError_ = "BindIndexBuffer: invalid handle or usage"; recordingFailed_=true; return;
         }
+        entry->recordedUseEpoch=recordingEpoch_;
         indexBuffer_=buffer;
         BE_WGPU_SetIndexBuffer(static_cast<int>(entry->shimId));
     }
@@ -460,12 +483,13 @@ public:
     void BindInstanceBuffer(CommandListHandle handle, BufferHandle buffer, std::uint32_t stride) override {
         if (!ValidCommandList(handle)) return;
         if(!buffer){instanceBuffer_={};return;}
-        const auto* entry=buffers_.Get(buffer);
+        auto* entry=buffers_.Get(buffer);
         if(!entry||stride!=64||entry->logicalBytes<64||
            !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))) {
             instanceBuffer_={};recordingFailed_=true;
             lastError_="BindInstanceBuffer: invalid WebGPU 64-byte matrix stream";return;
         }
+        entry->recordedUseEpoch=recordingEpoch_;
         instanceBuffer_=buffer;
     }
 
@@ -582,7 +606,12 @@ private:
     enum class Kind { Buffer, Depth, Shader, Pipeline };
     struct PendingDestroy { Kind kind; std::uint32_t shimId; };
 
-    struct BufferEntry { std::uint32_t shimId=0,logicalBytes=0; bool updateable=false; std::uint16_t usage=0; };
+    struct BufferEntry {
+        std::uint32_t shimId=0,logicalBytes=0;
+        bool updateable=false;
+        std::uint16_t usage=0;
+        std::uint64_t recordedUseEpoch=0;
+    };
     struct TextureEntry { std::uint32_t shimId = 0; };
     struct ShaderEntry {
         std::uint32_t shimId=0,entryBytes=0;
@@ -657,7 +686,7 @@ private:
     bool pushConstantsValid_ = false;
     std::array<std::uint8_t, 64> currentPushConstants_{};
     std::vector<int> uniformPages_;
-    std::uint64_t submittedFrames_ = 0;
+    std::uint64_t submittedFrames_ = 0,recordingEpoch_=0;
     friend std::unique_ptr<IDevice> CreateWebGPUDevice(const DeviceDesc&, std::string&);
     std::vector<std::uint8_t> pushStaging_;
     std::vector<PendingDestroy> pendingDestroys_;

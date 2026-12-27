@@ -697,6 +697,7 @@ struct Renderer::Impl {
     rhi::TextureHandle depth;
     rhi::ShaderHandle vertexShader;
     rhi::ShaderHandle pixelShader;
+    rhi::ShaderHandle webgpuInstanceVertex_{};
     rhi::ShaderHandle computeShader;
     rhi::ShaderHandle hierarchyComputeShader;
     rhi::ShaderHandle leafComputeShader;
@@ -704,6 +705,7 @@ struct Renderer::Impl {
     rhi::ShaderHandle lodSelectComputeShader;
     rhi::ShaderHandle pageRequestComputeShader;
     rhi::PipelineHandle pipeline;
+    rhi::PipelineHandle webgpuInstancePipeline_{};
     rhi::PipelineDesc baseGraphicsPipelineDesc_{};
     rhi::ShaderHandle litVertexShader{};
     rhi::ShaderHandle litPixelShader{};
@@ -1317,8 +1319,8 @@ void main() {
 )";
     // WebGPU (WGSL) dialect — v1 Modern tier. WASM target only. One module
     // serves both stages (VSMain/FSMain): the vertex and pixel entries carry
-    // the same text, and the WebGPU backend enforces that. The matrix/column-
-    // major derivation matches the std140 GL rows.
+    // the same text for the ordinary preview. Matrix/column-major derivation
+    // matches the std140 GL rows; the explicit instance pipeline is separate.
     static constexpr char kWgslModule[] = R"(struct Transform {
     worldViewProjection : mat4x4<f32>,
 }
@@ -1337,6 +1339,23 @@ fn VSMain(@location(0) position : vec3<f32>, @location(1) color : vec3<f32>) -> 
 @fragment
 fn FSMain(@location(0) color : vec3<f32>) -> @location(0) vec4<f32> {
     return vec4<f32>(color, 1.0);
+}
+)";
+    // Explicit WebGPU matrix layout: fragment stage remains the ordinary
+    // WGSL module. The 64-byte per-instance WVP matches the native ABI.
+    static constexpr char kWgslInstanceVertex[] = R"(struct VertexOutput {
+    @builtin(position) position : vec4<f32>,
+    @location(0) color : vec3<f32>,
+}
+@vertex
+fn VSInstanced(@location(0) position : vec3<f32>, @location(1) color : vec3<f32>,
+               @location(2) row0 : vec4<f32>, @location(3) row1 : vec4<f32>,
+               @location(4) row2 : vec4<f32>, @location(5) row3 : vec4<f32>) -> VertexOutput {
+    var output : VertexOutput;
+    let wvp = mat4x4<f32>(row0,row1,row2,row3);
+    output.position = wvp * vec4<f32>(position, 1.0);
+    output.color = color;
+    return output;
 }
 )";
     // WebGL1 (ESSL 100) dialect — v1 Minimal tier. WASM target only. One
@@ -2661,6 +2680,22 @@ void main() {
         pipeline = device->CreatePipeline(pipelineDesc);
         if (!pipeline) return Fail(device->LastError());
         baseGraphicsPipelineDesc_=pipelineDesc;
+
+        webgpuInstanceVertex_={};webgpuInstancePipeline_={};
+        if(language=="wgsl"&&!hdrSceneGraphEnabled&&device->SupportsInstanceStream()&&
+           device->SupportsQueueOrderedInstanceUpdateV1()) {
+            webgpuInstanceVertex_=device->CreateShader(rhi::ShaderStage::Vertex,kWgslInstanceVertex,
+                std::strlen(kWgslInstanceVertex),"VSInstanced","wgsl");
+            if(webgpuInstanceVertex_) {
+                auto instancedDesc=pipelineDesc;instancedDesc.vertexShader=webgpuInstanceVertex_;
+                webgpuInstancePipeline_=device->CreateInstancePipelineV1(instancedDesc);
+            }
+            // Keep the original ordinary pipeline available if the optional
+            // layout cannot be allocated. No false synchronous wait support.
+            if(!webgpuInstancePipeline_&&webgpuInstanceVertex_) {
+                device->Destroy(webgpuInstanceVertex_);webgpuInstanceVertex_={};
+            }
+        }
 
         if (hdrSceneGraphEnabled) {
             // A real scene-wide sampled HDR post-process path, not a
@@ -8049,6 +8084,39 @@ void main() {
         }
     }
 
+    bool ShouldUseAdaptiveGeometryDirect() const {
+        if(!adaptiveGeometrySubmission_||sharedInstanceGeometry_||gpuDrivenScene.sharedInstances||
+            geometryBatches.empty()||geometryBatches.size()>512||!streamingBindings_.empty()||
+            blackMeshVisibilityFeedbackEnabled||ValidateGpuLodEveryCameraChange())return false;
+        constexpr std::uint64_t triangleLimit=110592;
+        std::uint64_t triangles=0;
+        for(const auto& batch:geometryBatches){
+            if(batch.blackMeshLodEnabled||batch.atlasDriven||batch.preprocessedHierarchy||!batch.activeCpuMesh)
+                return false;
+            const auto count=static_cast<std::uint64_t>(batch.activeCpuMesh->indices.size()/3);
+            if(count>(std::numeric_limits<std::uint64_t>::max)()-triangles)return false;
+            triangles+=count;
+        }
+        if(!triangles)return false;
+        if(geometryBatches.size()<=256&&triangles<=triangleLimit)return true;
+        // Limit the extended policy to the measured ordinary-mesh workload.
+        if(triangles>393216)return false;
+        for(const auto& batch:geometryBatches)
+            if(batch.activeCpuMesh->indices.size()/3>768)return false;
+        if(geometryBatches.size()<384)return true;
+        const auto viewProjection=render::SceneViewProjection(device->Api(),view,projection);
+        std::uint64_t visibleTriangles=0;
+        for(const auto& batch:geometryBatches){
+            const auto count=static_cast<std::uint64_t>(batch.activeCpuMesh->indices.size()/3);
+            const bool definitelyOutside=batch.boundsValid&&
+                render::OutsideSceneClipBoundsV1(batch.boundsMinLocal,batch.boundsMaxLocal,
+                    math::Multiply(batch.world,viewProjection));
+            if(!definitelyOutside)visibleTriangles+=count;
+        }
+        const long double visibleRatio=static_cast<long double>(visibleTriangles)/static_cast<long double>(triangles);
+        // Hysteresis prevents camera jitter near the crossover from flipping paths every frame.
+        return gpuDrivenScene.adaptiveDirect?visibleRatio>0.035L:visibleRatio>0.045L;
+    }
     bool BuildGpuDrivenScene(const Scene& scene) {
 #if !defined(BLACK_PLATFORM_WASM)
         const bool traceFailRec = EnvAnsi("BLACK_ENGINE_TRACE_FAILREC") == "1";
@@ -8094,28 +8162,12 @@ void main() {
         }
         sharedInstanceOwner_.reset();
         sharedInstanceBytes_=sharedInstanceExpandedBytes_=0;
-        // BEP003: measured small-scene crossover experiment. Retain the
-        // existing full-detail direct/instanced path; never bypass LOD,
-        // streaming, or explicit visibility-feedback workloads.
-        if(adaptiveGeometrySubmission_&&!geometryBatches.empty()&&geometryBatches.size()<=256&&
-            streamingBindings_.empty()&&!blackMeshVisibilityFeedbackEnabled&&!ValidateGpuLodEveryCameraChange()){
-            constexpr std::uint64_t triangleLimit=110592;
-            std::uint64_t triangles=0;
-            bool eligible=true;
-            for(const auto& batch:geometryBatches){
-                if(batch.blackMeshLodEnabled||batch.atlasDriven||batch.preprocessedHierarchy||!batch.activeCpuMesh){
-                    eligible=false;break;
-                }
-                const auto n=batch.activeCpuMesh->indices.size()/3;
-                if(n>triangleLimit-triangles){eligible=false;break;}
-                triangles+=n;
-            }
-            if(eligible&&triangles){
-                gpuDrivenScene.sceneRevision=scene.Revision();
-                gpuDrivenScene.geometryRevision=renderGeometryRevision_;
-                gpuDrivenScene.adaptiveDirect=true;
-                return true;
-            }
+        // Keep the initial GPU-scene build consistent with the per-frame camera policy.
+        if(ShouldUseAdaptiveGeometryDirect()){
+            gpuDrivenScene.sceneRevision=scene.Revision();
+            gpuDrivenScene.geometryRevision=renderGeometryRevision_;
+            gpuDrivenScene.adaptiveDirect=true;
+            return true;
         }
         std::uint32_t hierarchyFanout = 4;
         const std::string configuredFanout = EnvAnsi("BLACK_ENGINE_GPU_CULLING_FANOUT");
@@ -9324,8 +9376,15 @@ void main() {
         const auto cpuGpuSceneBuildStart = cpuProfileNow();
         geometryRefitClusters_=geometryRefitNodes_=0;geometryRefitUploadBytes_=0;
         geometryRefitWaitNs_=0;geometryRefitRanges_=0;refitUploadFailed_=false;geometryRefitOrderedActive_=false;
+        // BEP009: reevaluate the submission choice against the current camera every frame.
+        // Retain any already-built GPU buffers while direct rendering is selected;
+        // they can be reused if a later camera view makes GPU culling worthwhile.
+        const bool wasAdaptiveDirect=gpuDrivenScene.adaptiveDirect;
+        if(adaptiveGeometrySubmission_&&!gpuDrivenScene.sharedInstances)
+            gpuDrivenScene.adaptiveDirect=ShouldUseAdaptiveGeometryDirect();
         if (gpuDrivenSupported &&
-            (gpuDrivenScene.geometryRevision != renderGeometryRevision_||
+            ((!gpuDrivenScene.adaptiveDirect&&gpuDrivenScene.geometryRevision != renderGeometryRevision_)||
+             (wasAdaptiveDirect&&!gpuDrivenScene.adaptiveDirect&&!gpuDrivenScene.ready)||
              ((gpuDrivenScene.adaptiveDirect||gpuDrivenScene.sharedInstances)&&
               (!streamingBindings_.empty()||blackMeshVisibilityFeedbackEnabled)))) {
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene begin" << std::endl;
@@ -9340,7 +9399,7 @@ void main() {
         cpuGpuSceneBuildNs = cpuProfileNsSince(cpuGpuSceneBuildStart);
         const auto cpuPreCommandStart = cpuProfileNow();
         const auto cpuWorldMeshPrepStart = cpuProfileNow();
-        const bool gpuDrivenReady = gpuDrivenSupported && gpuDrivenScene.ready;
+        const bool gpuDrivenReady = gpuDrivenSupported && gpuDrivenScene.ready && !gpuDrivenScene.adaptiveDirect;
         // The world-mesh GPU path needs real buffers; atlas-only scenes keep
         // gpuDrivenScene not ready and render purely through the atlases.
         const bool worldMeshReady = gpuDrivenReady && gpuDrivenScene.mesh.vertices;
@@ -10730,10 +10789,18 @@ void main() {
             instanceFullUploadNeeded_ = true;
         }
         const std::size_t batchCount = geometryBatches.size();
+        const bool queueOrderedInstance = webgpuInstancePipeline_ &&
+            device->SupportsQueueOrderedInstanceUpdateV1();
         const bool canHardwareInstance = !blackHorizonClassicEnabled && batchCount > 1 &&
             rhi::HasFeature(rhi::TierFeatures(device->CapabilityTier()), rhi::Feature::Instancing) &&
             device->SupportsInstanceStream() && device->SupportsBufferUpdates() &&
-            device->SupportsCompletionWait();
+            (device->SupportsCompletionWait() || queueOrderedInstance);
+        const auto uploadInstanceRange=[&](rhi::BufferHandle buffer,std::uint64_t offset,
+                                           const void* data,std::uint64_t bytes) {
+            return queueOrderedInstance
+                ? device->QueueOrderedInstanceUpdateV1(commandList,buffer,offset,data,bytes)
+                : device->UpdateBuffer(buffer,offset,data,bytes);
+        };
 
         const auto drawAtlasOrStreamed =
             [&](BatchLodAtlas* atlas) -> bool {
@@ -10859,7 +10926,7 @@ void main() {
                 return Fail(device->LastError());
         } else if (canHardwareInstance&&gpuDrivenScene.sharedInstances) {
             const auto slot=instanceRingCursor_;
-            if(instanceRingFenceValues_[slot]>device->CompletedValue()&&
+            if(!queueOrderedInstance&&instanceRingFenceValues_[slot]>device->CompletedValue()&&
                 !device->WaitForValue(instanceRingFenceValues_[slot]))return Fail(device->LastError());
             auto* packed=frameArena_.AllocateArray<math::Mat4>(batchCount);
             if(!packed)return Fail("Shared instance transform allocation failed");
@@ -10905,10 +10972,11 @@ void main() {
                     if(!buffer)return Fail(device->LastError());
                     instanceRingCapacities_[slot]=d.sizeBytes;
                 }
-                if(!device->UpdateBuffer(buffer,0,packed,bytes))return Fail(device->LastError());
+                if(!uploadInstanceRange(buffer,0,packed,bytes))return Fail(device->LastError());
                 bufferUpdateBytes_+=bytes;
                 const auto& m=geometryBatches.front().activeMesh;
                 const math::Mat4 zero{};
+                if(queueOrderedInstance)device->SetPipeline(commandList,webgpuInstancePipeline_);
                 device->SetPushConstants(commandList,zero.values.data(),64);
                 device->BindInstanceBuffer(commandList,buffer,sizeof(math::Mat4));
                 device->BindVertexBuffer(commandList,m.vertices,sizeof(MeshVertex));
@@ -10916,6 +10984,7 @@ void main() {
                 device->DrawIndexedInstanced(commandList,m.indexCount,static_cast<std::uint32_t>(visible),0);
                 ++instancedDrawCalls_;instancesSubmitted_+=visible;
                 device->BindInstanceBuffer(commandList,{},0);
+                if(queueOrderedInstance)device->SetPipeline(commandList,pipeline);
             }
         } else if (canHardwareInstance) {
             // Dirty transforms are tracked per entity and per ring slot by
@@ -10923,7 +10992,7 @@ void main() {
             // flag into a full-ring invalidation: that would turn one transform
             // edit into O(scene size) uploads on every slot.
             const std::size_t activeSlot = instanceRingCursor_;
-            if (instanceRingFenceValues_[activeSlot] > device->CompletedValue() &&
+            if (!queueOrderedInstance && instanceRingFenceValues_[activeSlot] > device->CompletedValue() &&
                 !device->WaitForValue(instanceRingFenceValues_[activeSlot]))
                 return Fail(device->LastError());
             rhi::BufferHandle activeInstanceBuffer = instanceRingBuffers_[activeSlot];
@@ -10977,7 +11046,7 @@ void main() {
                             instanceRingBuffers_[activeSlot] = activeInstanceBuffer;
                             instanceRingCapacities_[activeSlot] = bytesNeeded;
                         } else {
-                            if (!device->UpdateBuffer(activeInstanceBuffer, 0, packedWvps, bytesNeeded))
+                            if (!uploadInstanceRange(activeInstanceBuffer, 0, packedWvps, bytesNeeded))
                                 return Fail(device->LastError());
                             bufferUpdateBytes_ += bytesNeeded;
                         }
@@ -10986,8 +11055,9 @@ void main() {
                     std::fill(instanceRingDirtyMasks_[activeSlot].begin(),
                               instanceRingDirtyMasks_[activeSlot].end(), std::uint8_t{0});
                 } else if (cachedValidInstanceCount_ > 0) {
-                    // Catch this slot up using its private dirty mask; the per-slot
-                    // fence above proves the storage is writable.
+                    // Catch this slot up using its private dirty mask. Native
+                    // mappings require the prior fence; the WebGPU path uses
+                    // queue-ordered pre-use writes instead.
                     for (std::uint32_t entityIdx = 0;
                          entityIdx < instanceRingDirtyMasks_[activeSlot].size(); ++entityIdx) {
                         if (!instanceRingDirtyMasks_[activeSlot][entityIdx]) continue;
@@ -10998,7 +11068,7 @@ void main() {
                         if (!batch.activeMesh.vertices) continue;
                         const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
                         const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
-                        if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
+                        if (!uploadInstanceRange(activeInstanceBuffer, byteOffset,
                                                   updatedWvp.values.data(), sizeof(math::Mat4)))
                             return Fail(device->LastError());
                         bufferUpdateBytes_ += sizeof(math::Mat4);
@@ -11023,7 +11093,7 @@ void main() {
                     if (!batch.activeMesh.vertices) continue;
                     const math::Mat4 updatedWvp = math::Multiply(batch.world, viewProjection);
                     const std::uint64_t byteOffset = static_cast<std::uint64_t>(batchIdx) * sizeof(math::Mat4);
-                    if (!device->UpdateBuffer(activeInstanceBuffer, byteOffset,
+                    if (!uploadInstanceRange(activeInstanceBuffer, byteOffset,
                                               updatedWvp.values.data(), sizeof(math::Mat4)))
                         return Fail(device->LastError());
                     bufferUpdateBytes_ += sizeof(math::Mat4);
@@ -11034,6 +11104,7 @@ void main() {
 
             if (cachedValidInstanceCount_ > 0 && activeInstanceBuffer) {
                 const math::Mat4 zeroMatrix{};
+                if(queueOrderedInstance)device->SetPipeline(commandList,webgpuInstancePipeline_);
                 device->SetPushConstants(commandList, zeroMatrix.values.data(), 64);
                 device->BindInstanceBuffer(commandList, activeInstanceBuffer, sizeof(math::Mat4));
 
@@ -11054,6 +11125,7 @@ void main() {
                     instancesSubmitted_ += run.count;
                 }
                 device->BindInstanceBuffer(commandList, {}, 0);
+                if(queueOrderedInstance)device->SetPipeline(commandList,pipeline);
             }
         } else {
             device->BindInstanceBuffer(commandList, {}, 0);

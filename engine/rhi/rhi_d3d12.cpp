@@ -151,7 +151,13 @@ std::string WideToUtf8(const wchar_t* text) {
 
 class D3D12Device final : public IDevice {
 public:
-    D3D12Device() = default;
+    D3D12Device() {
+        char path[2048]{};
+        const DWORD length = GetEnvironmentVariableA(
+            "BLACK_ENGINE_D3D12_SYNC_PROFILE", path,
+            static_cast<DWORD>(sizeof(path)));
+        if (length > 0 && length < sizeof(path)) syncProfilePath_ = path;
+    }
     D3D12Device(D3D12Device&&) noexcept = default;
     static bool RestartRequired() noexcept { return quarantinedHead_.load() != nullptr; }
     ~D3D12Device() override {
@@ -173,6 +179,7 @@ public:
         }
         black::RecordCrashPhase(idle ? black::CrashPhase::D3D12QueueWaitComplete : black::CrashPhase::D3D12QueueWaitUnproven);
         checkpoint(idle ? "queue wait complete" : "queue idle not verified");
+        FlushSyncProfileRows();
         if (!idle && device_ && SUCCEEDED(device_->GetDeviceRemovedReason())) {
             // A live queue with unproven completion may still reference every
             // native child, including the borrowed pipeline-library backing blob.
@@ -2519,7 +2526,17 @@ public:
         // allocator. The allocator ring is independent from the swapchain and
         // sized for the renderer's current three-submission frame.
         if (CompletedValue() < frameFenceValues_[allocatorFrame_]) {
-            if (!WaitForValue(frameFenceValues_[allocatorFrame_])) return {};
+            const auto waitStart = SyncProfileEnabled()
+                ? std::chrono::steady_clock::now()
+                : std::chrono::steady_clock::time_point{};
+            const bool waited = WaitForValue(frameFenceValues_[allocatorFrame_]);
+            if (SyncProfileEnabled()) {
+                syncAllocatorWaitNanoseconds_ += static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        std::chrono::steady_clock::now() - waitStart).count());
+                ++syncAllocatorWaitCount_;
+            }
+            if (!waited) return {};
         }
         LastGpuTimeNanoseconds(); // harvest this slot before its query pairs are reused
         timestampSlot_ = allocatorFrame_;
@@ -3072,12 +3089,28 @@ public:
         }
         closedUnsubmitted_ = false; // never resubmit even if signaling fails
         ID3D12CommandList* lists[] = {commandList_.Get()};
+        const auto executeStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now()
+            : std::chrono::steady_clock::time_point{};
         queue_->ExecuteCommandLists(1, lists);
+        if (SyncProfileEnabled())
+            syncExecuteNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - executeStart).count());
         const std::uint64_t submittedFence = fenceValue_ + 1;
+        const auto signalStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now()
+            : std::chrono::steady_clock::time_point{};
         if (FAILED(queue_->Signal(fence_.Get(), submittedFence))) {
             encoderRecoveryRequired_ = true;
             lastError_ = "Signal frame fence failed after execute; recovery required";
             return 0;
+        }
+        if (SyncProfileEnabled()) {
+            syncSignalNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - signalStart).count());
+            RecordSyncFenceSubmission(submittedFence);
         }
         fenceValue_ = submittedFence;
         // Only publish the serial and tag reusable/retired ranges after the
@@ -3126,10 +3159,19 @@ public:
             return 0;
         }
         const std::uint64_t value = fenceValue_ + 1;
+        const auto signalStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now()
+            : std::chrono::steady_clock::time_point{};
         if (FAILED(queue_->Signal(fence_.Get(), value))) {
             encoderRecoveryRequired_ = true;
             lastError_ = "Signal failed; recovery required";
             return 0;
+        }
+        if (SyncProfileEnabled()) {
+            syncSignalNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - signalStart).count());
+            RecordSyncFenceSubmission(value);
         }
         fenceValue_ = value;
         return value;
@@ -3148,6 +3190,29 @@ public:
             lastError_ = "WaitForValue: unknown or future submission value";
             return false;
         }
+        const auto waitStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now()
+            : std::chrono::steady_clock::time_point{};
+        const auto finishProfiledWait = [this, fenceValue, waitStart](bool result) {
+            if (SyncProfileEnabled()) {
+                const auto observed = std::chrono::steady_clock::now();
+                syncFenceWaitNanoseconds_ += static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::nanoseconds>(
+                        observed - waitStart).count());
+                ++syncFenceWaitCount_;
+                const auto slot = static_cast<std::size_t>(fenceValue % syncFenceSubmitTimes_.size());
+                if (result && syncFenceSubmitValues_[slot] == fenceValue) {
+                    const auto age = static_cast<std::uint64_t>(
+                        std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            observed - syncFenceSubmitTimes_[slot]).count());
+                    syncFenceCompletionObservedAgeNanoseconds_ += age;
+                    syncFenceCompletionObservedAgeMaxNanoseconds_ =
+                        (std::max)(syncFenceCompletionObservedAgeMaxNanoseconds_, age);
+                    ++syncFenceCompletionObservedAgeCount_;
+                }
+            }
+            return result;
+        };
         // Test-only deterministic failure seam. Completion is always proven
         // first; only then do we report a one-shot device-loss-style error.
         // This preserves the fence-safety contract while exercising renderer
@@ -3231,11 +3296,11 @@ public:
             GetEnvironmentVariableA("BLACK_ENGINE_TEST_GPU_WAIT_TIMEOUT_ONCE", timeoutTest, 2) == 1 &&
             timeoutTest[0] == '1') {
             injectedWaitTimeoutConsumed_ = true;
-            return timedOut();
+            return finishProfiledWait(timedOut());
         }
         std::uint64_t completed = fence_->GetCompletedValue();
-        if (completed == UINT64_MAX) return checkDeviceRemoved();
-        if (completed >= fenceValue) return finishCompletedWait();
+        if (completed == UINT64_MAX) return finishProfiledWait(checkDeviceRemoved());
+        if (completed >= fenceValue) return finishProfiledWait(finishCompletedWait());
         // A finite deadline bounds the entire wait, not just each poll.
         // Poll without registering an event that could remain pending after a
         // timeout and signal a subsequent wait for a different fence value.
@@ -3243,10 +3308,10 @@ public:
         while (std::chrono::steady_clock::now() < deadline) {
             Sleep(1);
             completed = fence_->GetCompletedValue();
-            if (completed == UINT64_MAX) return checkDeviceRemoved();
-            if (completed >= fenceValue) return finishCompletedWait();
+            if (completed == UINT64_MAX) return finishProfiledWait(checkDeviceRemoved());
+            if (completed >= fenceValue) return finishProfiledWait(finishCompletedWait());
         }
-        return timedOut();
+        return finishProfiledWait(timedOut());
     }
 
     // Verification readback (v1.4): records PRESENT -> COPY_SOURCE ->
@@ -3321,12 +3386,26 @@ public:
         }
 
         ID3D12CommandList* lists[] = {commandList_.Get()};
+        const auto executeStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         queue_->ExecuteCommandLists(1, lists);
+        if (SyncProfileEnabled())
+            syncExecuteNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - executeStart).count());
         const std::uint64_t readbackFence = fenceValue_ + 1;
+        const auto signalStart = SyncProfileEnabled()
+            ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         if (FAILED(queue_->Signal(fence_.Get(), readbackFence))) {
             encoderRecoveryRequired_ = true;
             uncertainReadback_ = std::move(readback);
             return FailText("Signal readback fence failed after execute; recovery required");
+        }
+        if (SyncProfileEnabled()) {
+            syncSignalNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - signalStart).count());
+            RecordSyncFenceSubmission(readbackFence);
         }
         fenceValue_ = readbackFence;
         frameFenceValues_[allocatorFrame_] = readbackFence;
@@ -3358,12 +3437,79 @@ public:
             return FailText("Present: encoder not ready");
         SwapChainEntry* entry = swapChains_.Get(handle);
         if (!entry) return FailText("Present: invalid swap chain");
-        if (FAILED(entry->swapChain->Present(vsync_ ? 1 : 0, 0))) return FailText("Present failed");
+        const auto presentStart = SyncProfileEnabled() ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+        const HRESULT presentResult = entry->swapChain->Present(vsync_ ? 1 : 0, 0);
+        if (SyncProfileEnabled())
+            syncPresentNanoseconds_ += static_cast<std::uint64_t>(
+                std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now() - presentStart).count());
+        if (FAILED(presentResult)) return FailText("Present failed");
         entry->frameIndex = entry->swapChain->GetCurrentBackBufferIndex();
+        WriteSyncProfileRow();
         return true;
     }
 
 private:
+    bool SyncProfileEnabled() const noexcept { return !syncProfilePath_.empty(); }
+    void RecordSyncFenceSubmission(std::uint64_t value) noexcept {
+        const auto slot = static_cast<std::size_t>(value % syncFenceSubmitTimes_.size());
+        syncFenceSubmitValues_[slot] = value;
+        syncFenceSubmitTimes_[slot] = std::chrono::steady_clock::now();
+    }
+    void FlushSyncProfileRows() {
+        if (!SyncProfileEnabled() || syncProfileRowsBuffer_.empty()) return;
+        std::FILE* file = nullptr;
+        if (fopen_s(&file, syncProfilePath_.c_str(), "ab") != 0 || !file) return;
+        if (!syncProfileHeaderChecked_) {
+            if (std::fseek(file, 0, SEEK_END) == 0) {
+                if (std::ftell(file) == 0) {
+                    std::fputs(
+                        "frame,allocator_wait_count,allocator_wait_ms,fence_wait_count,fence_wait_ms,execute_ms,signal_ms,present_ms,fence_completion_observed_age_count,fence_completion_observed_age_mean_ms,fence_completion_observed_age_max_ms\n",
+                        file);
+                }
+                syncProfileHeaderChecked_ = true;
+            }
+        }
+        const std::size_t written = std::fwrite(
+            syncProfileRowsBuffer_.data(), 1, syncProfileRowsBuffer_.size(), file);
+        std::fflush(file);
+        std::fclose(file);
+        if (written != 0) syncProfileRowsBuffer_.erase(0, written);
+    }
+
+    void WriteSyncProfileRow() {
+        if (!SyncProfileEnabled()) return;
+        ++syncProfileFrame_;
+        constexpr double toMs = 1.0 / 1000000.0;
+        const double completionMean = syncFenceCompletionObservedAgeCount_
+            ? static_cast<double>(syncFenceCompletionObservedAgeNanoseconds_) /
+                static_cast<double>(syncFenceCompletionObservedAgeCount_) * toMs
+            : 0.0;
+        char row[512]{};
+        const int length = std::snprintf(
+            row, sizeof(row), "%llu,%llu,%.6f,%llu,%.6f,%.6f,%.6f,%.6f,%llu,%.6f,%.6f\n",
+            static_cast<unsigned long long>(syncProfileFrame_),
+            static_cast<unsigned long long>(syncAllocatorWaitCount_),
+            static_cast<double>(syncAllocatorWaitNanoseconds_) * toMs,
+            static_cast<unsigned long long>(syncFenceWaitCount_),
+            static_cast<double>(syncFenceWaitNanoseconds_) * toMs,
+            static_cast<double>(syncExecuteNanoseconds_) * toMs,
+            static_cast<double>(syncSignalNanoseconds_) * toMs,
+            static_cast<double>(syncPresentNanoseconds_) * toMs,
+            static_cast<unsigned long long>(syncFenceCompletionObservedAgeCount_),
+            completionMean,
+            static_cast<double>(syncFenceCompletionObservedAgeMaxNanoseconds_) * toMs);
+        if (length > 0 && static_cast<std::size_t>(length) < sizeof(row))
+            syncProfileRowsBuffer_.append(row, static_cast<std::size_t>(length));
+        // Keep disk I/O outside the measured frame; flush in coarse batches.
+        if (syncProfileRowsBuffer_.size() >= 65536) FlushSyncProfileRows();
+        syncAllocatorWaitNanoseconds_ = syncAllocatorWaitCount_ = 0;
+        syncFenceWaitNanoseconds_ = syncFenceWaitCount_ = 0;
+        syncExecuteNanoseconds_ = syncSignalNanoseconds_ = syncPresentNanoseconds_ = 0;
+        syncFenceCompletionObservedAgeNanoseconds_ = 0;
+        syncFenceCompletionObservedAgeMaxNanoseconds_ = 0;
+        syncFenceCompletionObservedAgeCount_ = 0;
+    }
     static DXGI_FORMAT ToDxgiFormat(TextureFormat format) {
         switch (format) {
         case TextureFormat::RGBA8_Unorm: return DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -3745,6 +3891,22 @@ private:
     ComPtr<ID3D12CommandQueue> queue_;
     ComPtr<ID3D12Fence> fence_;
     std::uint64_t fenceValue_ = 0;
+    std::string syncProfilePath_;
+    std::string syncProfileRowsBuffer_;
+    bool syncProfileHeaderChecked_ = false;
+    std::uint64_t syncProfileFrame_ = 0;
+    std::uint64_t syncAllocatorWaitNanoseconds_ = 0;
+    std::uint64_t syncAllocatorWaitCount_ = 0;
+    std::uint64_t syncFenceWaitNanoseconds_ = 0;
+    std::uint64_t syncFenceWaitCount_ = 0;
+    std::uint64_t syncExecuteNanoseconds_ = 0;
+    std::uint64_t syncSignalNanoseconds_ = 0;
+    std::uint64_t syncPresentNanoseconds_ = 0;
+    std::array<std::uint64_t, 256> syncFenceSubmitValues_{};
+    std::array<std::chrono::steady_clock::time_point, 256> syncFenceSubmitTimes_{};
+    std::uint64_t syncFenceCompletionObservedAgeNanoseconds_ = 0;
+    std::uint64_t syncFenceCompletionObservedAgeMaxNanoseconds_ = 0;
+    std::uint64_t syncFenceCompletionObservedAgeCount_ = 0;
     std::array<ComPtr<ID3D12CommandAllocator>, kCommandAllocatorCount> allocators_;
     std::array<UINT64, kCommandAllocatorCount> frameFenceValues_{};
     ComPtr<ID3D12QueryHeap> timestampQueryHeap_;

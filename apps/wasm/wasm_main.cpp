@@ -63,6 +63,8 @@ int gShaderProbeModule = 0;
 std::unique_ptr<black::rhi::IDevice> gInstanceProbeDevice;
 std::uint64_t gInstanceProbeFence=0;
 int gInstanceProbePipeline=0,gInstanceProbeFirst=0,gInstanceProbeLast=0;
+black::math::Mat4 gVerificationSavedWorld{};
+bool gVerificationInstanceMoved=false;
 #endif
 
 constexpr const char* kBackendName =
@@ -242,6 +244,15 @@ EMSCRIPTEN_KEEPALIVE void BE_Frame(double dtSeconds) {
 }
 
 EMSCRIPTEN_KEEPALIVE const char* BE_Status() { return gStatus; }
+EMSCRIPTEN_KEEPALIVE int BE_VerifyRendererInstancing() {
+    if(!gRenderer)return -1;
+    const auto diag=gRenderer->Diagnostics();
+    // instancesSubmitted includes ordinary direct draws too. Only the
+    // hardware instanced-draw counter distinguishes the non-instanced path.
+    if(diag.instancedDrawCalls==0)return 0;
+    return diag.instancesSubmitted>=2 ? 1 : -1;
+}
+
 
 // Last renderer failure diagnostic (errors are data). Empty when nothing has
 // failed; populated by the renderer's own LastError contract.
@@ -384,7 +395,8 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamStart() {
     const int prior=BE_WGPU_LastResourceId();if(prior<0||prior==2147483647)return 0;
     DeviceDesc desc{};desc.surfaceWidth=desc.surfaceHeight=64;
     std::string error;auto d=CreateWebGPUInstanceProbeDevice(desc,error);
-    if(!d||!d->SupportsInstanceStream()||d->SupportsCompletionWait())return 0;
+    if(!d||!d->SupportsInstanceStream()||d->SupportsCompletionWait()||
+       !d->SupportsQueueOrderedInstanceUpdateV1())return 0;
     auto swap=d->CreateSwapChain(desc);
     constexpr char vsText[]=
         "struct Out{@builtin(position) pos:vec4<f32>,@location(0) color:vec3<f32>,} "
@@ -409,6 +421,9 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamStart() {
     for(std::size_t i=0;i<4;++i){
         matrices[i][0]=matrices[i][5]=.24f;matrices[i][10]=matrices[i][15]=1.f;matrices[i][12]=xs[i];
     }
+    // Initially record 1 is at record 0's location. A second queued frame
+    // must observe its new matrix without any host wait for the first frame.
+    matrices[1][12]=xs[0];
     BufferDesc bd{};bd.sizeBytes=sizeof(vertices);bd.initialData=vertices;
     bd.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
     auto vertex=d->CreateBuffer(bd);
@@ -429,10 +444,19 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamStart() {
         d->BindInstanceBuffer(cmd,stream,stride);return cmd;
     };
     auto cmd=begin(instance,64);if(!cmd)return 0;
+    d->DrawIndexedInstanced(cmd,3,1,1);
+    d->EndRenderPass(cmd);d->EndCommandList(cmd);
+    const auto priorFence=d->Submit(cmd);if(!priorFence)return 0;
+    cmd=begin({},0);if(!cmd)return 0;
+    matrices[1][12]=xs[1];
+    if(!d->QueueOrderedInstanceUpdateV1(cmd,instance,64,matrices[1],64))return 0;
+    d->BindInstanceBuffer(cmd,instance,64);
+    // Reject a late write; it would precede earlier draws in this encoder.
+    if(d->QueueOrderedInstanceUpdateV1(cmd,instance,64,matrices[0],64))return 0;
     d->DrawIndexedInstanced(cmd,3,2,1);d->DrawIndexedInstanced(cmd,3,1,3);
     d->EndRenderPass(cmd);d->EndCommandList(cmd);
     const auto fence=d->Submit(cmd);
-    if(!fence||!BE_WGPU_VerifyInstancePixelsStart())return 0;
+    if(fence<=priorFence||!BE_WGPU_VerifyInstancePixelsStart())return 0;
     // Refused range and invalidated stream must abort only the new recording,
     // never submit a partially valid frame or change shared queue ordinals.
     const int after=BE_WGPU_SubmittedFrames();
@@ -463,6 +487,23 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyInstanceStreamRetired() {
     return count<0||surface<0?-1:count==0&&surface==1?1:0;
 }
 EMSCRIPTEN_KEEPALIVE int BE_DrawCount() { return BE_WGPU_LastDrawCount(); }
+EMSCRIPTEN_KEEPALIVE double BE_VerifyRendererInstanceUpdateBytes() {
+    return gRenderer?static_cast<double>(gRenderer->Diagnostics().bufferUpdateBytes):-1.0;
+}
+EMSCRIPTEN_KEEPALIVE int BE_VerifyRendererMoveInstance(int move) {
+    if(!gRenderer||!gMovableCube)return 0;
+    if(move==1&&!gVerificationInstanceMoved) {
+        if(!gScene.GetTransform(gMovableCube,gVerificationSavedWorld))return 0;
+        auto moved=gVerificationSavedWorld;moved.at(3,0)=-20.f;
+        if(!gScene.UpdateTransform(gMovableCube,moved))return 0;
+        gVerificationInstanceMoved=true;return 1;
+    }
+    if(move==0&&gVerificationInstanceMoved) {
+        if(!gScene.UpdateTransform(gMovableCube,gVerificationSavedWorld))return 0;
+        gVerificationInstanceMoved=false;return 1;
+    }
+    return 0;
+}
 
 // Optional harness regression: two original cubes + 31 small background
 // cubes + one bright marker force draws across three uniform pages.
@@ -476,7 +517,12 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyDrawPages() {
         return static_cast<bool>(handle);
     };
     for (int i = 0; i < 31; ++i) {
-        black::MeshInstance instance{mesh};
+        // Distinct geometry owners deliberately preserve the multi-page
+        // draw regression even when automatic instancing collapses the
+        // two ordinary shared cubes. The single green marker is unchanged.
+        auto distinct=std::make_shared<black::MeshData>(*mesh);
+        distinct->vertices[0].color[0]=static_cast<float>(i+1)/32.f;
+        black::MeshInstance instance{distinct};
         for (int axis = 0; axis < 3; ++axis) instance.world.at(axis, axis) = 0.12f;
         instance.world.at(3, 0) = -1.5f + 0.42f * static_cast<float>(i % 8);
         instance.world.at(3, 1) = -0.75f + 0.35f * static_cast<float>(i / 8);
@@ -524,14 +570,6 @@ EMSCRIPTEN_KEEPALIVE int BE_VerifyShaderDiagnosticPoll() {
 // WebGL verification hooks (synchronous glReadPixels on the default
 // framebuffer, called by the harness in the SAME JS task as BE_Frame).
 EMSCRIPTEN_KEEPALIVE int BE_GlError() { return static_cast<int>(glGetError()); }
-EMSCRIPTEN_KEEPALIVE int BE_VerifyRendererInstancing() {
-    if(!gRenderer)return -1;
-    const auto diag=gRenderer->Diagnostics();
-    // instancesSubmitted includes ordinary direct draws too. Only the
-    // hardware instanced-draw counter distinguishes the non-instanced path.
-    if(diag.instancedDrawCalls==0)return 0;
-    return diag.instancesSubmitted>=2 ? 1 : -1;
-}
 EMSCRIPTEN_KEEPALIVE std::uint32_t BE_VerifyGLExplicitFinishes() {
 #if defined(BLACK_RHI_WEBGL1_ONLY)
     return 0;
