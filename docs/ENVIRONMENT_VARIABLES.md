@@ -6,7 +6,7 @@ Public app booleans accept 0 or 1; unset preserves the default. Unknown/invalid 
 
 Use the portable launcher to list or dry-run profiles, and this tool with --check to detect drift. No command here installs dependencies or launches a renderer.
 
-**123 referenced variable names.**
+**124 referenced variable names.**
 
 | Name | Contract / scope | Source references |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_D3D12_GPU_VALIDATION` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/rhi/rhi_d3d12.cpp` |
 | `BLACK_ENGINE_D3D12_LIFETIME_TRACE` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/rhi/rhi_d3d12.cpp` |
 | `BLACK_ENGINE_D3D12_OFFLINE_SHADERS` | 0 or 1; validated at app startup | `apps/engine/geometry_cache_preview.cpp`, `apps/engine/main.cpp`, `apps/engine/skin_preview.cpp`, `engine/rhi/rhi_d3d12.cpp`, `run-project-horizon-cumulus.cmd`, `tools/launch_preview.py` |
+| `BLACK_ENGINE_D3D12_SYNC_PROFILE` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/rhi/rhi_d3d12.cpp` |
 | `BLACK_ENGINE_D3D12_VERIFY_OFFLINE_SHADERS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/rhi/rhi_d3d12.cpp` |
 | `BLACK_ENGINE_DEMO` | enum: foundation, horizon, project_horizon; invalid rejected | `apps/engine/main.cpp`, `run-black-horizon-animated-cloud.cmd`, `run-black-horizon-h36b.cmd`, `run-black-horizon-height-fog.cmd`, `run-black-horizon-local-fog.cmd`, `run-black-horizon.cmd`, `run-project-horizon-cumulus.cmd`, `tools/launch_preview.py` |
 | `BLACK_ENGINE_DISABLE_ATLAS_GPU_SELECTION` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
