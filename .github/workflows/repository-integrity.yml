@@ -30,6 +30,7 @@ jobs:
           python3 -B tools/check_tool_cli_contract.py
           cmake -P tests/platform_qualification_tests.cmake
           python3 -B tests/run_ctest_gate_tests.py
+          python3 -B tests/test_native_ab.py
           python3 -B tools/report_cpu_coverage.py self-test
           python3 -B tools/render_public_ci_status.py --self-test
           python3 tests/check_python_test_inventory_tests.py

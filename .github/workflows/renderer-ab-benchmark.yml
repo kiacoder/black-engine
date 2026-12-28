@@ -1,0 +1,306 @@
+name: Native renderer A/B benchmark
+
+on:
+  pull_request:
+    paths:
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'engine/**'
+      - 'tools/benchmark/**'
+      - 'tests/test_native_ab.py'
+      - '.github/workflows/renderer-ab-benchmark.yml'
+  workflow_dispatch:
+    inputs:
+      baseline_sha:
+        description: Base commit to build (the PR base is used automatically)
+        required: true
+        type: string
+      candidate_sha:
+        description: Candidate commit to build
+        required: true
+        type: string
+      require_improvement:
+        description: Require repeatable 10% CPU and GPU p50 improvement
+        required: false
+        default: false
+        type: boolean
+      resolution:
+        description: World-mesh grid resolution for both sides
+        required: false
+        default: '256'
+        type: choice
+        options: ['128', '256', '512', '1024']
+      pairs:
+        description: Number of alternating baseline/candidate pairs (at least 5 for timing gate)
+        required: false
+        default: 5
+        type: number
+      frames:
+        description: Measured frames per executable
+        required: false
+        default: 120
+        type: number
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: renderer-ab-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  native-ab:
+    name: Paired native Renderer::Render A/B (${{ matrix.backend }})
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        backend: [d3d12, vulkan]
+    env:
+      BENCH_BACKEND: ${{ matrix.backend }}
+      BENCH_REQUIRE_IMPROVEMENT: ${{ github.event.inputs.require_improvement || false }}
+      BENCH_RESOLUTION: ${{ github.event.inputs.resolution || '256' }}
+      BENCH_PAIRS: ${{ github.event.inputs.pairs || 5 }}
+      BENCH_FRAMES: ${{ github.event.inputs.frames || 120 }}
+    steps:
+      - name: Check out candidate revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.sha || github.event.inputs.candidate_sha }}
+          path: candidate
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify paired evidence policy
+        shell: pwsh
+        run: python candidate/tests/test_native_ab.py
+
+      - name: Check out baseline revision
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: ${{ github.repository }}
+          ref: ${{ github.event.pull_request.base.sha || github.event.inputs.baseline_sha }}
+          path: baseline
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Probe native Vulkan support
+        id: vulkan-preflight
+        if: matrix.backend == 'vulkan'
+        shell: pwsh
+        run: |
+          # A Windows hosted runner has no GPU and normally ships no Vulkan ICD,
+          # so the renderer aborts with "renderer init failed: vkCreateInstance
+          # failed". Detect that before spending ten minutes on a build and make
+          # the diagnosis explicit: an environment gap is not a renderer result,
+          # and the harness still rejects software ICDs (SwiftShader/lavapipe).
+          $loader = Join-Path $env:SystemRoot 'System32\vulkan-1.dll'
+          $driverKey = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          $icdEntries = [System.Collections.Generic.List[string]]::new()
+          if (Test-Path -LiteralPath $driverKey) {
+            foreach ($name in (Get-Item -LiteralPath $driverKey).Property) {
+              if ($name -like '*.json') { $icdEntries.Add($name) }
+            }
+          }
+          $loaderPresent = Test-Path -LiteralPath $loader
+          $lines = [System.Collections.Generic.List[string]]::new()
+          $lines.Add('Native Vulkan A/B preflight (no measurements are produced here)')
+          $lines.Add("loader: $loader ($(if ($loaderPresent) { 'present' } else { 'missing' }))")
+          $lines.Add("registry $driverKey : $($icdEntries.Count) ICD entr$(if ($icdEntries.Count -eq 1) { 'y' } else { 'ies' })")
+          foreach ($entry in $icdEntries) { $lines.Add("  $entry") }
+          $evidenceDir = Join-Path $env:GITHUB_WORKSPACE 'native-ab'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          if (-not $loaderPresent -or $icdEntries.Count -eq 0) {
+            $message = 'SKIPPED: no native Vulkan loader/registered ICD; no Vulkan performance or correctness result.'
+            $lines.Add($message)
+            "available=false" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+            "## Vulkan A/B: SKIPPED" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            $message | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            Write-Output "::notice::$message"
+          } else {
+            "available=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding ascii
+          }
+          $lines | ForEach-Object { Write-Output $_ }
+          $lines | Set-Content -LiteralPath (Join-Path $evidenceDir 'vulkan-preflight-ci.log') -Encoding utf8
+
+      - name: Fetch pinned Vulkan headers
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+
+      - name: Record exact revisions
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          $baseline = git -C baseline rev-parse HEAD
+          $candidate = git -C candidate rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($baseline -eq $candidate) { throw 'Baseline and candidate must be different commits' }
+          "BASELINE_SHA=$baseline" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          "CANDIDATE_SHA=$candidate" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding ascii
+          "Baseline=$baseline`nCandidate=$candidate"
+
+      - name: Use the identical benchmark harness for both builds
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          # Overlay the harness on both sides. The build step applies only the
+          # diagnostics-counter patch to the baseline, never the renderer
+          # optimization, keeping the new measured path fields compilable.
+          $workspace = $env:GITHUB_WORKSPACE
+          $baselineDir = Join-Path $workspace 'baseline'
+          $candidateDir = Join-Path $workspace 'candidate'
+          $evidenceDir = Join-Path $workspace 'native-ab'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $overlayLog = Join-Path $evidenceDir 'overlay-ci.log'
+          Copy-Item -LiteralPath (Join-Path $candidateDir 'tools/benchmark/bench.cpp') `
+            -Destination (Join-Path $baselineDir 'tools/benchmark/bench.cpp') -Force
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C $baselineDir diff --exit-code -- engine
+          if ($LASTEXITCODE -ne 0) { throw 'Baseline engine differs before native A/B instrumentation' }
+          'Harness copied; diagnostics patch will be applied in the build step.' | Out-File -FilePath $overlayLog
+
+      - name: Build baseline and candidate black_bench
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          $baselineDir = Join-Path $workspace 'baseline'
+          $candidateDir = Join-Path $workspace 'candidate'
+          $baselineBuild = Join-Path $workspace 'baseline-build'
+          $candidateBuild = Join-Path $workspace 'candidate-build'
+          $evidenceDir = Join-Path $workspace 'native-ab'
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $buildLog = Join-Path $evidenceDir 'build-ci.log'
+          $diagnosticsPatch = Join-Path $candidateDir 'tools/benchmark/native_ab_diagnostics.patch'
+          # Git for Windows may check out this patch with CRLF; source files are LF.
+          git -C $baselineDir apply --check --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
+          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
+          git -C $baselineDir apply --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog -Append
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
+            throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
+          }
+          $headers = (Resolve-Path (Join-Path $workspace '.ci-deps/vulkan-headers/include')).Path
+          $generator = 'Visual Studio 18 2026'
+          cmake -S $baselineDir -B $baselineBuild -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
+          if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
+            throw 'Baseline renderer.h lost geometryRebuildCount diagnostics during configure'
+          }
+          cmake --build $baselineBuild --config Release --parallel 2 --target black_bench `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
+          cmake -S $candidateDir -B $candidateBuild -G $generator -A x64 -DCMAKE_BUILD_TYPE=Release `
+            "-DBLACK_ENGINE_VULKAN_HEADERS=$headers" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) { exit $exitCode }
+          cmake --build $candidateBuild --config Release --parallel 2 --target black_bench `
+            2>&1 | Tee-Object -FilePath $buildLog -Append
+          exit $LASTEXITCODE
+
+      - name: Run identical-workload native A/B pairs
+        if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
+        shell: pwsh
+        run: |
+          # WARP is an explicitly requested D3D12 software adapter, not hardware-GPU proof.
+          # Vulkan uses its backend default and rejects software fallback in native_ab.py.
+          $workspace = $env:GITHUB_WORKSPACE
+          $candidateDir = Join-Path $workspace 'candidate'
+          $baselineExe = Join-Path $workspace 'baseline-build/Release/black_bench.exe'
+          $candidateExe = Join-Path $workspace 'candidate-build/Release/black_bench.exe'
+          $evidenceDir = Join-Path $workspace 'native-ab'
+          $benchGpu = if ($env:BENCH_BACKEND -eq 'd3d12') { 'warp' } else { '' }
+          $common = @(
+            '--backend', $env:BENCH_BACKEND,
+            '--gpu', $benchGpu,
+            '--pairs', $env:BENCH_PAIRS,
+            '--warmup', '20',
+            '--frames', $env:BENCH_FRAMES,
+            '--timeout', '600',
+            '--baseline-sha', $env:BASELINE_SHA,
+            '--candidate-sha', $env:CANDIDATE_SHA
+          )
+          if ($env:BENCH_REQUIRE_IMPROVEMENT -eq 'true') { $common += '--require-improvement' }
+          New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
+          $common += '--fail-tail-regression'
+          if ([int]$env:BENCH_PAIRS -lt 5) { throw 'The repeatability gate needs at least five pairs' }
+          $tileResolution = [Math]::Max(8, [int]([int]$env:BENCH_RESOLUTION / 8))
+          $workloads = @(
+            @{ label = 'world-mesh-moving'; workload = 'world-mesh-moving'; instances = 1; resolution = $env:BENCH_RESOLUTION },
+            @{ label = 'world-mesh-rebuild'; workload = 'world-mesh-rebuild'; instances = 1; resolution = $env:BENCH_RESOLUTION },
+            @{ label = 'world-mesh-moving-many'; workload = 'world-mesh-moving'; instances = 64; resolution = $tileResolution }
+          )
+          $failed = 0
+          foreach ($case in $workloads) {
+            $output = Join-Path $evidenceDir $case.label
+            $arguments = @(
+              (Join-Path $candidateDir 'tools/benchmark/native_ab.py'),
+              '--baseline-exe', $baselineExe,
+              '--candidate-exe', $candidateExe,
+              '--output-dir', $output,
+              '--workload', $case.workload,
+              '--instances', $case.instances,
+              '--resolution', $case.resolution
+            ) + $common
+            & python @arguments 2>&1 | Tee-Object -FilePath (Join-Path $evidenceDir ($case.label + '-ci.log'))
+            $exitCode = $LASTEXITCODE
+            if ($exitCode -ne 0) { $failed = $exitCode }
+          }
+          exit $failed
+
+      - name: Publish A/B summaries and failure logs to the pull request
+        if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          $body = "Native renderer A/B evidence (${env:BENCH_BACKEND}): $env:RUN_URL`n`n"
+          $summaryFiles = @()
+          $logFiles = @()
+          $evidenceDir = Join-Path $env:GITHUB_WORKSPACE 'native-ab'
+          if (Test-Path -LiteralPath $evidenceDir) {
+            $summaryFiles = @(Get-ChildItem -LiteralPath $evidenceDir -Recurse -Filter native-ab-summary.md)
+            foreach ($file in $summaryFiles) {
+              $body += "## $($file.Directory.Name)`n`n" + (Get-Content -LiteralPath $file.FullName -Raw) + "`n"
+            }
+            $logFiles = @(Get-ChildItem -LiteralPath $evidenceDir -Filter '*-ci.log')
+            # Keep the PR comment bounded; complete logs and JSONL are
+            # retained as artifacts even when a workload or build fails.
+            foreach ($file in $logFiles) {
+              $tail = (Get-Content -LiteralPath $file.FullName -Tail 30) -join "`n"
+              if ($tail.Length -gt 2500) { $tail = $tail.Substring($tail.Length - 2500) }
+              $body += "## $($file.Name) (tail)`n" + '~~~text' + "`n" + $tail + "`n" + '~~~' + "`n"
+            }
+            $body += "`nComplete logs and per-pair JSONL: see the run's retained artifacts.`n"
+          }
+          if ($summaryFiles.Count -eq 0 -and $logFiles.Count -eq 0) {
+            $body += 'No A/B summaries or logs were produced.'
+          }
+          $bodyPath = Join-Path $env:RUNNER_TEMP 'native-renderer-ab-summary.md'
+          Set-Content -LiteralPath $bodyPath -Value $body -Encoding utf8
+          gh pr comment $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --body-file $bodyPath
+          exit $LASTEXITCODE
+
+      - name: Retain native A/B evidence
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: native-renderer-ab-${{ matrix.backend }}-${{ github.run_attempt }}
+          path: native-ab/**
+          if-no-files-found: warn
+          retention-days: 14

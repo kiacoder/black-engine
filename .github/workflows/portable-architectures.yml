@@ -98,14 +98,14 @@ jobs:
           -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF
           -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF
 
-      # Build the same 27 executables in the exact portable-core gate, plus
+      # Build the same 29 executables in the exact portable-core gate, plus
       # the platform contract. No graphics SDK or optional codec build is required.
       - name: Build portable CPU contract executables
         run: >-
           cmake --build build-portable --config Release --parallel 2 --target
           black_mesh_hzb_tests frame_arena_tests frame_graph_tests rhi_selection_tests
           surface_selection_tests camera_tests mesh_tests scene_tests material_asset_tests
-          black_horizon_rgbe_tests black_horizon_normal_tests black_horizon_clustered_lighting_tests
+          black_horizon_rgbe_tests black_horizon_normal_tests black_horizon_clustered_lighting_tests black_horizon_lighting_cloud_optimization_tests black_mesh_transform_tests
           black_horizon_textured_pbr_tests black_horizon_gi_scene_tests
           black_mesh_simplification_tests black_mesh_geometric_error_tests black_mesh_parent_representation_tests
           black_mesh_lod_hierarchy_tests black_mesh_lod_transition_tests black_mesh_recursive_spatial_lod_tests
