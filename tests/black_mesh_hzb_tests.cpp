@@ -1,6 +1,7 @@
 #include "black_mesh_hzb.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
@@ -10,6 +11,16 @@
 namespace {
 
 int failures = 0;
+
+// Keep the independent oracle's index arithmetic wide before multiplication.
+// Oracle fixtures fit in size_t even on 32-bit targets.
+constexpr std::uint64_t OraclePixelOffset(std::uint32_t row,
+                                          std::uint32_t width,
+                                          std::uint32_t column = 0u) noexcept {
+    return static_cast<std::uint64_t>(row) * width + column;
+}
+
+static_assert(OraclePixelOffset(65536u, 65536u, 3u) == 4294967299ULL);
 
 void Check(bool condition, const char* message) {
     if (condition) {
@@ -165,7 +176,7 @@ int main() {
     unsigned queries = 0, occluded = 0;
     for (std::uint32_t h = 1; h <= 19; h += 2) {
         for (std::uint32_t w = 1; w <= 21; w += 2) {
-            std::vector<float> input(w * h);
+            std::vector<float> input(static_cast<std::size_t>(OraclePixelOffset(h, w)));
             for (float& value : input)
                 value = static_cast<float>(random() % 33u) / 32.0f;
             BlackMeshHzbPyramid candidate;
@@ -181,8 +192,8 @@ int main() {
                         float expected = 0.0f;
                         for (std::uint32_t sy = y * scale; sy < (std::min)(h, (y + 1) * scale); ++sy)
                             for (std::uint32_t sx = x * scale; sx < (std::min)(w, (x + 1) * scale); ++sx)
-                                expected = (std::max)(expected, input[sy * w + sx]);
-                        if (candidate.depths[level.offset + y * level.width + x] != expected)
+                                expected = (std::max)(expected, input[static_cast<std::size_t>(OraclePixelOffset(sy, w, sx))]);
+                        if (candidate.depths[static_cast<std::size_t>(level.offset + OraclePixelOffset(y, level.width, x))] != expected)
                             mipOracle = false;
                     }
                 }
@@ -199,7 +210,7 @@ int main() {
                 float farthest = 0;
                 for (auto y = rect.minY; y < rect.maxY; ++y)
                     for (auto x = rect.minX; x < rect.maxX; ++x)
-                        farthest = (std::max)(farthest, input[y * w + x]);
+                        farthest = (std::max)(farthest, input[static_cast<std::size_t>(OraclePixelOffset(y, w, x))]);
                 ++queries;
                 if (TestBlackMeshHzbOcclusion(candidate, rect) == BlackMeshHzbVisibility::occluded) {
                     ++occluded;
