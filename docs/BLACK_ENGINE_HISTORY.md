@@ -1,5 +1,11 @@
 # Black Engine: the development history
 
+## 27–29 December 2026: native level editing and project files
+
+The native Windows editor grew from the visible flat dialog into a compact level workspace with independently editable Project Horizon objects, volumetric transform tools, a hierarchical outliner, searchable content, preferences, undo/redo and viewport controls. The original 151 authored entities were refined into 3,420 authored entities, or 3,492 including the existing player rig, without modifying original GLB sources. Portable storage evolved from self-contained V1 to named V5, managed V6, shared V7 and explicit V8 semantic fragments, then lazy activation, incremental encoding, background manual and automatic recovery saves and background project opening. The full local native and WARP regression is documented with test counts, exact framebuffer comparisons and scope. No production readiness or end-to-end FPS is claimed. [Editor engineering log](BLACK_ENGINE_EDITOR.md) · [public benchmark results](PUBLIC_BENCHMARKS.md) · [public issue register](PUBLIC_ISSUES.md).
+
+On December 28, renderer optimization PR [#5](https://github.com/kiacoder/black-engine/pull/5) and scoped security repair PR [#6](https://github.com/kiacoder/black-engine/pull/6) entered remote main. Their CI evidence and remaining dependency limitations are distinct from the local editor qualification. The existing public Project Horizon release remains the December 25 package.
+
 ## 24–25 December 2026: audit remediation and consolidation
 
 The project consolidated seven worktrees into one active main, integrated earlier 2D and compatibility work, qualified browser/runtime, native RHI, test, repository and application fixes, published Project Horizon as the current preview replacing Alpine, and added a minimal visible Windows Scene Editor. At [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 406 commits were reachable; 100/179 scoped reports verified and 79 carried over. Actual NVDA, active high contrast and focused Windows native rendering tests are dated evidence. [Complete retrospective, mistakes, lessons and 58-commit first-parent repair timeline](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). The pre-existing 22 December history below remains a dated snapshot.

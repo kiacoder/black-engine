@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "1fbf1f066fd0b985b3b858949c01e9142d926c75",
-      "bytes": 807889,
-      "reason": "Existing large handwritten renderer; reviewed WebGPU pre-use matrix instance integration and concurrent bounded adaptive geometry direct/GPU crossover with hysteresis. Exact combined main blob, no budget relaxation. Future content changes require explicit review."
+      "oid": "a958f754a9c2c18854188e5ea93b4b9526985465",
+      "bytes": 826691,
+      "reason": "Reviewed exact merged renderer blob: existing cloud and mesh refit improvements plus editor viewport modes, hidden entities, depth-aware selection, caster identity correction and shadow command reuse. Native merged build and bounded WARP verification passed. Storage budget unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

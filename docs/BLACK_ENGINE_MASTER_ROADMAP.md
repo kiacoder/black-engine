@@ -1,5 +1,9 @@
 # Black Engine — Master Development Roadmap
 
+## Native editor milestone (2026-12-29)
+
+The native Windows editor has scoped evidence for static-mesh picking, hierarchical object authoring, transforms/material editing, independent props, workspace and preferences, portable project persistence, checked asset browsing/import and background save/recovery/open. This advances, but does not close, the full roadmap: arbitrary foreign-format cooking, global IDs, GPU streaming, complete physical adapter and accessibility qualification and general plug-in/MCP control remain open. [Implementation and evidence](BLACK_ENGINE_EDITOR.md) · [public issue register](PUBLIC_ISSUES.md) · [benchmarks](PUBLIC_BENCHMARKS.md). Earlier checkbox targets retain their broader meaning rather than being marked complete on narrow test evidence.
+
 ## Current audit boundary (2026-12-25)
 
 The 24–25 December repair cycle closed 100/179 scoped reported findings; 79 remain (GPU 35, Core 44). This is an audit reconciliation, not completion of the independent feature roadmap. Minimal native Windows editor, verified accessibility, developer tools, browser preview, repository and test scopes have concrete evidence. [Current status](CURRENT_STATUS.md) · [audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) · [next checkpoint](NEXT.md).

@@ -1,6 +1,6 @@
 # Black Engine — active engineering handoff
 
-Source checkpoint [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 25 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
+Engineering checkpoint: 29 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
 
 ## Working contract
 
@@ -11,9 +11,13 @@ Source checkpoint [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb
 - The historical BE-001 intermittent Intel D3D12 crash remains unconfirmed. Recent complete teardown/pixel/HDR and focused ordered-lifetime tests are useful evidence but not a proof of the historical cause. Keep failure evidence, symbols and exact scope.
 - Do not claim Nanite parity, photogrammetry unique-data scale, end-to-end FPS or full native production browser parity from controlled fixtures. See [known limitations](KNOWN_FAILURES.md).
 
+## Editor handoff
+
+Read [native level editor and project formats](BLACK_ENGINE_EDITOR.md) before touching editor code. Keep one authoritative Scene and immutable mesh/material owners; worker jobs capture immutable data, never access live UI or renderer, and publish only through exact UI-thread revision checks. Do not mark post-capture edits clean, overwrite conflicting disk bytes, or mutate the original source assets. Keep V5 standalone, V7 default managed, and explicit opt-in V8 formats compatible with existing readers. Separate local WARP correctness, hosted CI and physical native graphics. [Benchmark measurements](PUBLIC_BENCHMARKS.md) explain what has and has not been timed.
+
 ## Continuation and history
 
-The owner's active bug register has 79 remaining records; 100 verified closures are retired from active rows and kept as historical deduplication evidence. Read the [detailed 24–25 December audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) for timeline, repair IDs, evidence and lessons. The application lane is 18/18 for the supported Windows scope, not full production conformance. The [current engineering backlog](BACKEND_OPEN_TASKS.md) and [v1 gates](BLACK_ENGINE_V1_RELEASE_GATES.md) define broader work; [NEXT](NEXT.md) contains the immediate continuation. All dated source-specific evidence remains in the tracked reports or prior immutable Git snapshots. Do not append the same milestone paragraphs to CURRENT_STATUS, NEXT and AI_HANDOFF.
+Use the [public issue register](PUBLIC_ISSUES.md) for active reported findings and status, and the [dated audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) for historical repair IDs, evidence and lessons. The earlier 24–25 December scoped counts are historical, not the current backlog. Preserve failures and pending qualifications; the [next checkpoint](NEXT.md) contains the immediate continuation. Detailed evidence belongs in one canonical report.
 
 Historical local-only Project Horizon cinematics (v55–v61) and BVG raw captures were recorded as artifacts on the development machine, not public repo files. Refer to [Project Horizon findings](PROJECT_HORIZON_FINDINGS.md), [BVG evidence](BVG_CURRENT_EVIDENCE.md) and their tracked summaries. Public clones are not guaranteed to contain raw screenshots/logs.
 

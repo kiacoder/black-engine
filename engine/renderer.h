@@ -222,7 +222,7 @@ struct RendererDiagnostics {
     bool sharedInstanceGeometryActive=false;
     std::uint32_t sharedInstanceVisible=0;
     std::uint64_t sharedInstanceGeometryBytes=0,sharedInstanceExpandedBytes=0;
-    std::uint64_t geometryRefitCount=0,geometryRefitUploadBytes=0,geometryRefitWaitNs=0;
+    std::uint64_t geometryRefitCount=0,geometryRebuildCount=0,geometryRefitUploadBytes=0,geometryRefitWaitNs=0;
     std::uint32_t geometryRefitRanges=0;
     bool geometryRefitOrderedActive=false;
     std::uint32_t geometryRefitClusters=0,geometryRefitNodes=0;

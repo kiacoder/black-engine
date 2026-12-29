@@ -39,6 +39,10 @@ SUITES = {
         "black_mesh_geometric_error", "black_mesh_parent_representation", "black_mesh_lod_hierarchy",
         "black_mesh_lod_transition", "black_mesh_recursive_spatial_lod", "black_mesh_spatial_lod",
         "black_mesh_gpu_lod", "black_mesh_hierarchy", "black_mesh_page_residency",
+        "black_horizon_lighting_cloud_optimization", "black_mesh_transform",
+        "scene_editor_viewport_math", "scene_editor_gizmo", "scene_editor_object_tags",
+        "scene_editor_object_tags_integration", "renderer_shadow_caster_identity",
+        "process_diagnostics", "project_horizon_grounding",
     ),
     "portable-core": (
         "black_mesh_hzb", "frame_arena", "frame_graph", "rhi_selection",
@@ -49,6 +53,7 @@ SUITES = {
         "black_mesh_lod_hierarchy", "black_mesh_lod_transition", "black_mesh_recursive_spatial_lod",
         "black_mesh_spatial_lod", "black_mesh_lod_runtime", "black_mesh_gpu_lod",
         "black_mesh_hierarchy", "black_mesh_culling", "black_mesh_page_residency", "black_mesh_page_reader",
+        "black_horizon_lighting_cloud_optimization", "black_mesh_transform",
     ),
     "bvg-cpu": (
         "black_bvg_frustum", "black_bvg_surface_transport",
@@ -69,6 +74,7 @@ SUITES = {
         "bsx_asset", "black_mesh_hzb", "frame_arena", "camera",
         "scene", "material_asset", "black_horizon_rgbe",
         "black_mesh_lod_selection", "black_mesh_simplification", "black_mesh_page_residency", "black_mesh_page_reader",
+        "black_horizon_lighting_cloud_optimization", "black_mesh_transform",
     ),
 }
 

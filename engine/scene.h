@@ -9,6 +9,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace black {
@@ -71,6 +72,18 @@ public:
     std::uint64_t BakedSkyRevisionV1() const noexcept {return bakedSkyRevision_;}
     bool SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
                       const horizon::WeatherProviderRegistryV1& providers);
+    // Edit one cloud without rebuilding or aliasing the rest of the weather
+    // environment. All edits are transactional and use the same provider
+    // validation as SetWeatherV1. Placement origin, wind and time offset are
+    // deliberately kept together so local clouds can be moved and advected.
+    bool SetCloudLayerV1(std::size_t index,const horizon::CloudLayerV1& layer,
+                         const horizon::WeatherProviderRegistryV1& providers);
+    bool SetCloudPlacementV1(std::size_t index,const horizon::WeatherPlacementV1& placement,
+                             const horizon::WeatherProviderRegistryV1& providers);
+    bool SetCloudDensityParametersV1(std::size_t index,std::span<const float> parameters,
+                                     const horizon::WeatherProviderRegistryV1& providers);
+    bool SetCloudLightingParametersV1(std::size_t index,std::span<const float> parameters,
+                                      const horizon::WeatherProviderRegistryV1& providers);
     const horizon::WeatherEnvironmentV1& WeatherV1() const noexcept { return weather_; }
     std::uint64_t WeatherRevision() const noexcept { return weatherRevision_; }
     bool GetTransform(EntityHandle handle, math::Mat4& outWorld) const noexcept;

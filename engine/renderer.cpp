@@ -105,6 +105,7 @@
 #include <iostream>
 #include <iterator>
 #include <memory>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <unordered_map>
@@ -814,7 +815,7 @@ struct Renderer::Impl {
     bool orderedGeometryRefit_=false,geometryRefitOrderedActive_=false;
     std::uint64_t geometryRefitWaitNs_=0;
     std::uint32_t geometryRefitRanges_=0;
-    std::uint64_t geometryRefitCount_=0,geometryRefitUploadBytes_=0;
+    std::uint64_t geometryRefitCount_=0,geometryRebuildCount_=0,geometryRefitUploadBytes_=0;
     std::uint32_t geometryRefitClusters_=0,geometryRefitNodes_=0;
     using OwnerMap = std::map<std::shared_ptr<const MeshData>, MeshGpu,
                               std::owner_less<std::shared_ptr<const MeshData>>>;
@@ -1555,7 +1556,11 @@ void main() {
         // H3.6B-012: first isolated cloud adapter. Until joint optical
         // integration exists, reject mixed participating fog/cloud layers.
         const horizon::CloudLayerV1* activeCloud=nullptr;
-        const auto cloudRegistry=horizon::MakeBuiltinWeatherRegistryV1();
+        // Built-in providers are immutable after construction. A function-
+        // local static avoids allocating thirteen providers and three hash
+        // maps on every weather-uniform update; initialization is thread-safe
+        // and all accesses in this pass are const.
+        static const auto cloudRegistry=horizon::MakeBuiltinWeatherRegistryV1();
         for(const auto& cloud:scene.WeatherV1().cloudLayers) {
             if(!cloud.enabled)continue;
             if(cloud.blend!=horizon::WeatherBlendV1::Physical)
@@ -8336,14 +8341,12 @@ void main() {
                 return Fail("Black-Mesh GPU scene exceeds the 32-bit geometry address limit");
             const std::uint32_t baseVertex = static_cast<std::uint32_t>(worldMesh.vertices.size());
             worldMesh.vertices.reserve(worldMesh.vertices.size() + source.vertices.size());
-            for (const MeshVertex& input : source.vertices) {
-                MeshVertex vertex = input;
-                const float x = input.position[0], y = input.position[1], z = input.position[2];
-                const auto& world = batch.world;
-                vertex.position[0] = x * world.at(0,0) + y * world.at(1,0) + z * world.at(2,0) + world.at(3,0);
-                vertex.position[1] = x * world.at(0,1) + y * world.at(1,1) + z * world.at(2,1) + world.at(3,1);
-                vertex.position[2] = x * world.at(0,2) + y * world.at(1,2) + z * world.at(2,2) + world.at(3,2);
-                worldMesh.vertices.push_back(vertex);
+            if(!source.vertices.empty()){
+                mesh::MeshTransformV1 transform;
+                if(!mesh::MeshTransformV1::FromMat4(batch.world,transform)||
+                   !mesh::TransformMeshVerticesV1Append(source,transform,worldMesh.vertices)){
+                    return Fail("Black-Mesh GPU scene contains a non-finite vertex transform");
+                }
             }
             worldMesh.indices.reserve(worldMesh.indices.size() + source.indices.size());
             for (std::uint32_t index : source.indices) worldMesh.indices.push_back(baseVertex + index);
@@ -8694,15 +8697,12 @@ void main() {
             const auto& src=batch.activeCpuMesh->vertices;
             const auto base=g.refitOffsets[i];
             if(std::uint64_t(base)+src.size()>g.refitSource.vertices.size())return false;
-            const auto& world=batch.world;
-            for(std::size_t j=0;j<src.size();++j){
-                auto& v=g.refitSource.vertices[base+j];
-                const float x=src[j].position[0],y=src[j].position[1],z=src[j].position[2];
-                v.position[0]=x*world.at(0,0)+y*world.at(1,0)+z*world.at(2,0)+world.at(3,0);
-                v.position[1]=x*world.at(0,1)+y*world.at(1,1)+z*world.at(2,1)+world.at(3,1);
-                v.position[2]=x*world.at(0,2)+y*world.at(1,2)+z*world.at(2,2)+world.at(3,2);
-                dirty.push_back(static_cast<std::uint32_t>(base+j));
-            }
+            if(src.empty())continue;
+            mesh::MeshTransformV1 transform;
+            if(!mesh::MeshTransformV1::FromMat4(batch.world,transform)||
+               !mesh::TransformMeshVerticesV1(*batch.activeCpuMesh,transform,
+                   std::span<MeshVertex>(g.refitSource.vertices).subspan(base,src.size()),
+                   static_cast<std::uint32_t>(base),&dirty,false))return false;
         }
         if(dirty.empty())return false;
         mesh::ClusterRefitStatsV1 stats{};
@@ -9603,11 +9603,15 @@ void main() {
              ((gpuDrivenScene.adaptiveDirect||gpuDrivenScene.sharedInstances)&&
               (!streamingBindings_.empty()||blackMeshVisibilityFeedbackEnabled)))) {
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene begin" << std::endl;
-            if (!TryRefitGpuDrivenScene(scene)&&(refitUploadFailed_||!BuildGpuDrivenScene(scene))) {
-                if (traceFailRec)
-                    std::cerr << "RTRACE BuildGpuDrivenScene failed: "
-                              << lastError << std::endl;
-                return false;
+            const bool geometryRefit = TryRefitGpuDrivenScene(scene);
+            if (!geometryRefit) {
+                if (refitUploadFailed_||!BuildGpuDrivenScene(scene)) {
+                    if (traceFailRec)
+                        std::cerr << "RTRACE BuildGpuDrivenScene failed: "
+                                  << lastError << std::endl;
+                    return false;
+                }
+                ++geometryRebuildCount_;
             }
             if (traceFailRec) std::cerr << "RTRACE BuildGpuDrivenScene end" << std::endl;
         }
@@ -12648,6 +12652,7 @@ void main() {
         frameDiagnostics_.sharedInstanceGeometryBytes=gpuDrivenScene.sharedInstances?sharedInstanceBytes_:0;
         frameDiagnostics_.sharedInstanceExpandedBytes=gpuDrivenScene.sharedInstances?sharedInstanceExpandedBytes_:0;
         frameDiagnostics_.geometryRefitCount=geometryRefitCount_;
+        frameDiagnostics_.geometryRebuildCount=geometryRebuildCount_;
         frameDiagnostics_.geometryRefitClusters=geometryRefitClusters_;
         frameDiagnostics_.geometryRefitNodes=geometryRefitNodes_;
         frameDiagnostics_.geometryRefitUploadBytes=geometryRefitUploadBytes_;

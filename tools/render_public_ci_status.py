@@ -255,6 +255,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
     parser.add_argument("--output", type=Path)
+    parser.add_argument("--showcase", type=Path, help="Build public-only showcase using the same workflow snapshot")
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -268,6 +269,9 @@ def main():
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(render(repo, rows), encoding="utf-8")
     print(f"Rendered {len(rows)} public workflow status rows")
+    if args.showcase is not None:
+        from render_public_showcase import build_showcase
+        build_showcase(repo, rows, args.showcase)
 
 
 if __name__ == "__main__":

@@ -70,6 +70,10 @@ bool SunDirectionToLightFromAnglesV1(float azimuthRadians,
 Float3 EvaluateDirect(const DirectionalLight& l, const Surface& s,
                       const Float3& normal, const Float3& directionToViewer) noexcept {
     Float3 result{};
+    // Disabled and chromatically black lights are exact no-ops. Rejecting
+    // them before validation/normalization avoids needless BRDF work while
+    // preserving the existing fail-closed result for every other input.
+    if (l.illuminanceLux==0.0f || l.color==Float3{}) return result;
     if (!Validate(l) || !Validate(s)) return result;
     auto n=normal, v=directionToViewer, light=l.directionToLight;
     if (!Unit(n) || !Unit(v) || !Unit(light)) return result;

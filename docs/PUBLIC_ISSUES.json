@@ -1,0 +1,1847 @@
+{
+  "asOf": "2026-12-29",
+  "findings": [
+    {
+      "id": "A7-CPU-03",
+      "area": "APP",
+      "severity": "high",
+      "title": "Per-Frame SetWindowTextW DWM/UIA IPC Storm & Unconditional Sleep(1) FPS Cap in Preview Loops",
+      "status": "local-verified",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-EDIT-SAVE-01",
+      "area": "APP",
+      "severity": "high",
+      "title": "Project and asset authoring still needs production qualification",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-PLAT-LINUX-01",
+      "area": "APP",
+      "severity": "high",
+      "title": "Production native Linux GPU renderer is not implemented",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-ARCH-05",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Native Desktop App, Input, Crash Handler & Scene Editor Are Hardwired to Win32 Despite Having a Portable Vulkan RHI",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-CPU-05",
+      "area": "APP",
+      "severity": "medium",
+      "title": "CLI Argument Parsing Uses Raw std::stoull / std::stoul: Negative Wraparound, Trailing Garbage & Exceptions",
+      "status": "local-verified",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-CPU-06",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Missing Win32 PerMonitorV2 HiDPI Manifest & Common Controls v6 Manifest Causes Blurry Swapchain & Editor UI",
+      "status": "local-verified",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-EDIT-A11Y-01",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Accessibility evidence covers the minimal Windows editor, not the whole product",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-EDIT-HIER-01",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Nested scene editing needs broader authoring qualification",
+      "status": "local-verified",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-PLAT-LINUX-02",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Linux presentation probes cover one pixel and narrow headless compositors",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-PLAT-MOBILE-01",
+      "area": "APP",
+      "severity": "medium",
+      "title": "macOS, Android, and iOS native renderers are not implemented or qualified",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "APP-OUTLINE-20261229-01",
+      "area": "APP",
+      "severity": "medium",
+      "title": "Selection outline leaks across the surface of an irregular rock",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-CPU-08",
+      "area": "APP",
+      "severity": "low",
+      "title": "Executable path discovery, text diagnostics and application structure",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-INPUT-PAD-01",
+      "area": "APP",
+      "severity": "low",
+      "title": "Physical controller behavior remains unqualified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-022",
+      "area": "APP",
+      "severity": "low",
+      "title": "Project Horizon manifest header floats are not validated finite or in range",
+      "status": "local-verified",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-023",
+      "area": "APP",
+      "severity": "low",
+      "title": "Terrain bounds numeric conversion validation",
+      "status": "local-verified",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-026",
+      "area": "APP",
+      "severity": "low",
+      "title": "Process diagnostics enumerates PDH instances on every query",
+      "status": "local-verified",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-028",
+      "area": "APP",
+      "severity": "low",
+      "title": "Crash diagnostics are limited to MAX_PATH and fixed drives",
+      "status": "local-verified",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-CPU-01",
+      "area": "CORE",
+      "severity": "critical",
+      "title": "GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-ARENA-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "FrameArena default move leaves the source in an inconsistent state",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-GLTF-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "glTF parser scalability and numeric index validation",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A3-MATH-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Camera math validation for invalid numeric values",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-SCENE-02",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Scene structural transaction exception safety",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-THREAD-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Almost no synchronization — Renderer/Scene/RHI assume single thread with no enforcement",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A5-F-26",
+      "area": "CORE",
+      "severity": "high",
+      "title": "2D rigid world: the default contact gather is O(n²) and the fast path is opt-in",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-27",
+      "area": "CORE",
+      "severity": "high",
+      "title": "2D rigid world: create() fails silently, and the default capacity of 48 truncates scenes",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-CPU-02",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Uncoordinated OS Thread Spawning (std::async & Ephemeral std::jthread Pools) Across 5 Engine Subsystems",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-ASSET-ABC-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Alembic changing topology and schema/time coverage remain production gates",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-ASSET-PACK-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "General source-free cook/package qualification remains separate from bounded samples",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-ASSET-USD-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "OpenUSD composition and dependency-resolution acceptance remains open",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-ASSET-USD-02",
+      "area": "CORE",
+      "severity": "high",
+      "title": "OpenUSD animated topology and independent sample-clock semantics are not closed",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CPU-WASMIO-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Cooperative WASM page reads decode synchronously under the owner mutex",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-SEC-BLEND-01",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Blender import worker isolation is not yet qualified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-010",
+      "area": "CORE",
+      "severity": "high",
+      "title": "BSX mapped asset validation and alignment robustness",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-011",
+      "area": "CORE",
+      "severity": "high",
+      "title": "glTF parser recursive input robustness",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-012",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Parser worker isolation is not yet qualified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-037",
+      "area": "CORE",
+      "severity": "high",
+      "title": "Integer conversion validation in core paths",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A3-ATOMIC-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Atomic file and temporary-directory integrity",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A3-ERR-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Stringly-typed errors everywhere (127 sites) + mutable LastError data race",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-JPEG-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "JPEG decode ignores EXIF orientation and uses undocumented MAXMEMORY units",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-OBJ-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "OBJ bounded file read consistency",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A3-PHYS-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Physics2D tick failure may publish partial state despite 'no partial step' contract",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-PNG-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "PNG decoder performance and validation ordering",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A3-STEP-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A4-F-08",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Bone keys are removed by exact double equality",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A5-F-29",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "OBJ importer rejects valid files whose faces differ in normal or UV presence",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A5-F-31",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "OBJ importer runs at about 12 MB/s",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-32",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "CPU skinning recomputes palette cofactors for every vertex",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-33",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "LOD transition copies both meshes four times per call",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-34",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "2D scene collection throws when the draw budget is hit, dropping the whole frame",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A5-F-35",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "2D scene recomputes every sprite's world transform each frame",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-36",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "The 2D reference rasterizer validates and bounds-checks every pixel",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-37",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "glTF static scene import re-decodes shared textures per node instance",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-38",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "QEM simplification rebuilds RB-trees per collapse batch; FBX dedup uses std::map",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-41",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Cooked .bchar assets duplicate raw RGBA8 textures, store dense morphs, and bloat sampled clips",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-CPU-04",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Unchecked Zero-Norm Quaternion Division (0/0 -> NaN) & Triplicated Quaternion/SLERP Math Implementations",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-ASSET-ABC-02",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Large out-of-core Alembic cache and repeated-seek behavior is unqualified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-ASSET-BLEND-02",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Blender modifiers, node graphs, and mixed animation need explicit fidelity boundaries",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-ASSET-CONF-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Native GLTF/FBX/OBJ milestone is a supported profile, not format conformance",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CORE-ANIM-03",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Animation runtime omits rotational root motion, markers, retargeting, and IK",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CPU-ANIM-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Animation ticks resample poses and allocate repeatedly, especially during fades and wraps",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CPU-FALLBACK-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Pinned fallback validation allocates a source-triangle-sized seen array",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CPU-LRU-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Page residency eviction and pending enumeration use repeated linear scans",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-010",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "QueuePrefetch overwrites demand serials for neighboring pages",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-030",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Environment inventory lists 123 variables, most without a typed contract",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-035",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Worker runtime path policy review",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-006",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "PerspectiveFovRH silently returns zero matrix on invalid input",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-009",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "CORE robustness and security review (BE-009)",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-038",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-069",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Physics 2D experimental — box collision only, no production solver",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "CORE-01",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Swapping a mesh can go unnoticed, so the old one stays on screen",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "CORE-02",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "Some valid PNG files are rejected as corrupt",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "CORE-04",
+      "area": "CORE",
+      "severity": "medium",
+      "title": "RGBE flat pixel (1,1,1,128) is rejected — format claim disputed",
+      "status": "historical",
+      "kind": "bug"
+    },
+    {
+      "id": "A10-ASSET-GLTF-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "glTF JSON parser accepts raw invalid UTF-8 inside strings",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A4-F-09",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Geometry cache calls samples.front()/back() before checking emptiness",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A4-F-21",
+      "area": "CORE",
+      "severity": "low",
+      "title": "using namespace rhi leaks out of public headers",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A4-F-22",
+      "area": "CORE",
+      "severity": "low",
+      "title": "PNG structural errors are reported as checksum mismatches",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A4-F-23",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Shadowed names and mixed-precedence conditions in numeric code",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-38",
+      "area": "CORE",
+      "severity": "low",
+      "title": "RenderQueue2D::prepare copies and stable-sorts the whole draw list every call",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A5-F-41",
+      "area": "CORE",
+      "severity": "low",
+      "title": "2D scene create() scans every slot and never reuses freed slots from a list",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-ASSET-DIAG-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Top-level asset import catches discard the underlying exception diagnostic",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-CORE-ANIM-02",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Animation transitions cannot be interrupted except by repeating the current target",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CORE-LAYOUT-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Refinement prefetch construction repeatedly builds and sorts child-page lists",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CORE-ROOT-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Root-motion integration is explicitly sensitive to small simulation ticks during fades",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-CPU-SCENE-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Scene::Enumerate copies every live mesh owner and transform",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-007",
+      "area": "CORE",
+      "severity": "low",
+      "title": "MappedBsxAsset::Open eagerly validates all vertex/index/attribute content",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-008",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Streaming ScheduleWanted breaks on the first saturated page",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-009",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Virtual-geometry PrefetchPages partially queues before returning failure",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-014",
+      "area": "CORE",
+      "severity": "low",
+      "title": "FrameGraph duplicate-name checks are linear scans",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-031",
+      "area": "CORE",
+      "severity": "low",
+      "title": "FBX and OBJ texture budgets exceed the per-image material limit",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-032",
+      "area": "CORE",
+      "severity": "low",
+      "title": "FBX and OBJ dependency path policies are inconsistent",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-033",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Black-Lab worker environment isolation review",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-034",
+      "area": "CORE",
+      "severity": "low",
+      "title": "USD bridge environment isolation review",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-042",
+      "area": "CORE",
+      "severity": "low",
+      "title": "2D physics World::create clears contacts on mutation",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-043",
+      "area": "CORE",
+      "severity": "low",
+      "title": "2D physics grounded-stack support marks every static body held",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-068",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Scene Identity copy semantics silently renew — surprising",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "CI-CPU-01",
+      "area": "CORE",
+      "severity": "low",
+      "title": "Scene light packing fails strict GCC compilation",
+      "status": "fixed",
+      "kind": "review"
+    },
+    {
+      "id": "CI-CPU-02",
+      "area": "CORE",
+      "severity": "low",
+      "title": "BVG boundary/transport CPU contract fails strict GCC compilation",
+      "status": "fixed",
+      "kind": "review"
+    },
+    {
+      "id": "CORE-03",
+      "area": "CORE",
+      "severity": "low",
+      "title": "OBJ files with line continuations fail to import",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-DOCS-01",
+      "area": "DOC",
+      "severity": "high",
+      "title": "325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-DOCS-02",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "60 Orphaned Markdown Documents (Zero Inbound Links Anywhere), Including the Entire 22-File docs/2d/ Subtree",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-DOCS-04",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "32 Dead Backticked Source & Generated Header Paths Across Architecture & Handoff Docs",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-DOC-BACKLOG-01",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "Navigation calls a self-described historical subsystem backlog the active backend backlog",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-DOC-EVIDENCE-01",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "Current BVG evidence depends on maintainer-local raw artifacts",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-DOC-FAILURES-01",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "Known-failures document mixes active, partial, superseded, and fixed chronology",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-DOC-LINT-01",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "Markdown checker ignores link fragments and external URLs",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-DOC-RHI-01",
+      "area": "DOC",
+      "severity": "medium",
+      "title": "RHI contract mixes runtime negotiation with an older fixed-tier design stance",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-DOCS-05",
+      "area": "DOC",
+      "severity": "low",
+      "title": "README dated repository metrics need a reproducible refresh policy",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-DOCS-06",
+      "area": "DOC",
+      "severity": "low",
+      "title": "Flat docs/ Directory Sprawl (500+ Chronological Repair/Batch Logs Mixed With Core Architecture Contracts) & 8 Unlabeled Code Fences",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-DOC-LINT-02",
+      "area": "DOC",
+      "severity": "low",
+      "title": "Document style rules for headings and alt text are not enforced by the checker",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-DOC-RELEASE-01",
+      "area": "DOC",
+      "severity": "low",
+      "title": "RHI baked-sky note still says D3D12 startup is unverified",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-DOC-REPRO-01",
+      "area": "DOC",
+      "severity": "low",
+      "title": "Documentation contains many historical measurements without a single current machine-readable capability matrix",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-DOC-STATUS-01",
+      "area": "DOC",
+      "severity": "low",
+      "title": "Live status/handoff checkpoints still pin an older source revision",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-02",
+      "area": "GPU",
+      "severity": "critical",
+      "title": "Black-Mesh hierarchy shader capacity and bounds verification",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-001",
+      "area": "GPU",
+      "severity": "critical",
+      "title": "Intermittent D3D12 teardown access violation (0xC0000005) after passing GPU assertions",
+      "status": "partial",
+      "kind": "bug"
+    },
+    {
+      "id": "A6-F-28",
+      "area": "GPU",
+      "severity": "high",
+      "title": "400 material PSOs and root signatures are eagerly compiled during startup",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-ARCH-02",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Combinatorial Shader Permutation File Duplication Instead of Specialization Constants or #define Variants",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-03",
+      "area": "GPU",
+      "severity": "high",
+      "title": "BVG compact scatter shader bounds verification",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-GPU-04",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Parallel prefix shader bounds and overflow verification",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-GPU-05",
+      "area": "GPU",
+      "severity": "high",
+      "title": "GPU synchronization and hierarchy bounds reliability",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-06",
+      "area": "GPU",
+      "severity": "high",
+      "title": "D3D12 BeginRenderPass Missing Non-Undefined Depth Transitions & Premature Irreversible Swapchain Barrier",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-GPU-07",
+      "area": "GPU",
+      "severity": "high",
+      "title": "D3D12 WaitForValue Polls with Sleep(1) (15.6 ms OS Timer Stall) & Hot-Path GetEnvironmentVariableA",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-BVG-LFX-010",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Expanded Visual Guardian check LFX-010 fails",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-BVG-LFX-011",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Expanded Visual Guardian check LFX-011 has the largest recorded residual",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-CPU-DEFORM-01",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Page skin deformation synchronously waits for the GPU on every call",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-LOSS-01",
+      "area": "GPU",
+      "severity": "high",
+      "title": "GPU robustness and security review (A8-GPU-LOSS-01)",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-003",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Renderer::Resize destroys resources before the device resize and is not transactional",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-013",
+      "area": "GPU",
+      "severity": "high",
+      "title": "NVIDIA D3D12 HZB device removal on padded-row widths",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-019",
+      "area": "GPU",
+      "severity": "high",
+      "title": "renderer.cpp is 13,066 lines — god file, unmaintainable",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-021",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Translucent/blended surfaces have no sky-coverage policy",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-022",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Weather visuals rejected — flat cut-out clouds, no scene-wide fog/GI",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-023",
+      "area": "GPU",
+      "severity": "high",
+      "title": "No true scene GI or reflections — probes and approximations only",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-043",
+      "area": "GPU",
+      "severity": "high",
+      "title": "BVG V58 only 60/68 gates pass — 7 lighting masks + PERF-002 open",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-047",
+      "area": "GPU",
+      "severity": "high",
+      "title": "Black lower-hemisphere issue — terrain workaround removed, no fix",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-LIMIT-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Hardcoded limits (65536 lights, 4096 partitions, 16384 extent) with no telemetry",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A3-PERF-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Per-frame allocations and memcmp in hot paths (PackLocalLights, matrix equality)",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A3-RHI-02",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Typed RHI handles are implicitly convertible from base Handle — type safety defeated",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A6-F-30",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Material descriptor snapshot reuse is off by default; D3D12 binds up to 12 root tables per draw",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-31",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Texture upload builds double-precision mips on 1 CPU thread and submits per image",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-32",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Classic/Horizon PBR draws are unculled, unsorted, uninstanced, and split across 5 buffers",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-33",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan staging overflow creates per-copy VkDeviceMemory; D3D12 storage skips arena slabs",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A6-F-36",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "8-influence skinned meshes are blocked from Black-Mesh clustering, QEM LOD, and .bmesh",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-40",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan leaks sampler budget across PSOs, linear-scans liveObjects_, and creates VkFences in Signal()",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-10",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "GPU prefix shader efficiency and capacity validation",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-11",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Multi-Dispatch Uncached HZB Mip Generation & High-Aspect-Ratio Occlusion Culling Degradation",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-12",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Legacy D3DCompile (DXBC SM 5.0) Ceiling & D3D12 PSO Disk Cache GetEnvironmentVariableW Long-Path Bug",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-GPU-13",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan Teardown Destroys Resources When vkDeviceWaitIdle Fails & Both Backends Silently Map Invalid index: Hint to GPU 0",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-CPU-DEFORM-02",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Page deformation recreates transient GPU buffers for every invocation",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-ALPHA-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Particle composition is explicitly unsupported by the opaque-coverage mesh policy",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-GRAPH-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Frame-graph production diagnostics still lack the proposed graph dump and alias-off comparison",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-GPU-HZB-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "HZB padded-depth remedy retains a pyramid-sized stability reserve",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A8-GPU-PSO-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Lazy material pipelines move cost to first use without a complete stall observability gate",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-RESERVE-02",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan staging overflow tests do not force real hardware ring-wrap timing",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-GPU-TIMELINE-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan timeline fallback on a feature-unavailable adapter is not physically qualified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-GPU-TRANS-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Transparency remains center-sorted, without OIT or multilayer refraction",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-UPLOAD-01",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Material upload batching stops at one material, not the whole scene",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-004",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "D3D12 ResizeSwapChain publishes new dimensions before swap-chain targets are rebuilt",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-005",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Vulkan ResizeSwapChain publishes new dimensions before swap-chain objects are recreated",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-011",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "SkinGpuDeformerV1 permanently disables itself after one ordered-update failure",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-016",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "SlotTable::Add can throw instead of returning a null handle",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-017",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Deferred resource retirement exception safety",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-019",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "OpenGL CreateBuffer does not validate GL buffer creation",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-027",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "VRAM watcher queries the first hardware adapter, not the renderer adapter",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-024",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Performance not established at 3200×1859 — idle labels are not FPS",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-027",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Intel Vulkan iGPU driver failure — test disabled, unverified",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "BE-028",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Legacy backends (D3D9/D3D11/OpenGL/WebGL) have reduced feature parity",
+      "status": "fixed",
+      "kind": "review"
+    },
+    {
+      "id": "BE-036",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Silent catch(...) in GI code swallows errors without logging",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-039",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "FrameGraph strict execution order — one missing pass fails entire frame",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-042",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Residual outpost shadow artifacts — v0.14 fix incomplete",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-044",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Cold Vulkan HDR strict equality blocker (PR005-T)",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-045",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Transparency policy undefined — no sorting, no depth prepass spec",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-046",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Incomplete native PBR streamed LOD — S38 is full-source, not streamed",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-058",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Cross-API vertical flip fragility — Vulkan clip-Y adaptation",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-062",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Material/deformation limits: displacement, temporal, non-manifold corpora missing",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "BE-067",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Renderer god-class: 648-line header, 100+ public methods, no facade",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "GPU-08",
+      "area": "GPU",
+      "severity": "medium",
+      "title": "Direct3D 9 doesn't recover after the screen locks",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A4-F-20",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Handle tables are re-implemented in every RHI backend",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A6-F-42",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Black-Mesh page cache submits 8 buffers per page; PageReader reopens the file on 1 thread",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-14",
+      "area": "GPU",
+      "severity": "low",
+      "title": "D3D12 quarantine recovery and memory cost need qualification",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-DEFORM-03",
+      "area": "GPU",
+      "severity": "low",
+      "title": "A full tangent output buffer is allocated even when tangents are absent",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-GPU-HEAP-01",
+      "area": "GPU",
+      "severity": "low",
+      "title": "D3D12 placed-buffer heap pooling does not reuse holes in live heaps",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-012",
+      "area": "GPU",
+      "severity": "low",
+      "title": "SkinGpuDeformerV1 State holds a raw IDevice reference without a lifetime guard",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-013",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Material mip worker exception safety",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-015",
+      "area": "GPU",
+      "severity": "low",
+      "title": "FrameGraph canSkipBody assumes read-only optional passes have no side effects",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-018",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Zero-extent ResizeSwapChain semantics differ by backend",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-020",
+      "area": "GPU",
+      "severity": "low",
+      "title": "OpenGL CreateBuffer silently picks one target for combined Vertex+Index usage",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-041",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Culling hierarchy bounds validation",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-046",
+      "area": "GPU",
+      "severity": "low",
+      "title": "OpenGL vsync control is not implemented",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-048",
+      "area": "GPU",
+      "severity": "low",
+      "title": "D3D11 UpdateBuffer uses WRITE_NO_OVERWRITE for partial updates without completion proof",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-059",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Below-ground atmosphere uses sea-level approximation",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "BE-060",
+      "area": "GPU",
+      "severity": "low",
+      "title": "Stylized/sparse foliage and mountains — visual quality gap",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-REPO-01",
+      "area": "REPO",
+      "severity": "critical",
+      "title": "Third-party research PDF and slide redistribution rights need documented review",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-REPO-02",
+      "area": "REPO",
+      "severity": "high",
+      "title": "Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-REPO-03",
+      "area": "REPO",
+      "severity": "high",
+      "title": "Review remaining tracked shader and vendor payloads against storage policy",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-ARCH-03",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "Monolithic 1,403-Line CMakeLists.txt (532 Targets/Tests) Lacks Precompiled Headers, CMakePresets.json & CONFIGURE_DEPENDS",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-ARCH-04",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "429 Flat Python Scripts in tools/ (Versioned v8..v11, v54, v57 One-Offs) Without a Package or Linter Gate",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-REPO-04",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "Open Pillow Advisory (GHSA-rr9w-vmjp-9cg9), Unhashed tools/requirements.txt & Missing pip Ecosystem in Dependabot",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-REPO-05",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "67 Tracked First-Party Files Violate .editorconfig charset = utf-8 With UTF-8 BOM (Breaking json.loads on .jsonl)",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-REPO-06",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "GitHub Actions browser-wasm.yml Installs Full Emscripten SDK Uncached 7 Separate Times on Every Push",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-REL-SIGN-01",
+      "area": "REPO",
+      "severity": "medium",
+      "title": "World archive signing and attestation coverage",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A10-REPO-PYENC-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Hundreds of Python text-I/O calls depend on the host locale",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-REPO-07",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Minimal .gitignore Leaks Agent/Editor Paths & Lacks Standard C++/CMake/Crash-Dump Ignore Rules",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-CI-SCOPE-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Broad workflow triggers multiply expensive jobs on rapid engine pushes",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-REL-ATTEST-02",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Short artifact retention limits independent replay of historical evidence",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-REPO-ACTIONS-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Three dependency PRs show action update backlog",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-REPO-ISSUE-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Bug form makes environment, backend, and evidence optional",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-REPO-PR-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Pull request template has no explicit evidence and scope checklist",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-REPO-SIGN-01",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Commit signing policy review",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-036",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Repository storage checker assumes UTF-8 filenames",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-037",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Horizon packager hardcodes the v63 scene profile",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A9-DEEP-038",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Horizon packager GLB validation is shallow",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A9-DEEP-039",
+      "area": "REPO",
+      "severity": "low",
+      "title": "Horizon packager file identity validation",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A10-CI-TARGETS-01",
+      "area": "TEST",
+      "severity": "high",
+      "title": "Twenty-eight native-gated executables are absent from every hosted workflow",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-CI-WINGPU-01",
+      "area": "TEST",
+      "severity": "high",
+      "title": "Hosted Windows workflow is CPU smoke, not a physical-GPU regression lane",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-REL-GPU-01",
+      "area": "TEST",
+      "severity": "high",
+      "title": "Published Project Horizon executable was not freshly run on a GPU",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A10-TEST-BENCH-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Benchmark environment controls silently coerce invalid numbers",
+      "status": "open",
+      "kind": "bug"
+    },
+    {
+      "id": "A10-TEST-WARN-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Windows builds lack a warnings-as-errors policy for native targets",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-TEST-CONCUR-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Concurrency qualification is narrow relative to renderer and scene ownership",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-TEST-COV-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Coverage reporting is per executable and does not establish whole-engine coverage",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-TEST-FUZZ-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Negative parser tests are fixed regressions, not a fuzzing harness",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-TEST-SAN-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "ASan/UBSan workflow omits the animation runtime target",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A8-TEST-WEBGPU-01",
+      "area": "TEST",
+      "severity": "medium",
+      "title": "Hosted WebGPU graphics steps are skipped when adapters are unavailable",
+      "status": "open",
+      "kind": "review"
+    },
+    {
+      "id": "A7-GPU-01",
+      "area": "WEB",
+      "severity": "critical",
+      "title": "WebGPU Signal and submit completion ordinals diverge",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A7-GPU-08",
+      "area": "WEB",
+      "severity": "high",
+      "title": "Synchronous glFinish() Pipeline Drains on Every Delete & Frame Submit in WebGL2 / WebGL1 / OpenGL",
+      "status": "fixed",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A8-WEB-PARITY-01",
+      "area": "WEB",
+      "severity": "high",
+      "title": "Browser samples do not provide native Black-Mesh/Horizon/PBR parity",
+      "status": "open",
+      "kind": "enhancement"
+    },
+    {
+      "id": "A7-GPU-09",
+      "area": "WEB",
+      "severity": "medium",
+      "title": "WebGPU Missing Live-Resource Teardown, Hardcoded rgba8unorm Format, Full-Frame Copy & Single-Shader Lock",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-021",
+      "area": "WEB",
+      "severity": "low",
+      "title": "Web runtime dimension validation",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-045",
+      "area": "WEB",
+      "severity": "low",
+      "title": "WASM BE_Frame does not reject negative dt explicitly",
+      "status": "fixed",
+      "kind": "bug"
+    },
+    {
+      "id": "A9-DEEP-047",
+      "area": "WEB",
+      "severity": "low",
+      "title": "WebGPU shader creation accepts the module before WGSL validation",
+      "status": "fixed",
+      "kind": "review"
+    }
+  ],
+  "externalIssues": [
+    {
+      "title": "Directional shadow bias and clipmap edge artifacts",
+      "url": "https://github.com/kiacoder/black-engine/issues/7"
+    },
+    {
+      "title": "Terrain/vegetation rendering differences in Black-Mesh LOD paths",
+      "url": "https://github.com/kiacoder/black-engine/issues/8"
+    },
+    {
+      "title": "Upstream Pillow patch availability and dependency pins",
+      "url": "https://github.com/kiacoder/black-engine/issues/9"
+    },
+    {
+      "title": "Selection outline fragments across irregular rock surfaces",
+      "url": "https://github.com/kiacoder/black-engine/issues/10"
+    }
+  ]
+}

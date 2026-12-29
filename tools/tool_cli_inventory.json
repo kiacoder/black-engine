@@ -283,30 +283,6 @@
       "stdout": "JSON visual/pixel/gbuffer/HDR/replay/ablation/lineage/simulated loss/queue hazard/offline RHI receipt; suite summary or --json",
       "stdout_print_sites": 12
     },
-    "environment_inventory.py": {
-      "current_references": [],
-      "entrypoint": "argparse",
-      "exit_status": "0 inventory verified or written; 2 validation error",
-      "reason": "Supported native/preview environment inventory guard.",
-      "role": "supported-cli",
-      "stdout": "inventory count and validation status",
-      "stdout_print_sites": 1
-    },
-    "launch_preview.py": {
-      "current_references": [],
-      "entrypoint": "argparse",
-      "exit_status": "0 success; 2 validation error; native/browser child exit code",
-      "reason": "Supported portable preview profile entry point.",
-      "role": "supported-cli",
-      "stdout": "profile listing or dry-run JSON; child output",
-      "stdout_print_sites": 3
-    },
-    "portable_font.py": {
-      "current_references": [],
-      "entrypoint": "module-or-script",
-      "reason": "Imported image-font selection helper; no direct driver.",
-      "role": "library"
-    },
     "black_lab_research.py": {
       "current_references": [],
       "entrypoint": "module-or-script",
@@ -342,6 +318,10 @@
       "entrypoint": "argparse",
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
+    },
+    "build_editor_icon_atlas.py": {
+      "role": "build-generator",
+      "reason": "Developer-only reproducible offline Lucide icon atlas generator; no engine runtime dependency."
     },
     "build_v54_chart50_inventory.py": {
       "current_references": [],
@@ -1707,6 +1687,15 @@
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
     },
+    "environment_inventory.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 inventory verified or written; 2 validation error",
+      "reason": "Supported native/preview environment inventory guard.",
+      "role": "supported-cli",
+      "stdout": "inventory count and validation status",
+      "stdout_print_sites": 1
+    },
     "finish_gi_live_fast.py": {
       "current_references": [],
       "entrypoint": "main",
@@ -1839,6 +1828,15 @@
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
     },
+    "launch_preview.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "exit_status": "0 success; 2 validation error; native/browser child exit code",
+      "reason": "Supported portable preview profile entry point.",
+      "role": "supported-cli",
+      "stdout": "profile listing or dry-run JSON; child output",
+      "stdout_print_sites": 3
+    },
     "pack_bvg_boundary_gi.py": {
       "current_references": [],
       "entrypoint": "argparse",
@@ -1930,6 +1928,12 @@
       "entrypoint": "module-or-script",
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
+    },
+    "portable_font.py": {
+      "current_references": [],
+      "entrypoint": "module-or-script",
+      "reason": "Imported image-font selection helper; no direct driver.",
+      "role": "library"
     },
     "prepare_gi_coherent_dataset.py": {
       "current_references": [],
@@ -2042,6 +2046,14 @@
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
     },
+    "render_public_ci_status.py": {
+      "role": "report-data-producer",
+      "reason": "Public-safe static status page from allowlisted public Actions metadata; never private audit data."
+    },
+    "render_public_showcase.py": {
+      "role": "report-data-producer",
+      "reason": "Static public Pages renderer for allowlisted, sanitized issue and benchmark data; supports a local preview and self-test."
+    },
     "render_scene_interchange_evidence.py": {
       "current_references": [],
       "entrypoint": "argparse",
@@ -2059,6 +2071,10 @@
       "entrypoint": "module-or-script",
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
+    },
+    "report_cpu_coverage.py": {
+      "role": "verification-fixture",
+      "reason": "Internal LLVM portable-core coverage evidence report and self-test."
     },
     "run_bvg_chart50_qualification.py": {
       "current_references": [],
@@ -2089,14 +2105,6 @@
       "entrypoint": "argparse",
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
-    },
-    "render_public_ci_status.py": {
-      "role": "report-data-producer",
-      "reason": "Public-safe static status page from allowlisted public Actions metadata; never private audit data."
-    },
-    "report_cpu_coverage.py": {
-      "role": "verification-fixture",
-      "reason": "Internal LLVM portable-core coverage evidence report and self-test."
     },
     "run_ctest_gate.py": {
       "role": "verification-fixture",

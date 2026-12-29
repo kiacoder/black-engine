@@ -384,22 +384,33 @@ double EvaluateLobedCloudEnvelopeV1(const std::array<double,3>& q,double blend) 
 // operations are modulo 2^32, matching HLSL and GLSL unsigned arithmetic.
 static double CloudGradientNoise(const std::array<double,3>& q,double scale) noexcept {
     int cell[3];double f[3],u[3];
+    std::uint32_t lattice[3][2]{};
+    double displacement[3][2]{},weight[3][2]{};
+    constexpr std::uint32_t multiplier[3]{73856093u,19349663u,83492791u};
     for(int i=0;i<3;++i){
         const double x=q[i]*scale+17.0;
         cell[i]=static_cast<int>(std::floor(x));
         f[i]=x-cell[i];u[i]=f[i]*f[i]*f[i]*(f[i]*(f[i]*6-15)+10);
+        // These values are invariant across the eight corners. Compute the
+        // same unsigned products once, rather than repeating 24 multiplies
+        // and all displacement/weight expressions in the hot noise loop.
+        for(int corner=0;corner<2;++corner){
+            lattice[i][corner]=std::uint32_t(cell[i]+corner)*multiplier[i];
+            displacement[i][corner]=f[i]-double(corner);
+            weight[i][corner]=corner?u[i]:1.0-u[i];
+        }
     }
     double sum=0;
     for(int z=0;z<2;++z)for(int y=0;y<2;++y)for(int x=0;x<2;++x){
-        std::uint32_t h=std::uint32_t(cell[0]+x)*73856093u ^
-            std::uint32_t(cell[1]+y)*19349663u ^
-            std::uint32_t(cell[2]+z)*83492791u;
+        std::uint32_t h=lattice[0][x]^lattice[1][y]^lattice[2][z];
         h^=h>>16;h*=0x7feb352du;h^=h>>15;
-        const double dx=f[0]-x,dy=f[1]-y,dz=f[2]-z;
+        const double dx=displacement[0][x],dy=displacement[1][y],dz=displacement[2][z];
         const unsigned g=h&15u;
         const double a=g<8?dx:dy,b=g<4?dy:(g==12||g==14?dx:dz);
         const double v=(g&1?-a:a)+(g&2?-b:b);
-        sum+=v*(x?u[0]:1-u[0])*(y?u[1]:1-u[1])*(z?u[2]:1-u[2]);
+        // Keep the original left-to-right accumulation and corner order:
+        // this is an exact work reduction, not a changed noise integral.
+        sum+=v*weight[0][x]*weight[1][y]*weight[2][z];
     }
     return std::clamp(.5+.5*sum,0.,1.);
 }
@@ -652,14 +663,20 @@ static bool SamplePlanetaryCloudImpl(const PlanetaryCloudSettingsV1& s,
         (s.topAltitudeMeters-s.baseAltitudeMeters);
     if(h<=0||h>=1||s.coverage==0||s.peakDensity==0){density=0;return true;}
     const auto smooth=[](double x){x=std::clamp(x,0.,1.);return x*x*(3-2*x);};
-    std::array<double,3> weather{},detail{};
-    for(int i=0;i<3;++i){
+    const double vertical=smooth(h/.18)*smooth((1-h)/.30);
+    // The shell fade is independent of all procedural noise. Avoid three
+    // full gradient-noise evaluations at and around the exact zero shell.
+    if(vertical==0){density=0;return true;}
+    std::array<double,3> weather{};
+    for(int i=0;i<3;++i)
         weather[i]=(p[i]*(s.planetRadiusMeters/r)-offset[i])/s.weatherScaleMeters;
-        detail[i]=(p[i]-offset[i])/s.weatherScaleMeters;
-    }
     const double pattern=knownPattern?*knownPattern:(.7*CloudGradientNoise(weather,1)+.3*CloudGradientNoise(weather,3));
     const double mask=s.coverage==1?1:smooth((pattern-(1-s.coverage))/std::max(.05,s.coverage*.3));
-    const double vertical=smooth(h/.18)*smooth((1-h)/.30);
+    // A zero coverage mask is also an exact empty sample. Defer the detail
+    // coordinates and erosion noise until they can affect the result.
+    if(mask==0){density=0;return true;}
+    std::array<double,3> detail{};
+    for(int i=0;i<3;++i)detail[i]=(p[i]-offset[i])/s.weatherScaleMeters;
     const double erosion=.65+.35*CloudGradientNoise(detail,8);
     density=s.peakDensity*vertical*mask*erosion;return true;
 }

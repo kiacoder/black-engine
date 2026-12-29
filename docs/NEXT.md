@@ -1,10 +1,10 @@
 # Black Engine — next engineering checkpoint
 
-Current verified source: [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 25 December 2026. Project version **0.1.0** (development preview). See [current implementation status](CURRENT_STATUS.md) for verified scope and [active prioritized backlog](BACKEND_OPEN_TASKS.md) for detailed subsystem tasks. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md) preserves all prior dated plans and their measurements.
+Current engineering checkpoint: 29 December 2026. Project version **0.1.0** (development preview). See [current implementation status](CURRENT_STATUS.md) for verified scope and [active prioritized backlog](BACKEND_OPEN_TASKS.md) for detailed subsystem tasks. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md) preserves all prior dated plans and their measurements.
 
 ## Continue from actual source and evidence
 
-1. Reconcile the incoming comprehensive audit against main and the [December retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). The active register contains 79 records (35 GPU, 44 Core; 77 open, one pending, one disputed); 100 verified closures are historical evidence for duplicate detection. Preserve exact IDs; reopen a closed finding only with fresh evidence.
+1. Reconcile the [public issue register](PUBLIC_ISSUES.md) against the current source, exact CI results and the [December retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). Preserve exact IDs; separate reported issues, feature gaps, pending qualification and verified fixes. Reopen only on new evidence.
 2. Keep the historical D3D12 intermittent crash (BE-001) open until its cause can be attributed. Preserve symbols, debug/DRED evidence and actual device teardown results. Do not induce physical device loss or claim arbitrary driver-hang recovery.
 3. Prioritize remaining confirmed GPU/renderer and core correctness findings. Preserve existing CPU and GPU paths and use focused native regressions before full test runs. No new feature claim from a passing compile.
 4. Keep experimental browser scope explicit. Both SDKs 4.0.9 and 7.0.0 have actual local WebGPU runtime proof on exact CI artifacts; hosted runners lacking a GPU adapter record NOT RUN. Use [the repeatable artifact replay procedure](PLATFORM_BUILD.md#experimental-browser-preview) and do not claim native production scene parity.
@@ -13,7 +13,8 @@ Current verified source: [f8fb86a](https://github.com/kiacoder/black-engine/comm
 7. Monitor the Pillow advisory for an official patched release; do not silence the remaining Dependabot alert or remove features to fake a clean report.
 8. Keep CMake product version, preview tags, scene/demo versions and subsystem checkpoint counters distinct; no version bump merely to close a documentation issue. [Version identity](VERSION_POLICY.md).
 
-9. Keep the new Windows Scene Editor source-only (F2), its accessibility and validation regression intact. Do not equate NVDA and active high contrast coverage for the native editor with whole-product certification, native macOS/VoiceOver or general persistent authoring. Keep the released Horizon package and the newer source snapshot separate.
+9. Continue the [source-only native level editor](BLACK_ENGINE_EDITOR.md): verify selection outline on complex geometry (including stray interior edges), native physical-GPU interaction, capture-time conflicts across background saves and load jobs, full active-user autosave behavior, arbitrary asset import/cook, project asset identities and GPU streaming. Keep the released Horizon package separate. Do not equate the earlier NVDA/high-contrast test with whole-product accessibility certification.
+10. Keep [benchmark evidence](PUBLIC_BENCHMARKS.md) tied to exact fixtures, hardware, commit and scope; measure full end-to-end UI/disk latency separately from the isolated CPU encode/decode improvements. Design the future native engine MCP only after the editor API and command transactions are stable.
 
 ## Verification workflow
 

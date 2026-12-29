@@ -1,0 +1,280 @@
+# Public engineering issue register
+
+Snapshot: **29 December 2026**. Each record has a stable audit ID. This is a research and development register, not a list of independently reproduced defects. It includes open defect candidates, feature gaps, engineering improvements, qualification gaps and recently closed records. Historical severity reflects the audit report, not a validated current security score. Fixed means a scoped verified repair was previously published; local verified is not a hosted CI pass.
+
+Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
+
+**228 registered**: 191 open/untriaged, 8 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 27 published verified.
+
+## APP (17)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-CPU-03 | high | local-verified | enhancement | Per-Frame SetWindowTextW DWM/UIA IPC Storm & Unconditional Sleep(1) FPS Cap in Preview Loops |
+| A8-EDIT-SAVE-01 | high | open | enhancement | Project and asset authoring still needs production qualification |
+| A8-PLAT-LINUX-01 | high | open | enhancement | Production native Linux GPU renderer is not implemented |
+| A7-ARCH-05 | medium | open | enhancement | Native Desktop App, Input, Crash Handler & Scene Editor Are Hardwired to Win32 Despite Having a Portable Vulkan RHI |
+| A7-CPU-05 | medium | local-verified | bug | CLI Argument Parsing Uses Raw std::stoull / std::stoul: Negative Wraparound, Trailing Garbage & Exceptions |
+| A7-CPU-06 | medium | local-verified | enhancement | Missing Win32 PerMonitorV2 HiDPI Manifest & Common Controls v6 Manifest Causes Blurry Swapchain & Editor UI |
+| A8-EDIT-A11Y-01 | medium | open | review | Accessibility evidence covers the minimal Windows editor, not the whole product |
+| A8-EDIT-HIER-01 | medium | local-verified | enhancement | Nested scene editing needs broader authoring qualification |
+| A8-PLAT-LINUX-02 | medium | open | review | Linux presentation probes cover one pixel and narrow headless compositors |
+| A8-PLAT-MOBILE-01 | medium | open | enhancement | macOS, Android, and iOS native renderers are not implemented or qualified |
+| APP-OUTLINE-20261229-01 | medium | open | bug | Selection outline leaks across the surface of an irregular rock |
+| A7-CPU-08 | low | open | bug | Executable path discovery, text diagnostics and application structure |
+| A8-INPUT-PAD-01 | low | open | review | Physical controller behavior remains unqualified |
+| A9-DEEP-022 | low | local-verified | bug | Project Horizon manifest header floats are not validated finite or in range |
+| A9-DEEP-023 | low | local-verified | bug | Terrain bounds numeric conversion validation |
+| A9-DEEP-026 | low | local-verified | enhancement | Process diagnostics enumerates PDH instances on every query |
+| A9-DEEP-028 | low | local-verified | enhancement | Crash diagnostics are limited to MAX_PATH and fixed drives |
+
+## CORE (81)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-CPU-01 | critical | open | bug | GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work |
+| A3-ARENA-01 | high | open | bug | FrameArena default move leaves the source in an inconsistent state |
+| A3-GLTF-01 | high | open | enhancement | glTF parser scalability and numeric index validation |
+| A3-MATH-01 | high | open | bug | Camera math validation for invalid numeric values |
+| A3-SCENE-02 | high | open | bug | Scene structural transaction exception safety |
+| A3-THREAD-01 | high | open | bug | Almost no synchronization — Renderer/Scene/RHI assume single thread with no enforcement |
+| A5-F-26 | high | open | enhancement | 2D rigid world: the default contact gather is O(n²) and the fast path is opt-in |
+| A5-F-27 | high | open | enhancement | 2D rigid world: create() fails silently, and the default capacity of 48 truncates scenes |
+| A7-CPU-02 | high | open | enhancement | Uncoordinated OS Thread Spawning (std::async & Ephemeral std::jthread Pools) Across 5 Engine Subsystems |
+| A8-ASSET-ABC-01 | high | open | enhancement | Alembic changing topology and schema/time coverage remain production gates |
+| A8-ASSET-PACK-01 | high | open | review | General source-free cook/package qualification remains separate from bounded samples |
+| A8-ASSET-USD-01 | high | open | enhancement | OpenUSD composition and dependency-resolution acceptance remains open |
+| A8-ASSET-USD-02 | high | open | enhancement | OpenUSD animated topology and independent sample-clock semantics are not closed |
+| A8-CPU-WASMIO-01 | high | open | enhancement | Cooperative WASM page reads decode synchronously under the owner mutex |
+| A8-SEC-BLEND-01 | high | open | review | Blender import worker isolation is not yet qualified |
+| BE-010 | high | open | review | BSX mapped asset validation and alignment robustness |
+| BE-011 | high | open | bug | glTF parser recursive input robustness |
+| BE-012 | high | open | review | Parser worker isolation is not yet qualified |
+| BE-037 | high | open | review | Integer conversion validation in core paths |
+| A3-ATOMIC-01 | medium | open | review | Atomic file and temporary-directory integrity |
+| A3-ERR-01 | medium | open | bug | Stringly-typed errors everywhere (127 sites) + mutable LastError data race |
+| A3-JPEG-01 | medium | open | bug | JPEG decode ignores EXIF orientation and uses undocumented MAXMEMORY units |
+| A3-OBJ-01 | medium | open | review | OBJ bounded file read consistency |
+| A3-PHYS-01 | medium | open | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
+| A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
+| A3-STEP-01 | medium | open | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
+| A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
+| A5-F-29 | medium | open | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
+| A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
+| A5-F-32 | medium | open | enhancement | CPU skinning recomputes palette cofactors for every vertex |
+| A5-F-33 | medium | open | enhancement | LOD transition copies both meshes four times per call |
+| A5-F-34 | medium | open | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
+| A5-F-35 | medium | open | enhancement | 2D scene recomputes every sprite's world transform each frame |
+| A5-F-36 | medium | open | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
+| A6-F-37 | medium | open | enhancement | glTF static scene import re-decodes shared textures per node instance |
+| A6-F-38 | medium | open | enhancement | QEM simplification rebuilds RB-trees per collapse batch; FBX dedup uses std::map |
+| A6-F-41 | medium | open | enhancement | Cooked .bchar assets duplicate raw RGBA8 textures, store dense morphs, and bloat sampled clips |
+| A7-CPU-04 | medium | open | bug | Unchecked Zero-Norm Quaternion Division (0/0 -> NaN) & Triplicated Quaternion/SLERP Math Implementations |
+| A8-ASSET-ABC-02 | medium | open | review | Large out-of-core Alembic cache and repeated-seek behavior is unqualified |
+| A8-ASSET-BLEND-02 | medium | open | enhancement | Blender modifiers, node graphs, and mixed animation need explicit fidelity boundaries |
+| A8-ASSET-CONF-01 | medium | open | enhancement | Native GLTF/FBX/OBJ milestone is a supported profile, not format conformance |
+| A8-CORE-ANIM-03 | medium | open | enhancement | Animation runtime omits rotational root motion, markers, retargeting, and IK |
+| A8-CPU-ANIM-01 | medium | open | enhancement | Animation ticks resample poses and allocate repeatedly, especially during fades and wraps |
+| A8-CPU-FALLBACK-01 | medium | open | enhancement | Pinned fallback validation allocates a source-triangle-sized seen array |
+| A8-CPU-LRU-01 | medium | open | enhancement | Page residency eviction and pending enumeration use repeated linear scans |
+| A9-DEEP-010 | medium | open | bug | QueuePrefetch overwrites demand serials for neighboring pages |
+| A9-DEEP-030 | medium | open | enhancement | Environment inventory lists 123 variables, most without a typed contract |
+| A9-DEEP-035 | medium | open | review | Worker runtime path policy review |
+| BE-006 | medium | open | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
+| BE-009 | medium | open | review | CORE robustness and security review (BE-009) |
+| BE-038 | medium | open | bug | Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math |
+| BE-069 | medium | open | enhancement | Physics 2D experimental — box collision only, no production solver |
+| CORE-01 | medium | open | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
+| CORE-02 | medium | open | bug | Some valid PNG files are rejected as corrupt |
+| CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
+| A10-ASSET-GLTF-01 | low | open | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
+| A4-F-09 | low | open | bug | Geometry cache calls samples.front()/back() before checking emptiness |
+| A4-F-21 | low | open | enhancement | using namespace rhi leaks out of public headers |
+| A4-F-22 | low | open | bug | PNG structural errors are reported as checksum mismatches |
+| A4-F-23 | low | open | enhancement | Shadowed names and mixed-precedence conditions in numeric code |
+| A5-F-38 | low | open | enhancement | RenderQueue2D::prepare copies and stable-sorts the whole draw list every call |
+| A5-F-41 | low | open | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
+| A8-ASSET-DIAG-01 | low | open | bug | Top-level asset import catches discard the underlying exception diagnostic |
+| A8-CORE-ANIM-02 | low | open | enhancement | Animation transitions cannot be interrupted except by repeating the current target |
+| A8-CORE-LAYOUT-01 | low | open | enhancement | Refinement prefetch construction repeatedly builds and sorts child-page lists |
+| A8-CORE-ROOT-01 | low | open | bug | Root-motion integration is explicitly sensitive to small simulation ticks during fades |
+| A8-CPU-SCENE-01 | low | open | enhancement | Scene::Enumerate copies every live mesh owner and transform |
+| A9-DEEP-007 | low | open | enhancement | MappedBsxAsset::Open eagerly validates all vertex/index/attribute content |
+| A9-DEEP-008 | low | open | enhancement | Streaming ScheduleWanted breaks on the first saturated page |
+| A9-DEEP-009 | low | open | bug | Virtual-geometry PrefetchPages partially queues before returning failure |
+| A9-DEEP-014 | low | open | enhancement | FrameGraph duplicate-name checks are linear scans |
+| A9-DEEP-031 | low | open | bug | FBX and OBJ texture budgets exceed the per-image material limit |
+| A9-DEEP-032 | low | open | enhancement | FBX and OBJ dependency path policies are inconsistent |
+| A9-DEEP-033 | low | open | review | Black-Lab worker environment isolation review |
+| A9-DEEP-034 | low | open | review | USD bridge environment isolation review |
+| A9-DEEP-042 | low | open | enhancement | 2D physics World::create clears contacts on mutation |
+| A9-DEEP-043 | low | open | bug | 2D physics grounded-stack support marks every static body held |
+| BE-068 | low | open | enhancement | Scene Identity copy semantics silently renew — surprising |
+| CI-CPU-01 | low | fixed | review | Scene light packing fails strict GCC compilation |
+| CI-CPU-02 | low | fixed | review | BVG boundary/transport CPU contract fails strict GCC compilation |
+| CORE-03 | low | open | bug | OBJ files with line continuations fail to import |
+
+## DOC (14)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-DOCS-01 | high | open | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
+| A7-DOCS-02 | medium | open | bug | 60 Orphaned Markdown Documents (Zero Inbound Links Anywhere), Including the Entire 22-File docs/2d/ Subtree |
+| A7-DOCS-04 | medium | open | bug | 32 Dead Backticked Source & Generated Header Paths Across Architecture & Handoff Docs |
+| A8-DOC-BACKLOG-01 | medium | open | enhancement | Navigation calls a self-described historical subsystem backlog the active backend backlog |
+| A8-DOC-EVIDENCE-01 | medium | open | review | Current BVG evidence depends on maintainer-local raw artifacts |
+| A8-DOC-FAILURES-01 | medium | open | enhancement | Known-failures document mixes active, partial, superseded, and fixed chronology |
+| A8-DOC-LINT-01 | medium | open | review | Markdown checker ignores link fragments and external URLs |
+| A8-DOC-RHI-01 | medium | open | enhancement | RHI contract mixes runtime negotiation with an older fixed-tier design stance |
+| A7-DOCS-05 | low | open | bug | README dated repository metrics need a reproducible refresh policy |
+| A7-DOCS-06 | low | open | enhancement | Flat docs/ Directory Sprawl (500+ Chronological Repair/Batch Logs Mixed With Core Architecture Contracts) & 8 Unlabeled Code Fences |
+| A8-DOC-LINT-02 | low | open | review | Document style rules for headings and alt text are not enforced by the checker |
+| A8-DOC-RELEASE-01 | low | open | enhancement | RHI baked-sky note still says D3D12 startup is unverified |
+| A8-DOC-REPRO-01 | low | open | enhancement | Documentation contains many historical measurements without a single current machine-readable capability matrix |
+| A8-DOC-STATUS-01 | low | open | enhancement | Live status/handoff checkpoints still pin an older source revision |
+
+## GPU (78)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-GPU-02 | critical | open | bug | Black-Mesh hierarchy shader capacity and bounds verification |
+| BE-001 | critical | partial | bug | Intermittent D3D12 teardown access violation (0xC0000005) after passing GPU assertions |
+| A6-F-28 | high | fixed | enhancement | 400 material PSOs and root signatures are eagerly compiled during startup |
+| A7-ARCH-02 | high | open | enhancement | Combinatorial Shader Permutation File Duplication Instead of Specialization Constants or #define Variants |
+| A7-GPU-03 | high | open | bug | BVG compact scatter shader bounds verification |
+| A7-GPU-04 | high | open | bug | Parallel prefix shader bounds and overflow verification |
+| A7-GPU-05 | high | open | enhancement | GPU synchronization and hierarchy bounds reliability |
+| A7-GPU-06 | high | open | bug | D3D12 BeginRenderPass Missing Non-Undefined Depth Transitions & Premature Irreversible Swapchain Barrier |
+| A7-GPU-07 | high | open | enhancement | D3D12 WaitForValue Polls with Sleep(1) (15.6 ms OS Timer Stall) & Hot-Path GetEnvironmentVariableA |
+| A8-BVG-LFX-010 | high | open | bug | Expanded Visual Guardian check LFX-010 fails |
+| A8-BVG-LFX-011 | high | open | bug | Expanded Visual Guardian check LFX-011 has the largest recorded residual |
+| A8-CPU-DEFORM-01 | high | open | enhancement | Page skin deformation synchronously waits for the GPU on every call |
+| A8-GPU-LOSS-01 | high | open | review | GPU robustness and security review (A8-GPU-LOSS-01) |
+| A9-DEEP-003 | high | open | bug | Renderer::Resize destroys resources before the device resize and is not transactional |
+| BE-013 | high | fixed | bug | NVIDIA D3D12 HZB device removal on padded-row widths |
+| BE-019 | high | open | enhancement | renderer.cpp is 13,066 lines — god file, unmaintainable |
+| BE-021 | high | fixed | bug | Translucent/blended surfaces have no sky-coverage policy |
+| BE-022 | high | open | enhancement | Weather visuals rejected — flat cut-out clouds, no scene-wide fog/GI |
+| BE-023 | high | open | enhancement | No true scene GI or reflections — probes and approximations only |
+| BE-043 | high | open | bug | BVG V58 only 60/68 gates pass — 7 lighting masks + PERF-002 open |
+| BE-047 | high | open | bug | Black lower-hemisphere issue — terrain workaround removed, no fix |
+| A3-LIMIT-01 | medium | fixed | bug | Hardcoded limits (65536 lights, 4096 partitions, 16384 extent) with no telemetry |
+| A3-PERF-01 | medium | fixed | enhancement | Per-frame allocations and memcmp in hot paths (PackLocalLights, matrix equality) |
+| A3-RHI-02 | medium | fixed | bug | Typed RHI handles are implicitly convertible from base Handle — type safety defeated |
+| A6-F-30 | medium | fixed | enhancement | Material descriptor snapshot reuse is off by default; D3D12 binds up to 12 root tables per draw |
+| A6-F-31 | medium | fixed | enhancement | Texture upload builds double-precision mips on 1 CPU thread and submits per image |
+| A6-F-32 | medium | open | enhancement | Classic/Horizon PBR draws are unculled, unsorted, uninstanced, and split across 5 buffers |
+| A6-F-33 | medium | fixed | bug | Vulkan staging overflow creates per-copy VkDeviceMemory; D3D12 storage skips arena slabs |
+| A6-F-36 | medium | fixed | enhancement | 8-influence skinned meshes are blocked from Black-Mesh clustering, QEM LOD, and .bmesh |
+| A6-F-40 | medium | fixed | enhancement | Vulkan leaks sampler budget across PSOs, linear-scans liveObjects_, and creates VkFences in Signal() |
+| A7-GPU-10 | medium | open | enhancement | GPU prefix shader efficiency and capacity validation |
+| A7-GPU-11 | medium | open | enhancement | Multi-Dispatch Uncached HZB Mip Generation & High-Aspect-Ratio Occlusion Culling Degradation |
+| A7-GPU-12 | medium | open | bug | Legacy D3DCompile (DXBC SM 5.0) Ceiling & D3D12 PSO Disk Cache GetEnvironmentVariableW Long-Path Bug |
+| A7-GPU-13 | medium | open | bug | Vulkan Teardown Destroys Resources When vkDeviceWaitIdle Fails & Both Backends Silently Map Invalid index: Hint to GPU 0 |
+| A8-CPU-DEFORM-02 | medium | open | enhancement | Page deformation recreates transient GPU buffers for every invocation |
+| A8-GPU-ALPHA-01 | medium | open | enhancement | Particle composition is explicitly unsupported by the opaque-coverage mesh policy |
+| A8-GPU-GRAPH-01 | medium | open | review | Frame-graph production diagnostics still lack the proposed graph dump and alias-off comparison |
+| A8-GPU-HZB-01 | medium | open | bug | HZB padded-depth remedy retains a pyramid-sized stability reserve |
+| A8-GPU-PSO-01 | medium | open | enhancement | Lazy material pipelines move cost to first use without a complete stall observability gate |
+| A8-GPU-RESERVE-02 | medium | open | review | Vulkan staging overflow tests do not force real hardware ring-wrap timing |
+| A8-GPU-TIMELINE-01 | medium | open | review | Vulkan timeline fallback on a feature-unavailable adapter is not physically qualified |
+| A8-GPU-TRANS-01 | medium | open | enhancement | Transparency remains center-sorted, without OIT or multilayer refraction |
+| A8-GPU-UPLOAD-01 | medium | open | enhancement | Material upload batching stops at one material, not the whole scene |
+| A9-DEEP-004 | medium | open | bug | D3D12 ResizeSwapChain publishes new dimensions before swap-chain targets are rebuilt |
+| A9-DEEP-005 | medium | open | bug | Vulkan ResizeSwapChain publishes new dimensions before swap-chain objects are recreated |
+| A9-DEEP-011 | medium | open | bug | SkinGpuDeformerV1 permanently disables itself after one ordered-update failure |
+| A9-DEEP-016 | medium | open | bug | SlotTable::Add can throw instead of returning a null handle |
+| A9-DEEP-017 | medium | open | bug | Deferred resource retirement exception safety |
+| A9-DEEP-019 | medium | open | bug | OpenGL CreateBuffer does not validate GL buffer creation |
+| A9-DEEP-027 | medium | open | bug | VRAM watcher queries the first hardware adapter, not the renderer adapter |
+| BE-024 | medium | open | enhancement | Performance not established at 3200×1859 — idle labels are not FPS |
+| BE-027 | medium | open | review | Intel Vulkan iGPU driver failure — test disabled, unverified |
+| BE-028 | medium | fixed | review | Legacy backends (D3D9/D3D11/OpenGL/WebGL) have reduced feature parity |
+| BE-036 | medium | fixed | bug | Silent catch(...) in GI code swallows errors without logging |
+| BE-039 | medium | fixed | enhancement | FrameGraph strict execution order — one missing pass fails entire frame |
+| BE-042 | medium | open | bug | Residual outpost shadow artifacts — v0.14 fix incomplete |
+| BE-044 | medium | open | bug | Cold Vulkan HDR strict equality blocker (PR005-T) |
+| BE-045 | medium | fixed | bug | Transparency policy undefined — no sorting, no depth prepass spec |
+| BE-046 | medium | open | enhancement | Incomplete native PBR streamed LOD — S38 is full-source, not streamed |
+| BE-058 | medium | fixed | bug | Cross-API vertical flip fragility — Vulkan clip-Y adaptation |
+| BE-062 | medium | open | enhancement | Material/deformation limits: displacement, temporal, non-manifold corpora missing |
+| BE-067 | medium | open | enhancement | Renderer god-class: 648-line header, 100+ public methods, no facade |
+| GPU-08 | medium | fixed | bug | Direct3D 9 doesn't recover after the screen locks |
+| A4-F-20 | low | fixed | enhancement | Handle tables are re-implemented in every RHI backend |
+| A6-F-42 | low | fixed | enhancement | Black-Mesh page cache submits 8 buffers per page; PageReader reopens the file on 1 thread |
+| A7-GPU-14 | low | open | enhancement | D3D12 quarantine recovery and memory cost need qualification |
+| A8-GPU-DEFORM-03 | low | open | enhancement | A full tangent output buffer is allocated even when tangents are absent |
+| A8-GPU-HEAP-01 | low | open | enhancement | D3D12 placed-buffer heap pooling does not reuse holes in live heaps |
+| A9-DEEP-012 | low | open | bug | SkinGpuDeformerV1 State holds a raw IDevice reference without a lifetime guard |
+| A9-DEEP-013 | low | open | bug | Material mip worker exception safety |
+| A9-DEEP-015 | low | open | bug | FrameGraph canSkipBody assumes read-only optional passes have no side effects |
+| A9-DEEP-018 | low | open | enhancement | Zero-extent ResizeSwapChain semantics differ by backend |
+| A9-DEEP-020 | low | open | bug | OpenGL CreateBuffer silently picks one target for combined Vertex+Index usage |
+| A9-DEEP-041 | low | open | review | Culling hierarchy bounds validation |
+| A9-DEEP-046 | low | open | enhancement | OpenGL vsync control is not implemented |
+| A9-DEEP-048 | low | open | bug | D3D11 UpdateBuffer uses WRITE_NO_OVERWRITE for partial updates without completion proof |
+| BE-059 | low | open | bug | Below-ground atmosphere uses sea-level approximation |
+| BE-060 | low | open | enhancement | Stylized/sparse foliage and mountains — visual quality gap |
+
+## REPO (21)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-REPO-01 | critical | open | bug | Third-party research PDF and slide redistribution rights need documented review |
+| A7-REPO-02 | high | open | bug | Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes |
+| A7-REPO-03 | high | open | enhancement | Review remaining tracked shader and vendor payloads against storage policy |
+| A7-ARCH-03 | medium | open | enhancement | Monolithic 1,403-Line CMakeLists.txt (532 Targets/Tests) Lacks Precompiled Headers, CMakePresets.json & CONFIGURE_DEPENDS |
+| A7-ARCH-04 | medium | open | enhancement | 429 Flat Python Scripts in tools/ (Versioned v8..v11, v54, v57 One-Offs) Without a Package or Linter Gate |
+| A7-REPO-04 | medium | open | bug | Open Pillow Advisory (GHSA-rr9w-vmjp-9cg9), Unhashed tools/requirements.txt & Missing pip Ecosystem in Dependabot |
+| A7-REPO-05 | medium | open | bug | 67 Tracked First-Party Files Violate .editorconfig charset = utf-8 With UTF-8 BOM (Breaking json.loads on .jsonl) |
+| A7-REPO-06 | medium | open | enhancement | GitHub Actions browser-wasm.yml Installs Full Emscripten SDK Uncached 7 Separate Times on Every Push |
+| A8-REL-SIGN-01 | medium | open | review | World archive signing and attestation coverage |
+| A10-REPO-PYENC-01 | low | open | bug | Hundreds of Python text-I/O calls depend on the host locale |
+| A7-REPO-07 | low | open | enhancement | Minimal .gitignore Leaks Agent/Editor Paths & Lacks Standard C++/CMake/Crash-Dump Ignore Rules |
+| A8-CI-SCOPE-01 | low | open | enhancement | Broad workflow triggers multiply expensive jobs on rapid engine pushes |
+| A8-REL-ATTEST-02 | low | open | review | Short artifact retention limits independent replay of historical evidence |
+| A8-REPO-ACTIONS-01 | low | open | review | Three dependency PRs show action update backlog |
+| A8-REPO-ISSUE-01 | low | open | review | Bug form makes environment, backend, and evidence optional |
+| A8-REPO-PR-01 | low | open | review | Pull request template has no explicit evidence and scope checklist |
+| A8-REPO-SIGN-01 | low | open | review | Commit signing policy review |
+| A9-DEEP-036 | low | open | bug | Repository storage checker assumes UTF-8 filenames |
+| A9-DEEP-037 | low | open | enhancement | Horizon packager hardcodes the v63 scene profile |
+| A9-DEEP-038 | low | open | review | Horizon packager GLB validation is shallow |
+| A9-DEEP-039 | low | open | review | Horizon packager file identity validation |
+
+## TEST (10)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A10-CI-TARGETS-01 | high | open | review | Twenty-eight native-gated executables are absent from every hosted workflow |
+| A8-CI-WINGPU-01 | high | open | review | Hosted Windows workflow is CPU smoke, not a physical-GPU regression lane |
+| A8-REL-GPU-01 | high | open | review | Published Project Horizon executable was not freshly run on a GPU |
+| A10-TEST-BENCH-01 | medium | open | bug | Benchmark environment controls silently coerce invalid numbers |
+| A10-TEST-WARN-01 | medium | open | review | Windows builds lack a warnings-as-errors policy for native targets |
+| A8-TEST-CONCUR-01 | medium | open | review | Concurrency qualification is narrow relative to renderer and scene ownership |
+| A8-TEST-COV-01 | medium | open | review | Coverage reporting is per executable and does not establish whole-engine coverage |
+| A8-TEST-FUZZ-01 | medium | open | review | Negative parser tests are fixed regressions, not a fuzzing harness |
+| A8-TEST-SAN-01 | medium | open | review | ASan/UBSan workflow omits the animation runtime target |
+| A8-TEST-WEBGPU-01 | medium | open | review | Hosted WebGPU graphics steps are skipped when adapters are unavailable |
+
+## WEB (7)
+
+| ID | Severity | Status | Kind | Public summary |
+| --- | --- | --- | --- | --- |
+| A7-GPU-01 | critical | fixed | bug | WebGPU Signal and submit completion ordinals diverge |
+| A7-GPU-08 | high | fixed | enhancement | Synchronous glFinish() Pipeline Drains on Every Delete & Frame Submit in WebGL2 / WebGL1 / OpenGL |
+| A8-WEB-PARITY-01 | high | open | enhancement | Browser samples do not provide native Black-Mesh/Horizon/PBR parity |
+| A7-GPU-09 | medium | fixed | bug | WebGPU Missing Live-Resource Teardown, Hardcoded rgba8unorm Format, Full-Frame Copy & Single-Shader Lock |
+| A9-DEEP-021 | low | fixed | bug | Web runtime dimension validation |
+| A9-DEEP-045 | low | fixed | bug | WASM BE_Frame does not reject negative dt explicitly |
+| A9-DEEP-047 | low | fixed | review | WebGPU shader creation accepts the module before WGSL validation |
+
+
+## Existing GitHub issue conversations
+
+These public discussions may overlap registered records; do not count them as extra cubes.
+
+- [Directional shadow bias and clipmap edge artifacts](https://github.com/kiacoder/black-engine/issues/7)
+- [Terrain/vegetation rendering differences in Black-Mesh LOD paths](https://github.com/kiacoder/black-engine/issues/8)
+- [Upstream Pillow patch availability and dependency pins](https://github.com/kiacoder/black-engine/issues/9)
+- [Selection outline fragments across irregular rock surfaces](https://github.com/kiacoder/black-engine/issues/10)

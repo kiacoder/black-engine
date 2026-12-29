@@ -1,5 +1,9 @@
 # Black Engine v1: proposed release gates
 
+## 29 December 2026 editor checkpoint
+
+The source editor now implements hierarchy, bounded project authoring, V5/V7/V8 storage and checked background save/open/recovery. This advances the proposed gate but does not establish full-tool accessibility, arbitrary imported-content conformance, cross-platform production rendering, large-scale latency or crash/power-cut behavior. The published playable package predates the new editor; do not promote source changes into a release claim. See [native editor evidence](BLACK_ENGINE_EDITOR.md), [public benchmark scope](PUBLIC_BENCHMARKS.md) and [current reported issues](PUBLIC_ISSUES.md).
+
 ## Audit checkpoint (2026-12-25)
 
 100/179 scoped audit findings are verified at [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8); 79 GPU/Core records carry over. Native Windows minimal visible Scene Editor and actual assistive-technology qualification now exist, but persistent asset/project authoring, nested scene editing, arbitrary tool accessibility, broader backend and production gates below are not closed by this narrow milestone. [Retrospective and exact evidence](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).

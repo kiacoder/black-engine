@@ -40,10 +40,12 @@ if(BUILD_TESTING)
     black_cpu_test(black_horizon_rgbe black_horizon)
     black_cpu_test(black_horizon_normal black_math)
     black_cpu_test(black_horizon_clustered_lighting black_horizon)
+    black_cpu_test(black_horizon_lighting_cloud_optimization black_horizon)
     black_cpu_test(black_horizon_textured_pbr black_horizon)
     black_cpu_test(black_horizon_gi_scene black_math)
     set_tests_properties(camera mesh_ownership scene material_asset black_horizon_rgbe
-        black_horizon_normal black_horizon_clustered_lighting black_horizon_textured_pbr
+        black_horizon_normal black_horizon_clustered_lighting
+        black_horizon_lighting_cloud_optimization black_horizon_textured_pbr
         black_horizon_gi_scene PROPERTIES TIMEOUT 90 LABELS "cpu;portable-contract")
     add_test(NAME black_math_bounds
         COMMAND ${CMAKE_COMMAND} -DTEST_EXE=$<TARGET_FILE:black_math_tests>
@@ -52,6 +54,7 @@ if(BUILD_TESTING)
     black_cpu_test(geometry_validation black_geometry_validation)
     black_cpu_test(bsx_asset black_bsx_asset)
     black_cpu_test(black_mesh_clusters black_mesh_clusters)
+    black_cpu_test(black_mesh_transform black_mesh_clusters)
     black_cpu_test(black_mesh_lod_selection black_mesh_lod_selection)
     black_cpu_test(black_mesh_simplification black_mesh_simplification)
     black_cpu_test(black_mesh_geometric_error "black_mesh_geometric_error;black_mesh_simplification")

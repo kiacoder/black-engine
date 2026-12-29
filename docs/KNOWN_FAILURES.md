@@ -1,5 +1,13 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Current editor and project scope (2026-12-29)
+
+- APP-OUTLINE-20261229-01 (reported, medium): newly observed selection-outline artifact on complex opaque rock geometry: stray orange interior outline segments, not only the external silhouette. Visual report retained for reproduction; root cause and fix are pending. The [public issue register](PUBLIC_ISSUES.md) is the current issue index.
+- Native project authoring now supports V5 standalone and V7/V8 managed projects, bounded hierarchy and material editing, background save/open/recovery and checked portable asset import. This is not universal scene import/cook, global asset identity, general asynchronous GPU streaming or production qualification. Project storage hashes protect accidental corruption, not authenticity. Automatic recovery requires eligible idle time; no arbitrary process-crash/power-cut qualification or guarantee of continuously busy autosave is claimed.
+- Local native and software WARP checks passed for the documented editor fixtures, but the complete physical-GPU interaction and full-tool accessibility matrix is open. The local RTX first-frame success only establishes the launch/render scope. [Editor details](BLACK_ENGINE_EDITOR.md) · [benchmark boundaries](PUBLIC_BENCHMARKS.md).
+
+The dated sections below preserve historical scope; they do not supersede this current update.
+
 ## Current audit reconciliation (2026-12-25)
 
 At [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8), 100/179 scoped findings were verified and retired from the active view. The 79 carry-over records are GPU/Core only. BE-001 historical D3D12 cause, physical Linux native graphics, broader renderer and interchange gates remain open. BE-029 minimal native editor and BE-030 Windows accessibility were verified; nested/persistent authoring, formal whole-product accessibility compliance, and physical controller are not claimed. Older dated notes below retain their original scope. [Full audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md).

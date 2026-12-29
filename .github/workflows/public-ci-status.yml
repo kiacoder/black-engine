@@ -1,9 +1,9 @@
-name: Publish public CI status
+name: Publish Black Engine showcase
 
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/public-ci-status.yml', 'tools/render_public_ci_status.py']
+    paths: ['.github/workflows/public-ci-status.yml', 'tools/render_public_ci_status.py', 'tools/render_public_showcase.py', 'docs/PUBLIC_ISSUES.json', 'docs/PUBLIC_BENCHMARKS.json', 'docs/media/project-horizon/ridgeline.jpg', 'docs/media/project-horizon/roof.jpg', 'docs/media/project-horizon/operations.jpg']
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
@@ -29,14 +29,17 @@ jobs:
           persist-credentials: false
 
       - name: Verify public-only renderer
-        run: python3 -B tools/render_public_ci_status.py --self-test
+        run: |
+          python3 -B tools/render_public_ci_status.py --self-test
+          python3 -B tools/render_public_showcase.py --self-test
 
-      - name: Build static public Actions metadata page
+      - name: Build static public showcase and Actions metadata
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: >-
           python3 -B tools/render_public_ci_status.py
-          --output "$RUNNER_TEMP/black-engine-public-ci/index.html"
+          --output "$RUNNER_TEMP/black-engine-public-ci/ci.html"
+          --showcase "$RUNNER_TEMP/black-engine-public-ci/index.html"
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4

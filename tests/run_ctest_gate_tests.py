@@ -22,14 +22,15 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 80), ("portable-core", 27),
-                             ("sanitizer-cpu", 19)):
+        for suite, count in (("windows-cpu", 89), ("portable-core", 29),
+                             ("sanitizer-cpu", 21)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for name in ("windows-cpu", "portable-core", "sanitizer-cpu"):
             suite = gate.SUITES[name]
             self.assertTrue({"black_mesh_hzb", "frame_arena", "camera", "scene",
                              "material_asset", "black_horizon_rgbe", "black_mesh_simplification",
-                             "black_mesh_page_residency", "black_mesh_page_reader"}.issubset(suite))
+                             "black_mesh_page_residency", "black_mesh_page_reader",
+                             "black_mesh_transform", "black_horizon_lighting_cloud_optimization"}.issubset(suite))
         self.assertTrue({"renderer_runtime_capability_cpu", "rhi_capabilities",
                          "material_asset", "black_mesh_page_reader", "scene",
                          "black_horizon_rgbe"}.issubset(gate.SUITES["windows-cpu"]))
@@ -75,6 +76,9 @@ class GateTests(unittest.TestCase):
         self.assertIn("Required software BVG receipt test set mismatch", workflow)
         self.assertIn('rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown', workflow)
         self.assertIn("rhi_d3d12_cache_lifetime_tests --warp-ordered-teardown-only",
+                      (root / "CMakeLists.txt").read_text(encoding="utf-8"))
+        self.assertIn("renderer_h36b_cloud_edit_warp", workflow)
+        self.assertIn("renderer_h36b_weather_live_tests d3d12 cloudedit warp",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))

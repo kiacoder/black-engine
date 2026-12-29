@@ -5,8 +5,11 @@
 #include <bit>
 #include <cstdlib>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <memory>
+#include <span>
+#include <string>
 #include <vector>
 
 int main() {
@@ -312,5 +315,99 @@ int main() {
        localScene.LocalLightsV1()[0].radius==5,"BEP015 invalid local light transactional");
  check(localScene.SetLocalLightsV1({})&&localScene.LocalLightsV1().empty()&&
        localScene.LocalLightsRevisionV1()==2,"BEP015 clear local lights");
+
+ // Movable/customizable cloud layers use the same transactional weather path.
+ {
+     using namespace black::horizon;
+     const auto registry=MakeBuiltinWeatherRegistryV1();
+     WeatherEnvironmentV1 weather;
+     CloudLayerV1 cloud;
+     cloud.id="movable_cloud";
+     cloud.enabled=true;
+     cloud.densityId=std::string(kCloudEllipsoidV1);
+     cloud.densityParameters={5,3,7,.8f,.18f};
+     cloud.placement.originMeters={0,0,0};
+     cloud.placement.bounded=true;
+     cloud.placement.localMinMeters={-100,-100,-100};
+     cloud.placement.localMaxMeters={100,100,100};
+     weather.cloudLayers.push_back(cloud);
+     black::Scene clouds;
+     check(clouds.SetWeatherV1(weather,registry)&&clouds.Revision()==1&&
+           clouds.WeatherRevision()==1,"cloud edit fixture installs weather");
+
+     WeatherPlacementV1 moved;
+     moved.originMeters={0,0,0};
+     moved.bounded=true;
+     moved.localMinMeters={-100,-100,-100};
+     moved.localMaxMeters={100,100,100};
+     moved.windMetersPerSecond={2,0,-1};
+     moved.timeOffsetSeconds=.5f;
+     check(clouds.SetCloudPlacementV1(0,moved,registry)&&
+           clouds.WeatherV1().cloudLayers[0].placement==moved&&
+           clouds.Revision()==2&&clouds.WeatherRevision()==2&&
+           clouds.LightingRevision()==0&&clouds.AtmosphereRevision()==0,
+           "cloud origin wind and time edit is isolated");
+     CloudQueryV1 query{{1,0,0},0};
+     float firstDensity=-1,secondDensity=-1;
+     query.timeSeconds=2;
+     check(SampleCloudLayerV1(clouds.WeatherV1().cloudLayers[0],registry,
+                              CloudQueryV1{{1,0,0},0},firstDensity)&&
+           SampleCloudLayerV1(clouds.WeatherV1().cloudLayers[0],registry,query,secondDensity)&&
+           firstDensity>=0&&secondDensity>=0&&firstDensity!=secondDensity,
+           "wind and time offset move the sampled cloud");
+
+     const auto beforeInvalid=clouds.WeatherV1();
+     const auto revisionBeforeInvalid=clouds.Revision();
+     const auto weatherRevisionBeforeInvalid=clouds.WeatherRevision();
+     check(!clouds.SetCloudPlacementV1(1,moved,registry)&&
+           !clouds.SetCloudDensityParametersV1(1,{},registry)&&
+           clouds.WeatherV1()==beforeInvalid&&clouds.Revision()==revisionBeforeInvalid&&
+           clouds.WeatherRevision()==weatherRevisionBeforeInvalid,
+           "out-of-range cloud edits are transactional");
+     auto invalidPlacement=moved;
+     invalidPlacement.localMaxMeters[0]=-101;
+     check(!clouds.SetCloudPlacementV1(0,invalidPlacement,registry)&&
+           clouds.WeatherV1()==beforeInvalid&&clouds.Revision()==revisionBeforeInvalid,
+           "invalid cloud bounds preserve the prior layer");
+     check(clouds.SetCloudPlacementV1(0,moved,registry)&&clouds.Revision()==revisionBeforeInvalid&&
+           clouds.WeatherRevision()==weatherRevisionBeforeInvalid,
+           "idempotent cloud placement does not dirty revisions");
+
+     const float density[]={8,4,6,.7f,.2f};
+     check(clouds.SetCloudDensityParametersV1(0,std::span<const float>(density),registry)&&
+           clouds.WeatherV1().cloudLayers[0].densityParameters==
+               std::vector<float>(std::begin(density),std::end(density))&&
+           clouds.Revision()==3&&clouds.WeatherRevision()==3,
+           "cloud density parameters are customizable");
+     const float badDensity[]={1};
+     const auto beforeBadDensity=clouds.WeatherV1();
+     check(!clouds.SetCloudDensityParametersV1(0,std::span<const float>(badDensity),registry)&&
+           clouds.WeatherV1()==beforeBadDensity&&clouds.Revision()==3,
+           "invalid density signature rolls back");
+
+     auto lit=clouds.WeatherV1().cloudLayers[0];
+     lit.lightingId=std::string(kCloudSunLightV1);
+     lit.lightingParameters={.8f,.2f};
+     check(clouds.SetCloudLayerV1(0,lit,registry)&&
+           clouds.WeatherV1().cloudLayers[0].lightingId==lit.lightingId&&
+           clouds.Revision()==4&&clouds.WeatherRevision()==4,
+           "full cloud layer replacement updates lighting provider");
+     const float lighting[]={.65f,.3f};
+     check(clouds.SetCloudLightingParametersV1(0,std::span<const float>(lighting),registry)&&
+           clouds.WeatherV1().cloudLayers[0].lightingParameters==
+               std::vector<float>(std::begin(lighting),std::end(lighting))&&
+           clouds.Revision()==5&&clouds.WeatherRevision()==5,
+           "cloud lighting parameters are customizable");
+     const float badLighting[]={1};
+     const auto beforeBadLighting=clouds.WeatherV1();
+     check(!clouds.SetCloudLightingParametersV1(0,std::span<const float>(badLighting),registry)&&
+           clouds.WeatherV1()==beforeBadLighting&&clouds.Revision()==5,
+           "invalid lighting signature rolls back");
+     auto badLayer=lit;
+     badLayer.densityId="cloud.density.missing";
+     check(!clouds.SetCloudLayerV1(0,badLayer,registry)&&
+           clouds.WeatherV1()==beforeBadLighting&&clouds.Revision()==5,
+           "invalid full-layer provider rolls back");
+ }
  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

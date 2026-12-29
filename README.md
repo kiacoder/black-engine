@@ -18,18 +18,23 @@
 
 | Verified snapshot | Scale or result |
 | --- | ---: |
-| Project code, shaders, tests and tooling (physical lines) | **304,874** |
-| All tracked text, including docs, fixtures, vendor and generated data | **536,215 lines** |
-| Markdown documentation and wiki | **685 files / 40,719 lines** |
-| Complete tracked source tree, including assets and research | **2,848 files / 122.99 MB** |
+| Project code, shaders, tests and tooling (physical lines) | **333,683** |
+| All tracked text, including docs, fixtures, vendor and generated data | **570,866 lines** |
+| Markdown documentation and wiki | **695 files / 43,035 lines** |
+| Complete tracked source tree, including assets and research | **2,945 files / 125.43 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |
-| Project Horizon contents | **151 entities / 104 GLB models** |
+| December 25 playable preview contents | **151 entities / 104 GLB models** |
+| Source editor Horizon scene | **3,420 authored objects; 3,492 including player rig** |
+| Managed V8 shifted-metadata storage fixture | **52.12% smaller than V7** |
+| Managed V8 incremental encode fixture | **7.05x faster than full rebuild (merged run)** |
+| Merged Windows verification executable | **21,340,672 bytes / 21.34 MB** |
+| Merged-source local qualification | **11/11 scoped CTests; native/WARP/asset preflight passed** |
 | December audit cycle | **100 of 179 scoped findings fixed** |
-| Final code checkpoint hosted CI | **10/10 applicable jobs passed** |
+| December 25 hosted CI checkpoint (historical) | **10/10 applicable jobs passed** |
 
-*Measured 25 December 2026.* These are tracked-tree physical lines (including comments and blanks), **not handwritten LOC** or a performance score. The code subtotal excludes reviewed vendor paths, generated shader headers and asset-fixture text. The 20.50 MB executable alone does not include the demo world. The extracted size is the exact sum of archive member sizes, not OS disk-allocation overhead. [Full measurements and reproducible counting method](docs/REPOSITORY_SIZE.md).
+*Tracked source measured 29 December 2026; portable release sizes measured 25 December 2026.* These are tracked-tree physical lines (including comments and blanks), **not handwritten LOC** or a performance score. The code subtotal excludes reviewed vendor paths, generated shader headers and asset-fixture text. The 20.50 MB executable alone does not include the demo world. The extracted size is the exact sum of archive member sizes, not OS disk-allocation overhead. [Full measurements and reproducible counting method](docs/REPOSITORY_SIZE.md).
 
 ## Download and play
 
@@ -55,7 +60,7 @@ The release was published December 25, 2026. The exact ZIP checksum, executable 
 | **Black-Horizon — real-time rendering** | Physically based lighting, HDR, clustered lighting, atmosphere, shadows and experimental global illumination. Project Horizon's sky is an authored configurable baked backdrop. [Sky guide](docs/PROJECT_HORIZON_CUMULUS_SKY.md) |
 | **Native 3D asset importer** | Supported profiles of GLB/glTF, FBX, OBJ/MTL with materials, rig/morph animation, cooked assets, CPU reference and native Windows GPU playback. [Importer milestone & roadmap](docs/BLACK_ASSET_PIPELINE_ROADMAP.md) |
 | **Scene interchange** | Bounded USD/OpenUSD, Blender and Alembic source-to-cooked workflows, cache playback and cross-platform CPU evidence; not full-format conformance. [Production gates](docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) |
-| **Windows Scene Editor (source build)** | F2 opens a live scene entity list with validated translation, duplication, material and atmosphere controls, baked-sky edits and undo/redo. In-memory edits, not full project persistence. [Build and controls](docs/PLATFORM_BUILD.md) |
+| **Windows native level editor (source build)** | Compact workspace, exact static-mesh picking, volumetric translate/rotate/scale gizmos, hierarchy, multi-selection, undo/redo, searchable assets, optional object tags, viewport modes, portable .beproject files and background save/open/recovery. [Editor guide](docs/BLACK_ENGINE_EDITOR.md) |
 | **2D and physics** | CPU sprite and tile rendering, fixed-step simulation, collisions and deterministic replay tooling. Separate [3D Crate Lab](docs/3d/crate_lab.md) uses Jolt/Bullet reference experiments. [2D physics](docs/2d/physics2d.md) |
 | **Rendering hardware interface (RHI)** | Windows Vulkan and D3D12 as primary backends; narrower D3D9, D3D11 and OpenGL, and experimental browser WebGL 1/2 and WebGPU previews. [RHI contract](docs/RHI_CONTRACT.md) |
 
@@ -91,7 +96,8 @@ Black Engine is a research-oriented independent project with reproducible experi
 - **Native editor proof:** real Vulkan and D3D12 framebuffer changes 2/2; 26/26 NVDA screen-reader labels, independent UI Automation and actual Windows high-contrast keyboard checks. [Accessibility statement](ACCESSIBILITY.md).
 - **Browser proof:** valid WASM and both tested SDKs; 8/8 local exact-artifact WebGPU scenarios. Hosted WebGPU GPU steps without adapters were explicitly skipped, not counted as graphics passes.
 - **Controlled test evidence:** 18 supported native RHI phases, 2 CLI checks, bounded native recovery and 37,265/37,265 controlled GPU pixel checks. Not arbitrary physical loss/race qualification.
-- **Current audit:** 100/179 scoped closures, 79 carry-over records (GPU 35, Core 44). The historical intermittent Intel D3D12 teardown cause and wider production gates remain open.
+- **Editor project storage:** on a two-scene Horizon CPU fixture, V8 stored 197,392,013 bytes rather than V7’s 412,250,040 bytes. Exact incremental encoding of one metadata edit took 3,220.05 ms versus 22,694.9 ms for a full rebuild in the latest merged-source run (editor open concurrently); 3,986 fragments reused and only three rebuilt. An earlier run measured 1,763.56 ms versus 11,542.5 ms. These are isolated in-memory measurements, not disk throughput or frame FPS. [Measurements and limitations](docs/PUBLIC_BENCHMARKS.md).
+- **Transparency:** browse the [public issue register](docs/PUBLIC_ISSUES.md), [Black Engine website and CI dashboard](https://kiacoder.github.io/black-engine/), and [known limitations](docs/KNOWN_FAILURES.md). The 100/179 closed audit result was a December 25 checkpoint, not a count of the current issue register.
 
 [Complete 24–25 December engineering retrospective](docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) · [Current implementation status](docs/CURRENT_STATUS.md) · [Known limitations](docs/KNOWN_FAILURES.md) · [Release gates](docs/BLACK_ENGINE_V1_RELEASE_GATES.md)
 
@@ -109,13 +115,15 @@ ctest --test-dir build -C Release -R "^horizon_baked_sky_contract$" --output-on-
 
 If Vulkan headers are not found, configure with `-DBLACK_ENGINE_VULKAN_HEADERS=C:/path/to/include`. This builds the source, not the complete redistributed Project Horizon world; use the [portable preview](#download-and-play) to play without supplying assets. [Windows, Linux CPU and browser build instructions](docs/PLATFORM_BUILD.md).
 
-In a current Windows source build, press F2 or launch `black_engine.exe --editor` for the live native Scene Editor. `--verify-editor` runs a bounded CPU-only validation probe. The [accessibility regression](tools/verify_scene_editor_accessibility.ps1) checks the real native UI independently.
+In a current Windows source build, press F2 or launch black_engine.exe --editor for the native editor. To open Project Horizon from a checkout with the authorized demo assets, launch run-project-horizon-cumulus.cmd d3d12 --editor. Use File > Save As to create a portable .beproject, Tools > Manage Project Scenes for managed levels, and File > Save Semantic Project As (V8) for opt-in semantic storage. [Detailed controls, file formats and recovery](docs/BLACK_ENGINE_EDITOR.md). `--verify-editor` runs a bounded CPU-only validation probe. The [accessibility regression](tools/verify_scene_editor_accessibility.ps1) checks the real native UI independently.
 
 ## Documentation and learning
 
 | Start here | For |
 | --- | --- |
 | [Documentation map](docs/README.md) | Build, architecture, development and research navigation |
+| [Native level editor](docs/BLACK_ENGINE_EDITOR.md) · [Project format wiki](wiki/Native-Level-Editor.md) | Authoring and portable projects |
+| [Public issues](docs/PUBLIC_ISSUES.md) · [Benchmarks](docs/PUBLIC_BENCHMARKS.md) · [Website](https://kiacoder.github.io/black-engine/) | Open issues, dated measurements and current hosted verification |
 | [Graphics & Rendering Wiki](https://github.com/kiacoder/black-engine/wiki) ([tracked wiki](wiki/README.md)) | Learn computer graphics, rendering algorithms and implementation evidence |
 | [Graphics workshop](wiki/Learn.md) | Hands-on graphics fundamentals |
 | [Research library](research/README.md) · [Benchmarks](docs/benchmarks/README.md) | Experiments, sources and reproducible methodology |
