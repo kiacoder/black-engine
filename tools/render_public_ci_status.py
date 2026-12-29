@@ -5,6 +5,8 @@ API payloads belong in the site. The display is not hardware qualification.
 """
 from __future__ import annotations
 
+from render_public_seo import seo_head
+
 import argparse
 from datetime import datetime
 import html
@@ -157,8 +159,7 @@ def render(repo, rows):
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="Public GitHub Actions workflow status for Black Engine.">
-<title>Black Engine | Public CI status</title>
+{seo_head("ci")}
 <style>
 :root {{color-scheme:light; font-family:system-ui,sans-serif; color:#172026; background:#e2e7e9;}}
 body {{max-width:1180px; margin:0 auto; padding:2rem clamp(1rem,4vw,3rem);}}
@@ -185,7 +186,7 @@ td {{font-size:.875rem;}}
 <p class="tag">Black Engine / Public GitHub Actions</p>
 <h1>Continuous integration status</h1>
 <p>Latest reported <code>main</code> run per public workflow, fetched from the GitHub Actions API at publication. Each row identifies its own exact commit; different workflows may have run on different commits. Pending, skipped and cancelled runs are not successes.</p>
-<p><a href="{base}/actions">View live GitHub Actions</a> · <a href="{base}">Source repository</a></p>
+<p><a href="./">Black Engine showcase</a> · <a href="editor.html">Native editor</a> · <a href="{base}/actions">View live GitHub Actions</a> · <a href="{base}">Source repository</a></p>
 </header>
 <main>
 <div class="table-wrap">

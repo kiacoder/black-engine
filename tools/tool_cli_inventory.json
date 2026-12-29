@@ -2050,6 +2050,14 @@
       "role": "report-data-producer",
       "reason": "Public-safe static status page from allowlisted public Actions metadata; never private audit data."
     },
+    "render_public_geometry_demo.py": {
+      "role": "report-data-producer",
+      "reason": "Static original educational WebGL geometry illustration, independently scoped from the engine renderer and benchmarks."
+    },
+    "render_public_seo.py": {
+      "role": "report-data-producer",
+      "reason": "Static first-party public Pages metadata, sitemap, editor guide and self-test; no analytics or network calls."
+    },
     "render_public_showcase.py": {
       "role": "report-data-producer",
       "reason": "Static public Pages renderer for allowlisted, sanitized issue and benchmark data; supports a local preview and self-test."

@@ -4,6 +4,8 @@ Never read local audit files, logs, credentials, source or arbitrary asset paths
 """
 from __future__ import annotations
 
+from render_public_seo import seo_head, write_seo_files
+
 import argparse
 from collections import Counter
 import html
@@ -170,6 +172,143 @@ section{padding:3.3rem 0;border-top:1px solid var(--line);scroll-margin-top:1rem
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important}}
 """
 
+# Original cutaway logo geometry: top and right quads plus the triangular
+# left panel, adapted directly from design/logos/black-engine-logo.svg.
+# The static vector uses the exact authored silhouette; CSS faces animate
+# the corresponding spatial cutaway shape. The photographic backdrop is an
+# existing published Project Horizon capture, not a purported new render.
+LOGO_VECTOR = """<svg viewBox="180 140 660 740" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false"><polygon points="519,537 808,370 808,680 519,846"/><polygon points="510,177 780,329 513,482 243,330"/><polygon points="215,370 486,525 221,677 215,680"/></svg>"""
+
+CINEMATIC_CSS = """
+/* Cinematic presentation: static by default, animated only when JS and the
+visitor's motion preference permit it. No WebGL/CDN or expensive particles. */
+:root{--stage-glow:#86f5eb;--stage-blue:#91b9ef;--stage-dark:#071015}
+html{scroll-padding-top:72px}body{overflow-x:hidden}.skip-link{position:fixed;left:1rem;top:1rem;background:#fff;color:#111;z-index:99;padding:.7rem 1rem;transform:translateY(-200%);font-weight:750}.skip-link:focus{transform:none}
+nav{position:sticky;top:0;padding:1rem max(5vw,calc((100vw - 1300px)/2));background:#0b141be8;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);z-index:20;border-color:#58758155;box-shadow:0 6px 30px #0003}.brand-logo{width:26px;height:29px;display:block;fill:#edfaff;filter:drop-shadow(0 0 7px #8ae8df55);transition:transform .28s ease}.brand-logo svg{width:100%;height:100%;display:block}.logo-static svg{width:100%;height:100%;display:block}.brand:hover .brand-logo,.brand:focus-visible .brand-logo{transform:rotate(-9deg) scale(1.05)}.motion-control{color:#d8e6e9;border:1px solid #45606a;background:#19262c;border-radius:4px;padding:.42rem .65rem;font-size:.74rem;line-height:1.35;white-space:nowrap}.motion-control:hover{border-color:var(--accent);color:var(--accent)}.motion-control[hidden]{display:none}
+.scroll-progress{position:fixed;top:0;left:0;right:0;height:3px;z-index:30;background:#193238;pointer-events:none;visibility:hidden}.motion-ready .scroll-progress{visibility:visible}.scroll-progress span{display:block;width:100%;height:100%;background:linear-gradient(90deg,#bcf9ef,#70d7cf,#91b9ef);transform:scaleX(0);transform-origin:left center}
+.hero{min-height:clamp(580px,86vh,900px);padding:clamp(3.2rem,7vw,7.3rem) 0 5.2rem;display:block;background:var(--stage-dark)}.hero:before{inset:-1.5%;background:linear-gradient(90deg,#081015f5 1%,#0b151ce5 30%,#1626309c 57%,#12344839 100%),linear-gradient(0deg,#11171c 1%,transparent 35%),url('assets/ridgeline.jpg') center/cover;transform:scale(1.025);opacity:.86}.hero:after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 75% 41%,#48d6d921,transparent 58%),linear-gradient(90deg,#09121844,transparent 60%);opacity:.9}.hero-layout{display:grid;grid-template-columns: minmax(0,1.08fr) minmax(0,.92fr);align-items:center;min-height:clamp(390px,56vh,660px);gap:clamp(1rem,3vw,4rem);position:relative}.hero-copy{width:100%;max-width:740px;margin:0;z-index:2;position:relative}.hero-copy .eyebrow{display:flex;align-items:center;gap:.45rem;letter-spacing:.1em}.hero-copy .eyebrow:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#76e6d9;box-shadow:0 0 12px #80f5e7}.hero h1{font-size:clamp(4.5rem,9vw,8.5rem);line-height:.83;letter-spacing:-.088em;margin:1.1rem 0 1.8rem;font-weight:840;text-shadow:0 4px 34px #181d21b0}.hero h1 span{display:block;color:#a8e9df;background:linear-gradient(95deg,#ddfff7,#6ccbbf 68%,#90add7);background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}.hero p{color:#c6dae3}.hero .button.primary{position:relative;overflow:hidden;background:linear-gradient(120deg,#8fe7dc,#75d7cf 70%);box-shadow:0 9px 36px #64dac32b;border-color:#baffed;color:#0b2429}.hero .button.primary:before{content:"";position:absolute;top:-20%;left:-130%;width:45%;height:140%;transform:skewX(-19deg);background:linear-gradient(90deg,transparent,#ffffff66,transparent);pointer-events:none}.hero .button.primary:hover:before{left:130%;transition:left .7s ease}.hero .button{border-radius:8px;padding:.9rem 1.2rem}.hero-note{color:#b4c6cf!important;font-size:.79rem!important}.hero-bottom{display:flex;justify-content:space-between;align-items:flex-end;gap:1rem;flex-wrap:wrap;padding-top:1.1rem;border-top:1px solid #9dc9d43b;position:relative;margin-top:1rem;color:#c5d6dc;font-size:.74rem;font-family:ui-monospace,Consolas,monospace;text-transform:uppercase;letter-spacing:.12em}.hero-bottom .status{color:#a7e7d8}.hero-bottom .down{color:#cfdee3;text-decoration:none}.hero-bottom .down:after{content:" ↓";color:var(--accent)}
+.logo-stage{--size:clamp(145px,20vw,255px);--tilt-x:0deg;--tilt-y:0deg;position:relative;isolation:isolate;display:grid;place-items:center;min-height:clamp(365px,48vw,560px);width:100%;perspective:1000px;touch-action:pan-y}.stage-grid{position:absolute;inset:4% 0 2%;overflow:hidden;pointer-events:none;z-index:-1;border:1px solid #95d3d326;border-radius:50%;mask-image:radial-gradient(ellipse,#000 22%,#0007 60%,transparent 79%);background:linear-gradient(#8fb9c61a 1px,transparent 1px),linear-gradient(90deg,#8fb9c61a 1px,transparent 1px);background-size:27px 27px;transform:rotate(-7deg);opacity:.65}.stage-grid:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 46%,#c9fff412 47%,transparent 49%);background-size:100% 38px}.stage-halo{position:absolute;width:95%;aspect-ratio:1;border-radius:50%;background:radial-gradient(ellipse,#79efea23 0%,#7bc6d910 35%,transparent 70%);filter:blur(13px);z-index:-2}.stage-orbit{position:absolute;width:92%;aspect-ratio:1;border:1px solid #b2eeed40;border-radius:50%;pointer-events:none;transform:rotateX(58deg) rotateZ(-29deg);box-shadow:0 0 22px #73ecea15}.stage-orbit:before,.stage-orbit:after{content:"";position:absolute;border:1px solid #b3dad6;border-radius:50%;width:6px;height:6px;background:#d0f9f0;box-shadow:0 0 15px #8fe6dc;left:50%;top:-4px}.stage-orbit:after{left:94%;top:68%;width:3px;height:3px}.stage-orbit.two{width:75%;transform:rotateX(24deg) rotateY(-46deg) rotateZ(52deg);border-color:#95b9de39}.stage-orbit.three{width:54%;border-color:#bde7ea28;transform:rotateX(69deg) rotateZ(18deg)}
+.stage-cross{position:absolute;left:4%;top:11%;width:92%;height:78%;border:1px solid #86a9b327;border-radius:18px;pointer-events:none}.stage-cross:before,.stage-cross:after{content:"";position:absolute;height:20px;width:20px;border:2px solid #a4d5d69c;top:-1px;left:-1px;border-right:0;border-bottom:0;border-radius:9px 0 0 0}.stage-cross:after{inset:auto -1px -1px auto;border:0;border-bottom:2px solid #a4d5d69c;border-right:2px solid #a4d5d69c;border-radius:0 0 9px 0}
+.stage-caption{position:absolute;bottom:2%;left:0;right:0;text-align:center;color:#9ebcc4;letter-spacing:.13em;text-transform:uppercase;font:700 .65rem ui-monospace,Consolas,monospace}.stage-identifier{position:absolute;top:8%;right:5%;color:#9bc0c6;font:600 .64rem ui-monospace,monospace;letter-spacing:.12em}.stage-coordinate{position:absolute;bottom:14%;left:7%;color:#80adaf;font:600 .64rem ui-monospace,monospace;letter-spacing:.09em}.stage-light{position:absolute;inset:19%;border-radius:50%;filter:blur(32px);background:radial-gradient(ellipse,#79d8d044,transparent 60%);pointer-events:none;z-index:-1}
+.logo-tilt{width:var(--size);height:var(--size);transform-style:preserve-3d;transform:rotateX(var(--tilt-x)) rotateY(var(--tilt-y));transition:transform 300ms ease-out;position:relative}.logo-float{width:100%;height:100%;transform-style:preserve-3d;transform:translateY(-9px)}.logo-model{width:100%;height:100%;transform-style:preserve-3d;position:relative;transform:rotateX(-30deg) rotateY(-43deg) rotateZ(0deg)}
+.logo-face{position:absolute;width:100%;height:100%;inset:0;backface-visibility:visible;border:1px solid #9fded37d;box-shadow:inset 0 0 28px #99ffff0d,0 0 9px #a5e8e62b;background:linear-gradient(140deg,#172e35,#06090c 50%,#13262b);overflow:hidden}.logo-face:after{content:"";position:absolute;inset:5px;border:1px solid #b9dbe53d;pointer-events:none}.logo-face.front{transform:translateZ(calc(var(--size)/2));clip-path:polygon(0 0,100% 0,0 100%);background:linear-gradient(135deg,#405c67,#11191c 60%,#091013);border-color:#b1dbd6}.logo-face.right{transform:rotateY(90deg) translateZ(calc(var(--size)/2));background:linear-gradient(145deg,#173e47 0%,#14242a 34%,#06090e 85%);border-color:#a6e2dba3}.logo-face.top{transform:rotateX(90deg) translateZ(calc(var(--size)/2));background:radial-gradient(ellipse at 20% 5%,#8aabae66,#293b3e 28%,#0d151a 72%);border-color:#a1e5d7}.logo-face.top:after{border-color:#ebffff4c}.logo-face.back{transform:rotateY(180deg) translateZ(calc(var(--size)/2));background:linear-gradient(130deg,#142c34,#080e12);border-color:#82b5bc50}.logo-face.left{transform:rotateY(-90deg) translateZ(calc(var(--size)/2));background:linear-gradient(140deg,#101c21,#060b0e);border-color:#77b2be53}.logo-face.bottom{transform:rotateX(-90deg) translateZ(calc(var(--size)/2));background:#080f14;border-color:#77b2be53}.logo-cut{position:absolute;width:0;height:0;left:0;bottom:0;box-shadow:0 0 0 #000}
+.logo-floor{position:absolute;width:63%;height:17%;bottom:16%;border-radius:50%;transform:rotateX(25deg);background:radial-gradient(ellipse,#0009 0%,#58e0d124 34%,transparent 73%);filter:blur(8px);pointer-events:none;z-index:-1}.logo-static{display:none;width:min(64%,250px);fill:#d8fff9;filter:drop-shadow(0 12px 25px #0e1418);position:absolute}
+.architecture{gap:1.25rem}.feature,.metric,.gallery figure{background:linear-gradient(145deg,#263945 0,#17232b 58%);border-color:#4b6068a6;transition:transform .25s ease,border-color .25s ease,box-shadow .25s ease;position:relative}.feature:hover,.metric:hover,.gallery figure:hover{transform:translateY(-5px);border-color:#8de1d6b3;box-shadow:0 14px 30px #0005}.feature{min-height:182px}.feature .n{color:#aff0e3}.feature:after{width:110px;height:110px;right:-58px;bottom:-50px;box-shadow:0 0 0 18px #70d7cf0d,0 0 0 36px #70d7cf0a,0 0 0 60px #70d7cf06}.feature-icon{position:absolute;right:17px;top:15px;width:39px;height:39px;background:linear-gradient(135deg,#a1f4e978,#42948c11);clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);opacity:.78}.feature-icon:after{content:"";position:absolute;width:100%;height:100%;background:#142c34;inset:0;clip-path:polygon(50% 7%,91% 29%,91% 72%,50% 93%,9% 72%,9% 29%)}.feature-link{display:inline-block;margin-top:.7rem;font-size:.81rem;font-weight:700;color:#9be9dc}.feature-link:hover{color:#d8fff6}.feature-icon.two{clip-path:polygon(50% 0,90% 25%,100% 75%,50% 100%,0 75%,10% 25%)}.feature-icon.three{background:linear-gradient(120deg,#adc8f4aa,#4b91ee2f)}.feature-icon.four{background:linear-gradient(135deg,#c1d9e8a2,#426b7c1f)}
+section[id]{padding:4rem 0;scroll-margin-top:2rem}section>.eyebrow{display:flex;align-items:center;gap:.65rem}section>.eyebrow:after{content:"";height:1px;width:min(10vw,110px);background:linear-gradient(90deg,#70d7cf99,transparent)}.gallery{gap:1.25rem}.gallery figure{overflow:hidden}.gallery img{transition:transform .6s ease}.gallery figure:hover img{transform:scale(1.035)}.gallery figcaption{position:relative;z-index:1;background:#1a2932}
+.metrics{gap:1.1rem}.metric{border-top-color:#81e7d9;overflow:hidden}.metric strong{color:#e2fff9}.metric:before{content:"";position:absolute;left:0;right:0;top:0;height:2px;background:linear-gradient(90deg,#74e2d0,#f0ffff,#7dbbe8);opacity:.9}.metric p{color:#b8cbd3}
+.tower-rack{background:radial-gradient(ellipse at 50% 0,#294652,#121d25 75%);box-shadow:inset 0 1px 0 #aad9db33,0 14px 45px #0004;perspective:1100px;position:relative;overflow:hidden;padding:2.4rem 1rem 1.2rem}.tower-rack:before{content:"";position:absolute;inset:0;background:linear-gradient(#91c2cb0c 1px,transparent 1px),linear-gradient(90deg,#91c2cb0c 1px,transparent 1px);background-size:27px 27px;pointer-events:none}.tower-group{position:relative;z-index:1}.tower-platform{backface-visibility:hidden}.tower-platform:before{background:linear-gradient(155deg,#7296a0,#284b5a)}.tower-platform:after{background:linear-gradient(135deg,#7f9fab,#374f5c)}.blocks{filter:drop-shadow(9px 11px 6px #0007)}.cube:hover,.cube:focus-visible{filter:drop-shadow(0 0 5px #fff)}
+.motion-ready:not([data-motion="paused"]) .hero:before{animation:landscape-breathe 17s ease-in-out infinite alternate}.motion-ready:not([data-motion="paused"]) .logo-model{animation:logo-orbit 16s cubic-bezier(.45,.0,.55,1) infinite}.motion-ready:not([data-motion="paused"]) .logo-float{animation:logo-hover 5s ease-in-out infinite}.motion-ready:not([data-motion="paused"]) .stage-orbit{animation:orbital-drift 17s linear infinite}.motion-ready:not([data-motion="paused"]) .stage-orbit.two{animation:orbital-drift-two 22s linear infinite reverse}.motion-ready:not([data-motion="paused"]) .stage-orbit.three{animation:orbital-drift-three 13s linear infinite}.motion-ready:not([data-motion="paused"]) .stage-halo{animation:halo-pulse 4.3s ease-in-out infinite}.motion-ready:not([data-motion="paused"]) .stage-grid:after{animation:scan-grid 8s linear infinite}.motion-ready:not([data-motion="paused"]) .hero .eyebrow{animation:intro-rise .85s both}.motion-ready:not([data-motion="paused"]) .hero h1{animation:intro-rise .95s .1s both}.motion-ready:not([data-motion="paused"]) .hero p,.motion-ready:not([data-motion="paused"]) .hero .buttons{animation:intro-rise 1s .21s both}.motion-ready:not([data-motion="paused"]) .hero-bottom{animation:intro-rise 1s .35s both}.motion-ready:not([data-motion="paused"]) .logo-stage{animation:stage-enter 1.2s ease-out both}
+@keyframes landscape-breathe{from{transform:scale(1.025) translate3d(0,0,0)}to{transform:scale(1.085) translate3d(-.9%,-.5%,0)}}
+@keyframes logo-orbit{0%{transform:rotateX(-30deg) rotateY(-43deg) rotateZ(0deg)}100%{transform:rotateX(-30deg) rotateY(317deg) rotateZ(0deg)}25%{transform:rotateX(-17deg) rotateY(47deg) rotateZ(-5deg)}50%{transform:rotateX(-37deg) rotateY(137deg) rotateZ(1deg)}75%{transform:rotateX(-21deg) rotateY(227deg) rotateZ(-3deg)}}
+@keyframes logo-hover{0%,100%{transform:translateY(-9px)}50%{transform:translateY(-23px)}}
+@keyframes orbital-drift{from{transform:rotateX(58deg) rotateZ(-29deg)}to{transform:rotateX(58deg) rotateZ(331deg)}}@keyframes orbital-drift-two{from{transform:rotateX(24deg) rotateY(-46deg) rotateZ(52deg)}to{transform:rotateX(24deg) rotateY(-46deg) rotateZ(412deg)}}@keyframes orbital-drift-three{from{transform:rotateX(69deg) rotateZ(18deg)}to{transform:rotateX(69deg) rotateZ(378deg)}}@keyframes halo-pulse{0%,100%{opacity:.7;transform:scale(.94)}50%{opacity:1;transform:scale(1.08)}}@keyframes scan-grid{from{transform:translateY(-16%)}to{transform:translateY(16%)}}@keyframes intro-rise{from{transform:translateY(22px);opacity:0}to{transform:none;opacity:1}}@keyframes stage-enter{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:scale(1)}}
+.motion-ready:not([data-motion="paused"]) .reveal-pending:not(:focus-within):not(:target){opacity:0;transform:translateY(24px)}.motion-ready .reveal{transition:opacity .65s ease,transform .65s cubic-bezier(.24,.8,.25,1),border-color .25s ease,box-shadow .25s ease;transition-delay:var(--reveal-delay,0ms)}.motion-ready .reveal:focus-within,.motion-ready .reveal:target{opacity:1;transform:none;transition-delay:0ms}
+html[data-motion="paused"] *,html[data-motion="paused"] *::before,html[data-motion="paused"] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}html[data-motion="paused"] .reveal-pending{opacity:1!important;transform:none!important}html[data-motion="paused"] .scroll-progress{display:none}
+@supports not (transform-style:preserve-3d){.logo-model{display:none}.logo-static{display:block}.logo-tilt{display:none}}
+@media(max-width:850px){.hero-layout{grid-template-columns:1fr;gap:0;min-height:0}.hero-copy{padding-top:1rem}.hero{padding:3rem 0 2rem;min-height:0}.hero h1{font-size:clamp(4.5rem,14vw,7.5rem)}.logo-stage{--size:clamp(120px,32vw,200px);width:min(580px,100%);margin:0 auto;min-height:clamp(290px,66vw,445px);max-width:540px}.stage-orbit{width:70%}.stage-orbit.two{width:62%}.stage-orbit.three{width:44%}.stage-cross{inset:4% 7% 9%;width:86%;height:87%}.hero-bottom{margin-top:0}.stage-coordinate{bottom:15%;left:12%}.stage-caption{bottom:3%}}
+@media(max-width:650px){html{scroll-padding-top:116px}nav{gap:.65rem}.brand-logo{width:23px;height:26px}.navlinks{gap:.6rem;justify-content:flex-start}.motion-control{font-size:.7rem;padding:.38rem .5rem}.hero:before{background:linear-gradient(110deg,#081015eb 8%,#10202884 72%,#142e3a7d),linear-gradient(0deg,#11171c 1%,transparent 37%),url('assets/ridgeline.jpg') center/cover}.hero h1{letter-spacing:-.065em;font-size:clamp(4rem,14vw,6rem);margin:.65rem 0 1.1rem}.hero p{font-size:1rem}.hero .buttons{margin:1rem 0}.hero .button{padding:.75rem .85rem;font-size:.87rem}.logo-stage{--size:clamp(110px,33vw,150px);min-height:290px}.stage-cross{border-radius:8px}.stage-caption{font-size:.56rem}.stage-coordinate,.stage-identifier{font-size:.53rem}.hero-bottom{font-size:.63rem;letter-spacing:.08em}section[id]{padding:2.8rem 0;scroll-margin-top:1.6rem}.feature{min-height:150px}.tower-rack{padding:1.5rem .3rem .6rem}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}.reveal-pending{opacity:1!important;transform:none!important}.scroll-progress{display:none!important}.logo-tilt{transform:none!important}}
+"""
+
+CINEMATIC_JS = """
+(() => {
+  const root = document.documentElement;
+  const toggle = document.getElementById('motion-toggle');
+  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const pointerQuery = window.matchMedia('(pointer: fine)');
+  if (!toggle) return;
+  let manuallyPaused = false;
+  try { manuallyPaused = localStorage.getItem('be-showcase-motion') === 'paused'; } catch (_) {}
+  const progress = document.querySelector('.scroll-progress span');
+  const stage = document.querySelector('.logo-stage');
+  const clearTilt = () => {
+    if (!stage) return;
+    stage.style.setProperty('--tilt-x', '0deg');
+    stage.style.setProperty('--tilt-y', '0deg');
+  };
+  const effectivePause = () => manuallyPaused || motionQuery.matches;
+  const updateMotion = () => {
+    const paused = effectivePause();
+    root.dataset.motion = paused ? 'paused' : 'active';
+    toggle.setAttribute('aria-pressed', paused ? 'true' : 'false');
+    toggle.textContent = motionQuery.matches ? 'Reduced motion' : paused ? 'Resume motion' : 'Pause motion';
+    toggle.disabled = motionQuery.matches;
+    if (paused) {
+      clearTilt();
+      document.querySelectorAll('.reveal-pending').forEach(el => el.classList.remove('reveal-pending'));
+    }
+  };
+  toggle.hidden = false;
+  updateMotion();
+  root.classList.add('motion-ready');
+  toggle.addEventListener('click', () => {
+    if (motionQuery.matches) return;
+    manuallyPaused = !manuallyPaused;
+    try { localStorage.setItem('be-showcase-motion', manuallyPaused ? 'paused' : 'active'); } catch (_) {}
+    updateMotion();
+  });
+  if (motionQuery.addEventListener) motionQuery.addEventListener('change', updateMotion);
+  else if (motionQuery.addListener) motionQuery.addListener(updateMotion);
+  if (!effectivePause() && 'IntersectionObserver' in window) {
+    // Animate only presentation panels in view; never hide issue cards,
+    // keyboard controls or content when JavaScript is unavailable.
+    const targets = document.querySelectorAll('section > .eyebrow, section > h2, .feature, .gallery figure, .metric, .tower-group, .external');
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        entry.target.classList.remove('reveal-pending');
+        observer.unobserve(entry.target);
+      }
+    }, {threshold:0.06, rootMargin:'0px 0px 45px 0px'});
+    targets.forEach((element, index) => {
+      if (element.getBoundingClientRect().top > window.innerHeight + 20) {
+        element.classList.add('reveal','reveal-pending');
+        element.style.setProperty('--reveal-delay', ((index % 4) * 55)+'ms');
+        observer.observe(element);
+      }
+    });
+  }
+  let pending = false;
+  const updateProgress = () => {
+    pending = false;
+    if (!progress || effectivePause()) return;
+    const max = root.scrollHeight - window.innerHeight;
+    progress.style.transform = 'scaleX(' + Math.max(0,Math.min(1,max > 0 ? window.scrollY / max : 0)) + ')';
+  };
+  const queueProgress = () => {
+    if (!pending) { pending = true; requestAnimationFrame(updateProgress); }
+  };
+  addEventListener('scroll', queueProgress, {passive:true});
+  addEventListener('resize', queueProgress, {passive:true});
+  queueProgress();
+  if (stage) {
+    stage.addEventListener('pointermove', event => {
+      if (effectivePause() || !pointerQuery.matches || event.pointerType !== 'mouse') return;
+      const bounds = stage.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const x = Math.max(-1,Math.min(1,(event.clientX - bounds.left) / bounds.width * 2 - 1));
+      const y = Math.max(-1,Math.min(1,(event.clientY - bounds.top) / bounds.height * 2 - 1));
+      stage.style.setProperty('--tilt-x', (-y * 9).toFixed(2) + 'deg');
+      stage.style.setProperty('--tilt-y', (x * 12).toFixed(2) + 'deg');
+    }, {passive:true});
+    stage.addEventListener('pointerleave', clearTilt);
+    stage.addEventListener('pointercancel', clearTilt);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) clearTilt(); });
+  }
+})();
+"""
+
+
+def logo_stage():
+    return f"""<div class="logo-stage" aria-hidden="true">
+<div class="stage-grid"></div><div class="stage-halo"></div><div class="stage-orbit"></div><div class="stage-orbit two"></div><div class="stage-orbit three"></div><div class="stage-cross"></div><div class="stage-light"></div><div class="logo-floor"></div>
+<span class="stage-identifier">BE / 001 · LOGOMARK</span><span class="stage-coordinate">X · Y · Z</span>
+<div class="logo-static">{LOGO_VECTOR}</div>
+<div class="logo-tilt"><div class="logo-float"><div class="logo-model">
+<div class="logo-face front"></div><div class="logo-face right"></div><div class="logo-face top"></div><div class="logo-face back"></div><div class="logo-face left"></div><div class="logo-face bottom"></div>
+</div></div></div>
+<span class="stage-caption">BLACK ENGINE / 3D logo study</span></div>"""
+
+
 JS = """
 (() => {
   const search = document.getElementById('issue-search');
@@ -221,24 +360,23 @@ def render_showcase(repo, rows, issues, issue_date, benchmarks, benchmark_date, 
     base = f"https://github.com/{repo}"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Black Engine: independent open-source C++23 game engine and real-time renderer. Project Horizon preview, public engineering benchmarks, interactive issue towers, and live CI status.">
-<title>Black Engine | Game engine &amp; real-time renderer</title><style>{CSS}</style></head>
-<body><a class="sr" href="#main">Skip to content</a>
-<nav><a class="brand" href="#main"><span class="brand-cube" aria-hidden="true"></span>BLACK ENGINE</a><div class="navlinks"><a href="#engine">Engine</a><a href="#horizon">Showcase</a><a href="#benchmarks">Benchmarks</a><a href="#issues">Bug towers</a><a href="#ci">CI status</a><a href="{base}">GitHub ↗</a></div></nav>
-<main id="main"><header class="hero"><div class="shell hero-copy"><div class="eyebrow">Independent game engine / C++23 / Development preview</div><h1>Black<br>Engine.</h1><p>A native, open-source game engine and real-time renderer. Built to make complex geometry, atmospheric worlds and interactive editing reproducible, inspectable and measurable.</p><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Project Horizon ↓</a><a class="button" href="{base}">Explore source ↗</a></div><p class="hero-note">Project Horizon preview · Windows x64 · 201.44 MB release ZIP. Includes the public mountain-base world; development editor features may be newer than this release.</p></div></header>
+{seo_head()}<style>{CSS}{CINEMATIC_CSS}</style></head>
+<body><a class="skip-link" href="#main">Skip to content</a><div class="scroll-progress" aria-hidden="true"><span></span></div>
+<nav><a class="brand" href="#main"><span class="brand-logo">{LOGO_VECTOR}</span>BLACK ENGINE</a><div class="navlinks"><a href="#engine">Engine</a><a href="#horizon">Showcase</a><a href="#benchmarks">Benchmarks</a><a href="#issues">Bug towers</a><a href="#ci">CI status</a><a href="{base}">GitHub ↗</a><button type="button" class="motion-control" id="motion-toggle" aria-pressed="false" hidden>Pause motion</button></div></nav>
+<main id="main"><header class="hero"><div class="shell"><div class="hero-layout"><div class="hero-copy"><div class="eyebrow">Independent game engine / C++23 / Development preview</div><h1>Black<span>Engine.</span></h1><p>A native, open-source game engine and real-time renderer. Built to make complex geometry, atmospheric worlds and interactive editing reproducible, inspectable and measurable.</p><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Project Horizon ↓</a><a class="button" href="{base}">Explore source ↗</a></div><p class="hero-note">Project Horizon preview · Windows x64 · 201.44 MB release ZIP. Includes the public mountain-base world; development editor features may be newer than this release.</p></div>{logo_stage()}</div><div class="hero-bottom"><span class="status">Project Horizon · real preview capture</span><a class="down" href="#engine">Explore the engine</a><span>Open source · Windows preview</span></div></div></header>
 <div class="shell">
 <section id="engine"><div class="eyebrow">01 / Architecture</div><h2>Built from the ground up.</h2><p class="muted">Native Vulkan and Direct3D 12 are the primary rendering targets. Experimental browser and CPU paths are developed with separate qualification, not interchangeable capability claims.</p><div class="architecture">
-<article class="feature"><span class="n">01 — Geometry</span><h3>Black Mesh</h3><p>Clustered virtual geometry, LOD, streaming and incremental world-mesh processing.</p></article>
-<article class="feature"><span class="n">02 — Lighting</span><h3>Black Horizon</h3><p>PBR, HDR, sky, clouds, atmosphere, shadow and lighting research.</p></article>
-<article class="feature"><span class="n">03 — Authoring</span><h3>Native level editor</h3><p>Individual entity selection, transforms, hierarchy tools and portable .beproject scene data in development.</p></article>
-<article class="feature"><span class="n">04 — Platforms</span><h3>Tested, not assumed</h3><p>Separate CPU contracts, software graphics qualification, native hardware evidence and browser experiments.</p></article></div></section>
+<article class="feature"><span class="feature-icon" aria-hidden="true"></span><span class="n">01 — Geometry</span><h3>Black Mesh</h3><p>Clustered virtual geometry, LOD, streaming and incremental world-mesh processing.</p><a class="feature-link" href="geometry.html">Launch interactive 3D geometry lab →</a></article>
+<article class="feature"><span class="feature-icon two" aria-hidden="true"></span><span class="n">02 — Lighting</span><h3>Black Horizon</h3><p>PBR, HDR, sky, clouds, atmosphere, shadow and lighting research.</p></article>
+<article class="feature"><span class="feature-icon three" aria-hidden="true"></span><span class="n">03 — Authoring</span><h3>Native level editor</h3><p>Individual entity selection, transforms, hierarchy tools and portable .beproject scene data in development.</p><a class="feature-link" href="editor.html">Explore the native editor →</a></article>
+<article class="feature"><span class="feature-icon four" aria-hidden="true"></span><span class="n">04 — Platforms</span><h3>Tested, not assumed</h3><p>Separate CPU contracts, software graphics qualification, native hardware evidence and browser experiments.</p></article></div></section>
 <section id="horizon"><div class="eyebrow">02 / Project Horizon</div><h2>Mountain Base.</h2><p class="muted">Real captures from the published development preview, not concept art. Read the release notes for exact platform requirements and known limitations.</p><div class="gallery">
 <figure><img src="assets/roof.jpg" alt="Project Horizon mountain-base rooftop overlooking mountains" loading="lazy" width="1920" height="1080"><figcaption>Project Horizon · rooftop view</figcaption></figure>
 <figure><img src="assets/operations.jpg" alt="Project Horizon mountain-base operations area" loading="lazy" width="1920" height="1080"><figcaption>Project Horizon · operations area</figcaption></figure></div><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Windows preview</a><a class="button" href="{RELEASE}">Release details ↗</a><a class="button" href="{base}/wiki">Documentation ↗</a></div></section>
 <section id="benchmarks"><div class="eyebrow">03 / Evidence</div><h2>Measured progress.</h2>{benchmarks_section(benchmarks, benchmark_date)}</section>
 <section id="issues"><div class="eyebrow">04 / Public issue register</div><h2>What still needs work.</h2><p class="muted">Public, reviewable findings and feature gaps. Open or untriaged records are not automatically reproduced defects. Local evidence is not published CI qualification; reported observations are distinguished from confirmed fixes.</p>{issue_section(issues, issue_date)}{external_issues_section(external_issues)}</section>
 <section id="ci"><div class="eyebrow">05 / Continuous integration</div><h2>Latest public workflow runs.</h2><p class="muted">Latest reported <code>main</code> run per workflow. Results may belong to different exact commits. A skipped or cancelled job is not a pass, and CI does not imply physical GPU qualification.</p>{ci_section(repo, rows)}<div class="buttons"><a class="button" href="ci.html">Full CI metadata / timestamps</a><a class="button" href="{base}/actions">Live Actions ↗</a></div></section>
-</div></main><footer><div class="shell"><span>BLACK ENGINE · Development preview · Open source</span><span><a href="{base}">Repository</a> · <a href="{base}/issues">GitHub issues</a> · <a href="{base}/wiki">Wiki</a></span></div></footer><script>{JS}</script></body></html>"""
+</div></main><footer><div class="shell"><span>BLACK ENGINE · Development preview · Open source</span><span><a href="{base}">Repository</a> · <a href="{base}/issues">GitHub issues</a> · <a href="{base}/wiki">Wiki</a> · <a href="sitemap.xml">Sitemap</a> · <a href="llms.txt">AI-readable guide</a></span></div></footer><script>{CINEMATIC_JS}{JS}</script></body></html>"""
 
 
 def build_showcase(repo, rows, output: Path, root: Path = ROOT):
@@ -258,6 +396,9 @@ def build_showcase(repo, rows, output: Path, root: Path = ROOT):
     for name in ASSETS:
         shutil.copyfile(root / "docs" / "media" / "project-horizon" / name, asset_dir / name)
     output.write_text(render_showcase(repo, rows, issues, issue_date, benchmarks, bench_date, external), encoding="utf-8")
+    write_seo_files(output.parent, root)
+    from render_public_geometry_demo import write_geometry_demo
+    write_geometry_demo(output.parent)
     print(f"Rendered showcase: {len(issues)} public issue records, {len(benchmarks)} benchmark records")
 
 
@@ -268,6 +409,9 @@ def self_test():
     ])
     page = render_showcase("kiacoder/black-engine", [], sample, "2026-12-29", [{"label":"Bench & test", "value":"6.5x", "detail":"CPU only", "scope":"single controlled sample"}], "2026-12-29")
     assert page.count('class="cube"') == 2 and page.count('class="issue"') == 2
+    assert page.count('class="logo-face ') == 6 and 'id="motion-toggle"' in page
+    assert 'href="editor.html"' in page and 'href="geometry.html"' in page and 'href="sitemap.xml"' in page
+    assert "prefers-reduced-motion" in page and "polygon points=\"510,177 780,329 513,482 243,330\"" in page
     assert "PRIVATE_SENTINEL" not in page and "&lt;Test &amp; issue&gt;" in page
     assert "Tests" in page and "6.5x" in page and "CPU only" in page and "single controlled sample" in page
     assert 'id="issue-search"' in page and "No public main-branch workflow runs have been reported." in page

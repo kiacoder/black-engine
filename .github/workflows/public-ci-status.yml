@@ -3,7 +3,7 @@ name: Publish Black Engine showcase
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/public-ci-status.yml', 'tools/render_public_ci_status.py', 'tools/render_public_showcase.py', 'docs/PUBLIC_ISSUES.json', 'docs/PUBLIC_BENCHMARKS.json', 'docs/media/project-horizon/ridgeline.jpg', 'docs/media/project-horizon/roof.jpg', 'docs/media/project-horizon/operations.jpg']
+    paths: ['.github/workflows/public-ci-status.yml', 'tools/render_public_ci_status.py', 'tools/render_public_showcase.py', 'tools/render_public_seo.py', 'tools/render_public_geometry_demo.py', 'design/logos/black-engine-logo.svg', 'docs/PUBLIC_ISSUES.json', 'docs/PUBLIC_BENCHMARKS.json', 'docs/media/project-horizon/ridgeline.jpg', 'docs/media/project-horizon/roof.jpg', 'docs/media/project-horizon/operations.jpg']
   schedule:
     - cron: '23 * * * *'
   workflow_dispatch:
@@ -32,6 +32,8 @@ jobs:
         run: |
           python3 -B tools/render_public_ci_status.py --self-test
           python3 -B tools/render_public_showcase.py --self-test
+          python3 -B tools/render_public_seo.py
+          python3 -B tools/render_public_geometry_demo.py
 
       - name: Build static public showcase and Actions metadata
         env:
