@@ -1,11 +1,11 @@
 # Black Engine — current implementation status
 
-## 29 December 2026 — Black Echo audio foundation and Windows output
+## 29 December 2026 — Black Echo audio foundation, Windows output and continuous control
 
 The first dedicated audio module is a portable device-independent stereo PCM
 mixer supporting 64 voices, gain/pan, looping and fixed-storage block output.
 Strict GCC, sanitizer, and native/CPU-only Windows tests passed 211 synthetic PCM checks. This is audio
-DSP foundation with Windows shared-mode playback now verified for two finite diagnostic streams. It is not yet a spatial/acoustic renderer or continuous game audio service.
+DSP foundation with Windows shared-mode playback now verified for two finite diagnostic streams. Continuous WASAPI output now supports one game producer and one audio-owner thread, a bounded 128-entry control queue, prevalidated immutable clips and explicit stop/drain. A real device start/gain/pan/stop sequence and 30,000-command CPU concurrency test passed. It is not yet a spatial/acoustic renderer or integrated scene audio service.
 [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md) defines subsequent stages.
 Core Batch 3 passed nine hosted workflows; Batch 4 (437d219) passed local
 native 4/4, strict GCC and sanitizers and is awaiting hosted qualification.

@@ -47,34 +47,58 @@ void MixerV1::ApplyParams(Voice& voice, VoiceParamsV1 params) noexcept {
     voice.loop = params.loop;
 }
 
-bool MixerV1::Start(PcmClipViewV1 clip, VoiceParamsV1 params,
-                    VoiceHandleV1& handle) noexcept {
+bool ValidatePcmClipV1(PcmClipViewV1 clip, ValidatedPcmClipV1& output) noexcept {
     const std::size_t channels = ChannelCount(clip.channels);
-    if (capacity_ == 0 || clip.sampleRate != sampleRate_ || !ValidParams(params) ||
+    if (clip.sampleRate < kMinSampleRateV1 || clip.sampleRate > kMaxSampleRateV1 ||
         channels == 0 || clip.samples.empty() || clip.samples.size() % channels != 0)
         return false;
     const std::size_t frames = clip.samples.size() / channels;
     if (frames > kMaxClipFramesV1) return false;
-
-    std::uint32_t slot = 0;
-    for (; slot < capacity_; ++slot) {
-        const Voice& voice = voices_[slot];
-        if (!voice.active && voice.generation != std::numeric_limits<std::uint64_t>::max()) break;
-    }
-    if (slot == capacity_) return false;
-    for (const float sample : clip.samples) {
+    for (const float sample : clip.samples)
         if (!std::isfinite(sample) || sample < -1.0f || sample > 1.0f) return false;
-    }
+    output.view_ = clip;
+    output.frames_ = frames;
+    return true;
+}
 
+std::uint32_t MixerV1::FindFreeSlot() const noexcept {
+    for (std::uint32_t slot = 0; slot < capacity_; ++slot) {
+        const Voice& voice = voices_[slot];
+        if (!voice.active && voice.generation != std::numeric_limits<std::uint64_t>::max()) return slot;
+    }
+    return capacity_;
+}
+
+void MixerV1::PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoiceParamsV1 params,
+                           VoiceHandleV1& handle) noexcept {
     Voice& voice = voices_[slot];
-    voice.clip = clip;
+    voice.clip = clip.view_;
     voice.frame = 0;
-    voice.frameCount = frames;
+    voice.frameCount = clip.frames_;
     ++voice.generation;
     ApplyParams(voice, params);
     voice.active = true;
     ++activeVoiceCount_;
     handle = {slot, voice.generation};
+}
+
+bool MixerV1::Start(PcmClipViewV1 clip, VoiceParamsV1 params,
+                    VoiceHandleV1& handle) noexcept {
+    if (capacity_ == 0 || clip.sampleRate != sampleRate_ || !ValidParams(params)) return false;
+    const auto slot = FindFreeSlot();
+    if (slot == capacity_) return false;
+    ValidatedPcmClipV1 validated;
+    if (!ValidatePcmClipV1(clip, validated)) return false;
+    PublishVoice(slot, validated, params, handle);
+    return true;
+}
+
+bool MixerV1::StartValidated(ValidatedPcmClipV1 clip, VoiceParamsV1 params,
+                             VoiceHandleV1& handle) noexcept {
+    if (capacity_ == 0 || !clip || clip.SampleRate() != sampleRate_ || !ValidParams(params)) return false;
+    const auto slot = FindFreeSlot();
+    if (slot == capacity_) return false;
+    PublishVoice(slot, clip, params, handle);
     return true;
 }
 

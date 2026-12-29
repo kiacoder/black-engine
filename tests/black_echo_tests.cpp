@@ -1,4 +1,7 @@
 #include "black_echo.h"
+#include "black_echo_control.h"
+#include <chrono>
+#include <thread>
 
 #include <algorithm>
 #include <array>
@@ -241,6 +244,91 @@ void FiniteAndBounded() {
     CHECK(mixer.Render(block));
     CHECK(std::all_of(block.begin(), block.end(), [](float v) { return v == 0.0f; }));
 }
+void ControlQueue() {
+    MixerV1 mixer;
+    AudioControlV1 control;
+    constexpr std::array<float,2> samples{.25f,-.5f};
+    const std::array<float,1> bad{std::numeric_limits<float>::quiet_NaN()};
+    ValidatedPcmClipV1 clip;
+    CHECK(!clip && clip.SampleRate()==0);
+    CHECK(ValidatePcmClipV1(Mono(samples),clip));
+    CHECK(!ValidatePcmClipV1(Mono(bad),clip) && clip && clip.SampleRate()==kRate);
+    CHECK(mixer.Prepare(kRate,2));
+    CHECK(!control.TryStart(kMaxVoicesV1,clip));
+    CHECK(!control.TryStart(0,{}));
+    CHECK(!control.TryStart(0,clip,{-1,0,false}));
+    CHECK(control.TryStart(0,clip,{1,0,true}));
+    CHECK(control.TryStart(0,clip,{1,0,true}));
+    auto receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1 && receipt.rejected==1 && mixer.ActiveVoiceCount()==1);
+    std::array<float,2> out{};
+    CHECK((mixer.Render(out) && out==std::array<float,2>{.25f,.25f}));
+    CHECK(control.TrySetParams(0,{.5f,1,true}));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1 && receipt.rejected==0);
+    CHECK((mixer.Render(out) && out==std::array<float,2>{0,-.25f}));
+    CHECK(control.TryStop(0) && control.TryStop(0));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1 && receipt.rejected==1 && mixer.ActiveVoiceCount()==0);
+    CHECK((mixer.Render(out) && out==std::array<float,2>{}));
+    for (std::uint32_t i=0;i<kAudioControlCapacityV1;++i) CHECK(control.TryStopAll());
+    CHECK(!control.TryStopAll());
+    for (std::uint32_t i=0;i<kAudioControlCapacityV1/kAudioControlBatchV1;++i) {
+        receipt=control.ApplyPending(mixer);
+        CHECK(receipt.applied==kAudioControlBatchV1 && receipt.rejected==0);
+    }
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==0 && receipt.rejected==0);
+    CHECK(control.TryStopAll());
+    control.RequestStop();
+    CHECK(control.StopRequested() && !control.TryStopAll() && !control.TryStart(1,clip));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==0 && receipt.rejected==0);
+    CHECK(!control.StreamRunning());
+    control.SetStreamRunningFromOwner(true);
+    CHECK(control.StreamRunning());
+    control.SetStreamRunningFromOwner(false);
+    CHECK(!control.StreamRunning());
+}
+
+void ConcurrentControlQueue() {
+    constexpr std::array<float,2> samples{.25f,-.5f};
+    ValidatedPcmClipV1 clip;
+    CHECK(ValidatePcmClipV1(Mono(samples),clip));
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate,2));
+    AudioControlV1 control;
+    constexpr std::uint32_t repeats=10000;
+    std::atomic<bool> done{false};
+    std::jthread producer([&](std::stop_token stop){
+        for (std::uint32_t i=0;i<repeats;++i) {
+            while (!control.TryStart(0,clip,{1,0,true})) {
+                if (stop.stop_requested()) { done.store(true,std::memory_order_release); return; }
+                std::this_thread::yield();
+            }
+            while (!control.TrySetParams(0,{.5f,1,true})) {
+                if (stop.stop_requested()) { done.store(true,std::memory_order_release); return; }
+                std::this_thread::yield();
+            }
+            while (!control.TryStop(0)) {
+                if (stop.stop_requested()) { done.store(true,std::memory_order_release); return; }
+                std::this_thread::yield();
+            }
+        }
+        done.store(true,std::memory_order_release);
+    });
+    std::uint32_t applied=0,rejected=0;
+    const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+    while (std::chrono::steady_clock::now()<deadline) {
+        const auto receipt=control.ApplyPending(mixer);
+        applied+=receipt.applied; rejected+=receipt.rejected;
+        if (done.load(std::memory_order_acquire) && applied+rejected==3*repeats) break;
+        if (receipt.applied==0 && receipt.rejected==0) std::this_thread::yield();
+    }
+    producer.request_stop();
+    producer.join();
+    CHECK(applied==3*repeats && rejected==0 && mixer.ActiveVoiceCount()==0);
+}
 } // namespace
 
 int main() {
@@ -250,6 +338,8 @@ int main() {
     TransactionalOutput();
     BlockEquivalence();
     FiniteAndBounded();
+    ControlQueue();
+    ConcurrentControlQueue();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

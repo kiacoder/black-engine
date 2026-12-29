@@ -27,6 +27,20 @@ struct PcmClipViewV1 {
     PcmChannelsV1 channels = PcmChannelsV1::Mono;
 };
 
+// Producer-side validation token. The underlying caller-owned PCM must
+// remain alive and immutable from validation until all uses have finished.
+class ValidatedPcmClipV1 {
+public:
+    [[nodiscard]] explicit operator bool() const noexcept { return !view_.samples.empty(); }
+    [[nodiscard]] std::uint32_t SampleRate() const noexcept { return view_.sampleRate; }
+private:
+    PcmClipViewV1 view_{};
+    std::size_t frames_ = 0;
+    friend bool ValidatePcmClipV1(PcmClipViewV1, ValidatedPcmClipV1&) noexcept;
+    friend class MixerV1;
+};
+[[nodiscard]] bool ValidatePcmClipV1(PcmClipViewV1 clip, ValidatedPcmClipV1& output) noexcept;
+
 struct VoiceParamsV1 {
     float gain = 1.0f; // [0, kMaxVoiceGainV1]
     float pan = 0.0f;  // [-1, +1], linear channel balance (center preserves gain)
@@ -66,6 +80,9 @@ public:
     // On failure neither the mixer nor the caller's handle changes.
     [[nodiscard]] bool Start(PcmClipViewV1 clip, VoiceParamsV1 params,
                              VoiceHandleV1& handle) noexcept;
+    // Already validated immutable PCM: no traversal of clip samples here.
+    [[nodiscard]] bool StartValidated(ValidatedPcmClipV1 clip, VoiceParamsV1 params,
+                                      VoiceHandleV1& handle) noexcept;
     [[nodiscard]] bool IsActive(VoiceHandleV1 handle) const noexcept;
     [[nodiscard]] bool SetParams(VoiceHandleV1 handle, VoiceParamsV1 params) noexcept;
     [[nodiscard]] bool Stop(VoiceHandleV1 handle) noexcept;
@@ -92,6 +109,9 @@ private:
         bool active = false;
     };
     static void ApplyParams(Voice& voice, VoiceParamsV1 params) noexcept;
+    [[nodiscard]] std::uint32_t FindFreeSlot() const noexcept;
+    void PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoiceParamsV1 params,
+                      VoiceHandleV1& handle) noexcept;
     void Deactivate(Voice& voice) noexcept;
 
     std::array<Voice, kMaxVoicesV1> voices_{};

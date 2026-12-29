@@ -1,6 +1,7 @@
 #pragma once
 
 #include "black_echo.h"
+#include "black_echo_control.h"
 #include <cstdint>
 
 namespace black::echo {
@@ -26,11 +27,14 @@ struct WasapiPlaybackV1 {
     std::uint64_t streamLatency100ns = 0; // reported by WASAPI; not measured latency
     std::uint64_t mixedFrames = 0;
     std::uint64_t submittedFrames = 0;
-    std::uint32_t packets = 0;
-    std::uint32_t events = 0;
-    std::uint32_t emptyPaddingWhileStreaming = 0; // diagnostic, not measured underruns
+    std::uint64_t packets = 0;
+    std::uint64_t events = 0;
+    std::uint64_t emptyPaddingWhileStreaming = 0; // diagnostic, not measured underruns
     bool drained = false; // shared software queue observed empty
     bool endpointUnavailable = false;
+    bool stoppedByRequest = false;
+    std::uint64_t commandsApplied = 0;
+    std::uint64_t commandsRejected = 0;
     [[nodiscard]] explicit operator bool() const noexcept {
         return stage == WasapiStageV1::Complete && drained;
     }
@@ -48,6 +52,16 @@ inline constexpr std::uint32_t kMaxWasapiPlaybackSecondsV1 = 600;
 // Defined by the Windows-only black_echo_wasapi target.
 [[nodiscard]] WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer,
                                             std::uint64_t frameCount) noexcept;
+// Continuous until control.RequestStop() or endpoint failure. Execute on a
+// dedicated owner thread with the prepared mixer and single-session queue.
+// The producer may enqueue commands concurrently, but must not touch the mixer.
+// Shutdown stops submitting after any in-flight packet, drains the shared queue
+// (bounded watchdog), stops all voices, releases the endpoint and publishes
+// StreamRunning=false. No auto-reopen. Pending commands may be abandoned.
+// The caller owns thread creation, result publication and joining. All clips
+// referenced by queued/active commands must remain alive through the join.
+[[nodiscard]] WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer,
+                                              AudioControlV1& control) noexcept;
 [[nodiscard]] const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept;
 
 } // namespace black::echo

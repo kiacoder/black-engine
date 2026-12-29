@@ -431,3 +431,22 @@ the first run is not an underrun measurement. No acoustic capture, latency
 measurement, continuous game audio service, HRTF, or environmental acoustics
 claim. Device test is opt-in; the hosted Windows gate includes the no-device
 contract (91 tests). See [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
+
+## Black Echo continuous audio and control queue (2026-12-29)
+
+Published initial mixer and WASAPI checkpoints at 80ed817 after the prior
+Windows CI completed. Continuous owner-thread playback uses the same WASAPI
+device path; a fixed-capacity SPSC command queue transfers producer-validated
+immutable clips and voice controls without callback locks, allocations or
+sample rescans. Explicit queue-full rejection, logical IDs, bounded batches
+and sticky stop/drain. Existing finite playback API retained. Initial test
+compile caught malformed newline escapes; corrected and reran, no tests disabled.
+Both Windows configurations passed 2/2 (371 mixer/control and 10 WASAPI checks);
+strict GCC including exception-disabled, ASan/UBSan and TSan passed. 30,000
+ordered inter-thread commands accepted/applied, no rejects. Actual continuous
+device playback 25,632 frames, three commands applied/zero rejected, stop and
+drain successful. Both finite rates rechecked. Hosted TSan includes audio CPU
+tests with instrumentation evidence. The queue is single-producer/single-
+consumer; caller owns thread and clip lifetime. No acoustic, low-latency,
+device hotplug, scene integration or GPU performance claim.

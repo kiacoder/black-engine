@@ -9,6 +9,8 @@
 #include <numbers>
 #include <string_view>
 #include <vector>
+#include <chrono>
+#include <thread>
 
 namespace {
 using namespace black::echo;
@@ -39,6 +41,11 @@ void Contracts() {
           "exact unchanged cursor");
     Check(!mixer.IsActive(voice), "voice finished");
     Check(std::string_view(WasapiStageNameV1(WasapiStageV1::Complete)) == "complete", "stage name");
+    AudioControlV1 control;
+    control.RequestStop();
+    const auto stopped=StreamWasapiV1(mixer,control);
+    Check(stopped && stopped.stoppedByRequest && stopped.mixedFrames==0 &&
+          !control.StreamRunning(), "pre-stopped continuous stream does not open endpoint");
     std::cout << (failures ? "FAIL " : "PASS ") << checks
               << " WASAPI contract checks (no endpoint opened)\n";
 }
@@ -78,12 +85,58 @@ int Device(std::uint32_t rate) {
     std::cout << "PASS: actual Windows shared endpoint accepted and drained PCM (not acoustic capture)\n";
     return 0;
 }
+// Real producer/owner interaction, opt-in. A low-level periodic diagnostic
+// signal starts, changes gain/pan, stops, then drains the shared queue.
+int Continuous() {
+    constexpr std::uint32_t rate=48000;
+    std::array<float,rate/10> clip{};
+    for (std::size_t i=0;i<clip.size();++i)
+        clip[i]=static_cast<float>(0.025*std::sin(2.0*std::numbers::pi_v<double>*440.0*double(i)/rate));
+    ValidatedPcmClipV1 token;
+    MixerV1 mixer;
+    AudioControlV1 control;
+    if (!ValidatePcmClipV1({clip,rate,PcmChannelsV1::Mono},token) || !mixer.Prepare(rate,4))
+        return 1;
+    WasapiPlaybackV1 result;
+    std::atomic<bool> done{false};
+    std::thread owner([&]{
+        result=StreamWasapiV1(mixer,control);
+        done.store(true,std::memory_order_release);
+    });
+    using namespace std::chrono_literals;
+    const auto readyDeadline=std::chrono::steady_clock::now()+3s;
+    while (!control.StreamRunning() && !done.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now()<readyDeadline) std::this_thread::sleep_for(5ms);
+    bool accepted=control.StreamRunning();
+    if (accepted) {
+        accepted=control.TryStart(0,token,{1,0,true});
+        std::this_thread::sleep_for(180ms);
+        accepted=control.TrySetParams(0,{.5f,1,true}) && accepted;
+        std::this_thread::sleep_for(180ms);
+        accepted=control.TryStop(0) && accepted;
+        std::this_thread::sleep_for(100ms);
+    }
+    control.RequestStop();
+    owner.join();
+    std::cout << "continuous stage=" << WasapiStageNameV1(result.stage)
+              << " frames=" << result.submittedFrames << " mixed=" << result.mixedFrames
+              << " commands=" << result.commandsApplied << '/' << result.commandsRejected
+              << " stopped=" << result.stoppedByRequest << " drained=" << result.drained << '\n';
+    if (result.endpointUnavailable) return 77;
+    if (!accepted || !result || !result.stoppedByRequest || result.commandsApplied!=3 ||
+        result.commandsRejected!=0 || result.submittedFrames<rate/4 ||
+        result.mixedFrames!=result.submittedFrames || control.StreamRunning() ||
+        mixer.ActiveVoiceCount()!=0) return 1;
+    std::cout << "PASS: continuous owner-thread playback with concurrent game controls\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--device") return Device(48000);
     if (argc == 2 && std::string_view(argv[1]) == "--device-44100") return Device(44100);
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100]\n"; return 2; }
+    if (argc == 2 && std::string_view(argv[1]) == "--continuous") return Continuous();
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

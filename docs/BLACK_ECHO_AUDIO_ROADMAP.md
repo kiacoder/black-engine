@@ -96,9 +96,42 @@ runs the contract without sound playback. Microsoft's
 and [event-driven initialization rules](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize)
 describe the platform API used.
 
+## Continuous output and game-side command queue
+
+`AudioControlV1` is a fixed 128-command single-producer/single-consumer ring
+with release/acquire publication, no overwriting when full, and a bounded
+32-command consumer batch. Logical game IDs map to generation-checked mixer
+handles. Start, gain/pan/loop changes, stop and stop-all are queued; an explicit
+sticky shutdown request cannot be blocked by a full queue. Producer-side
+`ValidatePcmClipV1` validates the complete immutable PCM view before admission;
+the owner-side start uses that token without rescanning samples. Clip memory
+must remain alive until the owner joins; the queue is one session and producer
+admission is not execution confirmation. Applied/rejected receipts distinguish
+actual state changes from queue admission.
+
+Windows `StreamWasapiV1` runs on a caller-owned audio thread until shutdown
+or endpoint failure. Controls are applied at PCM block boundaries. On shutdown
+it finishes any in-flight packet, stops scheduling, drains the shared queue,
+stops all voices and releases the endpoint. A five-second progress/drain
+watchdog and at-most 50 ms event polling bound software waiting, not OS/driver
+call cancellation. No internal allocation or mutex calls in the queue/control
+path; this is not a hard-real-time or measured underrun guarantee.
+
+Both native/CPU-only Windows builds passed 2/2 CTests (371 mixer/control and
+10 device-contract checks). Strict GCC exception-disabled, ASan/UBSan and
+ThreadSanitizer passed; the two-thread fixture delivered 30,000 ordered commands
+with no rejected commands and the final mixer empty. Hosted TSan now requires
+the actual Black Echo executable and instrumentation in the mixer and queue.
+
+Opt-in native test: `.\build\Release\black_echo_wasapi_tests.exe --continuous`.
+Actual 48 kHz shared device streamed and drained 25,632 mixed/submitted frames,
+with three game-thread start/gain-pan/stop commands applied, zero rejected, and
+a successful stop. The finite 48 and 44.1 kHz endpoint smoke tests also passed.
+No acoustic capture or subjective sound quality claim.
+
 ## Status
 
-Finite Windows endpoint output is implemented, but continuous device-owner
-scheduling, hotplug/recovery, decoding/streaming, real-time parameter control,
-Linux/browser device output, positional audio, HRTF, reverberation, acoustic
-reflection and GPU propagation remain separate milestones.
+Finite and continuous Windows output plus bounded game controls are implemented.
+Automatic device recovery, asset decoding/streaming, smoothing, engine scene
+integration, Linux/browser device output, positional audio, HRTF, reverberation,
+acoustic reflection and GPU propagation remain separate milestones.

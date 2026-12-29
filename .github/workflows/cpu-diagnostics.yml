@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   thread-sanitizer:
-    name: Clang ThreadSanitizer (CPU page reader and materials)
+    name: Clang ThreadSanitizer (CPU page reader, materials and audio)
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
@@ -45,7 +45,7 @@ jobs:
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
             "-DCMAKE_C_FLAGS=$flags" "-DCMAKE_CXX_FLAGS=$flags" \
             "-DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread"
-          cmake --build build-cpu-tsan --parallel 2 --target black_mesh_page_reader_tests material_asset_tests
+          cmake --build build-cpu-tsan --parallel 2 --target black_mesh_page_reader_tests material_asset_tests black_echo_tests
       - name: Verify sanitizer instrumentation
         run: |
           python3 - <<'PY'
@@ -53,13 +53,14 @@ jobs:
           from pathlib import Path
           entries = json.loads(Path("build-cpu-tsan/compile_commands.json").read_text())
           required = {"black_mesh_page_reader_tests.cpp", "black_mesh_page_reader.cpp",
-                      "material_asset_tests.cpp"}
+                      "material_asset_tests.cpp", "black_echo_tests.cpp",
+                      "black_echo.cpp", "black_echo_control.cpp"}
           for name in sorted(required):
               matches = [e for e in entries if Path(e["file"]).name == name]
               if not matches or any("-fsanitize=thread" not in e["command"].split() for e in matches):
                   raise SystemExit(f"Missing ThreadSanitizer compile instrumentation: {name}")
           PY
-          for name in black_mesh_page_reader_tests material_asset_tests; do
+          for name in black_mesh_page_reader_tests material_asset_tests black_echo_tests; do
             bin=$(find build-cpu-tsan -type f -name "$name" -print -quit)
             test -n "$bin"
             llvm-nm-18 --defined-only "$bin" > "$RUNNER_TEMP/cpu-diagnostics/tsan/$name.symbols"
@@ -69,7 +70,7 @@ jobs:
       - name: Run exact instrumented concurrency tests
         run: |
           python3 -B tools/run_ctest_gate.py --build-dir build-cpu-tsan \
-            --names 'black_mesh_page_reader|material_asset' \
+            --names 'black_mesh_page_reader|material_asset|black_echo' \
             --receipt "$RUNNER_TEMP/cpu-diagnostics/tsan/results.xml"
           log=build-cpu-tsan/Testing/Temporary/LastTest.log
           test -s "$log"
@@ -77,7 +78,7 @@ jobs:
             echo 'ThreadSanitizer diagnostics detected'
             exit 1
           fi
-          printf '### ThreadSanitizer\nBoth required CPU concurrency tests passed with no detected TSan diagnostics. No physical GPU qualification.\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '### ThreadSanitizer\nAll three required CPU concurrency tests passed with no detected TSan diagnostics. No physical GPU qualification.\n' >> "$GITHUB_STEP_SUMMARY"
       - name: Collect test log
         if: always()
         run: |

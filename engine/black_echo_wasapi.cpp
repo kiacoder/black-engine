@@ -57,7 +57,20 @@ const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept {
     return "unknown";
 }
 
-WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept {
+namespace {
+WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
+                             AudioControlV1* control) noexcept {
+    const bool continuous = control != nullptr;
+    struct OwnerState {
+        AudioControlV1* control;
+        MixerV1& mixer;
+        ~OwnerState() {
+            if (control) {
+                mixer.StopAll();
+                control->SetStreamRunningFromOwner(false);
+            }
+        }
+    } owner{control,mixer};
     WasapiPlaybackV1 result;
     result.sampleRate = mixer.SampleRate();
     const auto fail = [&](WasapiStageV1 stage, HRESULT hr) noexcept {
@@ -66,9 +79,15 @@ WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept
         return result;
     };
     if (mixer.Capacity() == 0 || result.sampleRate < kMinSampleRateV1 ||
-        result.sampleRate > kMaxSampleRateV1 || frameCount == 0 ||
-        frameCount > std::uint64_t(result.sampleRate) * kMaxWasapiPlaybackSecondsV1)
+        result.sampleRate > kMaxSampleRateV1 || (!continuous && (frameCount == 0 ||
+        frameCount > std::uint64_t(result.sampleRate) * kMaxWasapiPlaybackSecondsV1)))
         return fail(WasapiStageV1::InvalidRequest, E_INVALIDARG);
+    if (continuous && control->StopRequested()) {
+        result.stage = WasapiStageV1::Complete;
+        result.stoppedByRequest = true;
+        result.drained = true;
+        return result;
+    }
 
     // Event outlives the initialized client; COM outlives every interface.
     ComApartment apartment;
@@ -140,6 +159,11 @@ WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept
         while (offset < frames) {
             const auto part = std::min<std::size_t>(frames - offset, kMaxBlockFramesV1);
             const auto samples = std::span<float>(scratch.data(), part * 2);
+            if (continuous) {
+                const auto receipt = control->ApplyPending(mixer);
+                result.commandsApplied += receipt.applied;
+                result.commandsRejected += receipt.rejected;
+            }
             if (!mixer.Render(samples)) {
                 (void)renderer->ReleaseBuffer(0, 0);
                 (void)fail(WasapiStageV1::Mix, E_FAIL);
@@ -157,26 +181,41 @@ WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept
         return true;
     };
     const auto nextFrames = [&](UINT32 available) noexcept {
+        if (continuous) return control->StopRequested() ? UINT32{0} : available;
         return static_cast<UINT32>(std::min<std::uint64_t>(
             available, frameCount - result.submittedFrames));
     };
-    if (!submit(nextFrames(bufferFrames))) return result;
+    const UINT32 initial = nextFrames(bufferFrames);
+    if (continuous && initial == 0) {
+        result.stage = WasapiStageV1::Complete;
+        result.stoppedByRequest = true;
+        result.drained = true;
+        return result;
+    }
+    if (!submit(initial)) return result;
 
     ActiveStream stream{client.Get()};
     hr = client->Start();
     if (FAILED(hr)) return fail(WasapiStageV1::Start, hr);
     stream.started = true;
+    if (continuous) control->SetStreamRunningFromOwner(true);
     const auto durationMs = (frameCount * 1000 + result.sampleRate - 1) / result.sampleRate;
-    const auto deadline = Clock::now() + std::chrono::milliseconds(durationMs + 5000);
+    auto deadline = Clock::now() + std::chrono::milliseconds(durationMs + 5000);
+    bool draining = false;
     for (;;) {
         const auto now = Clock::now();
+        if (continuous && control->StopRequested() && !draining) {
+            draining = true;
+            result.stoppedByRequest = true;
+            deadline = now + std::chrono::seconds(5);
+        }
         if (now >= deadline)
             return fail(WasapiStageV1::Deadline, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         UINT32 padding = 0;
         hr = client->GetCurrentPadding(&padding);
         if (FAILED(hr)) return fail(WasapiStageV1::Padding, hr);
         if (padding > bufferFrames) return fail(WasapiStageV1::Padding, E_UNEXPECTED);
-        if (result.submittedFrames == frameCount && padding == 0) {
+        if ((continuous ? draining : result.submittedFrames == frameCount) && padding == 0) {
             result.drained = true;
             break;
         }
@@ -184,11 +223,13 @@ WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept
         if (frames != 0) {
             if (padding == 0) ++result.emptyPaddingWhileStreaming;
             if (!submit(frames)) return result;
+            if (continuous && !draining) deadline = Clock::now() + std::chrono::seconds(5);
         }
         const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
         if (remaining.count() <= 0)
             return fail(WasapiStageV1::Deadline, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
-        const auto waitMs = static_cast<DWORD>(std::min<std::int64_t>(remaining.count(), 1000));
+        const auto waitMs = static_cast<DWORD>(std::min<std::int64_t>(
+            remaining.count(), continuous ? 50 : 1000));
         const DWORD wait = WaitForSingleObject(event.value, waitMs);
         if (wait == WAIT_OBJECT_0) { ++result.events; continue; }
         if (wait == WAIT_TIMEOUT) {
@@ -205,5 +246,14 @@ WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept
     result.stage = WasapiStageV1::Complete;
     result.result = 0;
     return result;
+}
+} // namespace
+
+WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept {
+    return RunWasapiV1(mixer, frameCount, nullptr);
+}
+
+WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer, AudioControlV1& control) noexcept {
+    return RunWasapiV1(mixer, 0, &control);
 }
 } // namespace black::echo
