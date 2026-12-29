@@ -1,5 +1,15 @@
 # Black Engine — current implementation status
 
+## 29 December 2026 — Black Echo audio foundation
+
+The first dedicated audio module is a portable device-independent stereo PCM
+mixer supporting 64 voices, gain/pan, looping and fixed-storage block output.
+Strict GCC, sanitizer, and native/CPU-only Windows tests passed 211 synthetic PCM checks. This is audio
+DSP foundation, not a playback device or spatial/acoustic renderer.
+[Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md) defines subsequent stages.
+Core Batch 3 passed nine hosted workflows; Batch 4 (437d219) passed local
+native 4/4, strict GCC and sanitizers and is awaiting hosted qualification.
+
 ## 29 December 2026 — native authoring and project files
 
 The Windows source editor now has hierarchy, independently editable Horizon props, actual 3D transform handles, searchable and reusable portable assets, V5 standalone projects and V7/V8 managed multi-scene projects, independent recovery snapshots and background save/open/switch jobs. The full CPU Horizon fixture has 3,492 entities including the player, with 3,415 sources; exact V8 storage/encode and lazy-open measurements are detailed in [the editor guide](BLACK_ENGINE_EDITOR.md) and [public benchmarks](PUBLIC_BENCHMARKS.md). Native MSVC, eight scoped CTests and WARP exact framebuffer comparisons passed on the local editor source. The merged source then built a 21,340,672-byte verification executable and passed 11/11 scoped CTests, actual native editor/WARP/Horizon asset preflight (exit 0), and exact 3,720,804-byte reference/V5/V8/switch/recovery framebuffer comparisons. The expanded 89-test Windows CI gate has not yet run on the merged source. The local RTX 4060 D3D12 Project Horizon first frame opened on December 29. This is not a comprehensive physical-GPU or merged-source hosted CI pass. The [public issue register](PUBLIC_ISSUES.md) is the current issue inventory.

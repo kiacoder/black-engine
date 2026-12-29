@@ -399,3 +399,19 @@ A3-STEP-01 are promoted to scoped verified.
 
 These repairs remain locally verified pending hosted qualification. No
 physical GPU performance or image fidelity claim is made for this batch.
+
+
+## Black Echo audio foundation (2026-12-29)
+
+Kia identified the lack of a first-party audio subsystem and authorized a
+dedicated project. Black Echo V1 starts with a bounded stereo PCM mixer and
+separate roadmap for device output, streaming, spatialization, reflections
+and environmental acoustics. Owner-serialized voice control and immutable
+caller-owned clips keep the render path free of allocation/lock calls;
+211 synthetic checks exercise exact mixing, stop/reuse, loops, clipping,
+invalid controls, block partition equivalence and maximum capacity.
+Standalone strict GCC including exception-disabled compilation, ASan/UBSan
+with leak detection, and both native and CPU-only Windows CMake builds/CTest pass. This does not
+qualify device playback, latency, concurrent control, real-time scheduling,
+hardware or acoustic fidelity. Added explicit Windows, portable CPU,
+sanitizer and architecture CI gate membership. [Roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).

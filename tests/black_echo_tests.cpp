@@ -1,0 +1,259 @@
+#include "black_echo.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <iostream>
+#include <limits>
+#include <span>
+#include <type_traits>
+#include <utility>
+
+namespace {
+using namespace black::echo;
+constexpr std::uint32_t kRate = 48'000;
+int failures = 0;
+int checks = 0;
+void Check(bool ok, const char* message) {
+    ++checks;
+    if (!ok) { ++failures; std::cerr << "FAIL: " << message << '\n'; }
+}
+#define CHECK(expression) Check(static_cast<bool>(expression), #expression)
+
+PcmClipViewV1 Mono(std::span<const float> samples) { return {samples, kRate, PcmChannelsV1::Mono}; }
+PcmClipViewV1 Stereo(std::span<const float> samples) { return {samples, kRate, PcmChannelsV1::Stereo}; }
+
+static_assert(!std::is_copy_constructible_v<MixerV1> && !std::is_move_constructible_v<MixerV1>);
+static_assert(noexcept(std::declval<MixerV1&>().Render(std::span<float>{})));
+
+void SilenceAndValidation() {
+    MixerV1 mixer;
+    constexpr std::array<float, 3> samples{.25f, -.5f, .75f};
+    std::array<float, 4> output{19, 19, 19, 19};
+    VoiceHandleV1 handle{9, 41};
+    const VoiceHandleV1 sentinel = handle;
+    CHECK(!mixer.Render(output));
+    CHECK((output == std::array<float, 4>{19, 19, 19, 19}));
+    CHECK(!mixer.Start(Mono(samples), {}, handle));
+    CHECK(handle == sentinel);
+    CHECK(!mixer.Prepare(kMinSampleRateV1 - 1, 1));
+    CHECK(!mixer.Prepare(kMaxSampleRateV1 + 1, 1));
+    CHECK(!mixer.Prepare(kRate, 0));
+    CHECK(!mixer.Prepare(kRate, kMaxVoicesV1 + 1));
+    CHECK(mixer.SampleRate() == 0 && mixer.Capacity() == 0 && mixer.ActiveVoiceCount() == 0);
+    CHECK(mixer.Prepare(kMinSampleRateV1, 1));
+    CHECK(mixer.Prepare(kMaxSampleRateV1, kMaxVoicesV1));
+    CHECK(mixer.Prepare(kRate, 2));
+    CHECK(mixer.SampleRate() == kRate && mixer.Capacity() == 2);
+    CHECK(mixer.Render(output));
+    CHECK((output == std::array<float, 4>{}));
+    CHECK(mixer.Render({}));
+
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+    const std::array<float, 2> invalidSamples[]{ {0, nan}, {0, inf}, {0, -inf}, {0, 1.01f}, {-1.01f, 0} };
+    for (const auto& clip : invalidSamples) CHECK(!mixer.Start(Mono(clip), {}, handle));
+    CHECK(!mixer.Start({samples, kRate + 1, PcmChannelsV1::Mono}, {}, handle));
+    CHECK(!mixer.Start({samples, kRate, static_cast<PcmChannelsV1>(0)}, {}, handle));
+    CHECK(!mixer.Start({samples, kRate, static_cast<PcmChannelsV1>(3)}, {}, handle));
+    CHECK(!mixer.Start(Mono({}), {}, handle));
+    CHECK(!mixer.Start(Stereo(samples), {}, handle));
+    for (const VoiceParamsV1 p : {VoiceParamsV1{-1, 0, false}, {kMaxVoiceGainV1 + 1, 0, false},
+                                 {nan, 0, false}, {inf, 0, false}, {1, -2, false}, {1, 2, false},
+                                 {1, nan, false}, {1, inf, false}}) {
+        CHECK(!mixer.Start(Mono(samples), p, handle));
+    }
+    CHECK(handle == sentinel && mixer.ActiveVoiceCount() == 0);
+    CHECK(!mixer.Stop(handle) && !mixer.SetParams(handle, {}) && !mixer.IsActive(handle));
+
+    std::array<float, 3> odd{17, 18, 19};
+    CHECK(!mixer.Render(odd));
+    CHECK((odd == std::array<float, 3>{17, 18, 19}));
+    std::array<float, 2 * (kMaxBlockFramesV1 + 1)> oversized{};
+    oversized.fill(17.0f);
+    CHECK(!mixer.Render(oversized));
+    CHECK(std::all_of(oversized.begin(), oversized.end(), [](float v) { return v == 17.0f; }));
+}
+
+void EndAndMix() {
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate, 4));
+    constexpr std::array<float, 3> mono{.25f, -.5f, .75f};
+    constexpr std::array<float, 6> stereo{.5f, -.25f, .25f, .125f, -.25f, -.125f};
+    VoiceHandleV1 a, b;
+    CHECK(mixer.Start(Mono(mono), {}, a));
+    CHECK(mixer.ActiveVoiceCount() == 1 && mixer.IsActive(a));
+    std::array<float, 8> out{};
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 8>{.25f, .25f, -.5f, -.5f, .75f, .75f, 0, 0}));
+    CHECK(!mixer.IsActive(a) && mixer.ActiveVoiceCount() == 0);
+    CHECK(!mixer.Stop(a));
+
+    CHECK(mixer.Start(Stereo(stereo), {.5f, .5f, false}, b));
+    CHECK(b.slot == a.slot && b.generation != a.generation);
+    CHECK(!mixer.IsActive(a) && !mixer.SetParams(a, {}));
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 8>{.125f, -.125f, .0625f, .0625f, -.0625f, -.0625f, 0, 0}));
+    CHECK(!mixer.IsActive(b));
+
+    CHECK(mixer.Start(Mono(mono), {}, a));
+    CHECK(mixer.Start(Stereo(stereo), {1, -1, false}, b));
+    CHECK(mixer.ActiveVoiceCount() == 2);
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 8>{.75f, .25f, -.25f, -.5f, .5f, .75f, 0, 0}));
+    CHECK(mixer.ActiveVoiceCount() == 0);
+}
+
+void LoopStopAndReuse() {
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate, 1));
+    constexpr std::array<float, 2> samples{.25f, -.5f};
+    VoiceHandleV1 first, other{5, 43};
+    const VoiceHandleV1 sentinel = other;
+    CHECK(mixer.Start(Mono(samples), {1, -1, true}, first));
+    CHECK(!mixer.Start(Mono(samples), {}, other));
+    CHECK(other == sentinel && mixer.ActiveVoiceCount() == 1);
+    std::array<float, 6> out{};
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 6>{.25f, 0, -.5f, 0, .25f, 0}));
+    CHECK(mixer.IsActive(first));
+    CHECK(!mixer.SetParams(first, {-1, 1, false}));
+    CHECK(mixer.Render(std::span<float>(out).first(4)));
+    CHECK(out[0] == -.5f && out[1] == 0 && out[2] == .25f && out[3] == 0);
+    CHECK(!mixer.Prepare(0, 4) && mixer.IsActive(first) && mixer.Capacity() == 1);
+    CHECK(mixer.SetParams(first, {.5f, 1, false}));
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 6>{0, -.25f, 0, 0, 0, 0}));
+    CHECK(!mixer.IsActive(first) && mixer.ActiveVoiceCount() == 0);
+
+    CHECK(mixer.Start(Mono(samples), {0, 0, true}, other));
+    CHECK(!mixer.Stop(first) && mixer.IsActive(other));
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 6>{}));
+    CHECK(mixer.IsActive(other)); // muted voices still advance their cursor
+    CHECK(mixer.SetParams(other, {1, 0, true}));
+    CHECK(mixer.Render(std::span<float>(out).first(2)));
+    CHECK(out[0] == -.5f && out[1] == -.5f);
+    CHECK(mixer.Stop(other));
+    CHECK(!mixer.Stop(other) && mixer.ActiveVoiceCount() == 0);
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 6>{}));
+
+    CHECK(mixer.Start(Mono(samples), {1, 0, true}, first));
+    CHECK(mixer.Prepare(kRate, 2));
+    CHECK(!mixer.IsActive(first) && mixer.ActiveVoiceCount() == 0);
+    CHECK(mixer.Start(Mono(samples), {1, 0, true}, other));
+    CHECK(first.slot == other.slot && first.generation != other.generation);
+    CHECK(!mixer.Stop(first));
+    mixer.StopAll();
+    mixer.StopAll();
+    CHECK(!mixer.IsActive(other) && mixer.ActiveVoiceCount() == 0);
+}
+
+void TransactionalOutput() {
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate, 2));
+    // Disjoint subspans of the same array are valid; intersecting spans fail.
+    std::array<float, 8> storage{.25f, -.5f, .75f, 0, 19, 19, 19, 19};
+    VoiceHandleV1 voice;
+    CHECK(mixer.Start(Mono(std::span<const float>(storage).first(4)), {}, voice));
+    const auto original = storage;
+    CHECK(!mixer.Render(std::span<float>(storage).subspan(2, 4)));
+    CHECK(storage == original && mixer.IsActive(voice));
+    CHECK(!mixer.Render(std::span<float>(storage).subspan(4, 3)));
+    CHECK(storage == original && mixer.IsActive(voice));
+    CHECK(mixer.Render(std::span<float>(storage).subspan(4, 4)));
+    CHECK((storage == std::array<float, 8>{.25f, -.5f, .75f, 0, .25f, .25f, -.5f, -.5f}));
+    std::array<float, 4> out{};
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 4>{.75f, .75f, 0, 0}));
+    CHECK(!mixer.IsActive(voice));
+
+    // Refusal must not advance an earlier non-overlapping voice, even when
+    // a later slot contains the overlapping source.
+    constexpr std::array<float, 2> firstClip{.125f, .25f};
+    VoiceHandleV1 first;
+    CHECK(mixer.Start(Mono(firstClip), {}, first));
+    CHECK(mixer.Start(Mono(std::span<const float>(storage).first(4)), {}, voice));
+    const auto beforeTwo = storage;
+    CHECK(!mixer.Render(std::span<float>(storage).subspan(2, 4)));
+    CHECK(storage == beforeTwo && mixer.IsActive(first) && mixer.IsActive(voice));
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 4>{.375f, .375f, -.25f, -.25f}));
+    CHECK(!mixer.IsActive(first) && mixer.IsActive(voice));
+    CHECK(mixer.Render(out));
+    CHECK((out == std::array<float, 4>{.75f, .75f, 0, 0}));
+    CHECK(mixer.ActiveVoiceCount() == 0);
+}
+
+void BlockEquivalence() {
+    constexpr std::array<float, 3> mono{.125f, -.5f, .375f};
+    constexpr std::array<float, 8> stereo{.25f, -.25f, .75f, -.5f, -.125f, .625f, 0, .125f};
+    MixerV1 contiguous, partitioned;
+    for (auto* mixer : {&contiguous, &partitioned}) {
+        VoiceHandleV1 a, b, c;
+        CHECK(mixer->Prepare(kRate, 3));
+        CHECK(mixer->Start(Mono(mono), {.5f, -.5f, true}, a));
+        CHECK(mixer->Start(Stereo(stereo), {1, .25f, true}, b));
+        CHECK(mixer->Start(Mono(mono), {.25f, 0, false}, c));
+    }
+    std::array<float, 158> expected{}, actual{};
+    CHECK(contiguous.Render(expected));
+    std::size_t offset = 0;
+    for (std::size_t frames : {1u, 0u, 3u, 7u, 9u, 16u, 2u, 41u}) {
+        CHECK(partitioned.Render(std::span<float>(actual).subspan(offset, frames * 2)));
+        offset += frames * 2;
+    }
+    CHECK(offset == actual.size() && actual == expected);
+    CHECK(contiguous.ActiveVoiceCount() == 2 && partitioned.ActiveVoiceCount() == 2);
+    std::array<float, 10> tailA{}, tailB{};
+    CHECK(contiguous.Render(tailA) && partitioned.Render(tailB) && tailA == tailB);
+}
+
+void FiniteAndBounded() {
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate, kMaxVoicesV1));
+    // Opposite high-gain voices cancel before final output clipping.
+    constexpr std::array<float, 1> positive{.75f}, quiet{.25f}, negative{-.75f};
+    VoiceHandleV1 handle;
+    CHECK(mixer.Start(Mono(positive), {4, 0, false}, handle));
+    CHECK(mixer.Start(Mono(quiet), {}, handle));
+    CHECK(mixer.Start(Mono(negative), {4, 0, false}, handle));
+    std::array<float, 2> sample{};
+    CHECK(mixer.Render(sample));
+    CHECK((sample == std::array<float, 2>{.25f, .25f}));
+
+    constexpr std::array<float, 2> limits{1, -1};
+    for (std::uint32_t i = 0; i < mixer.Capacity(); ++i)
+        CHECK(mixer.Start(Stereo(limits), {kMaxVoiceGainV1, 0, true}, handle));
+    CHECK(mixer.ActiveVoiceCount() == kMaxVoicesV1);
+    const auto last = handle;
+    CHECK(!mixer.Start(Stereo(limits), {}, handle) && handle == last);
+    std::array<float, kMaxBlockFramesV1 * 2> block{};
+    CHECK(mixer.Render(block));
+    bool exact = true;
+    for (std::size_t i = 0; i < block.size(); i += 2)
+        exact = exact && std::isfinite(block[i]) && std::isfinite(block[i + 1]) &&
+                block[i] == 1.0f && block[i + 1] == -1.0f;
+    CHECK(exact);
+    CHECK(mixer.ActiveVoiceCount() == kMaxVoicesV1 && mixer.IsActive(last));
+    mixer.StopAll();
+    CHECK(mixer.Render(block));
+    CHECK(std::all_of(block.begin(), block.end(), [](float v) { return v == 0.0f; }));
+}
+} // namespace
+
+int main() {
+    SilenceAndValidation();
+    EndAndMix();
+    LoopStopAndReuse();
+    TransactionalOutput();
+    BlockEquivalence();
+    FiniteAndBounded();
+    if (failures != 0) {
+        std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
+        return 1;
+    }
+    std::cout << "PASS Black Echo: " << checks << " checks (synthetic CPU PCM only)\n";
+    return 0;
+}

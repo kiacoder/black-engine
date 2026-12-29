@@ -12,6 +12,7 @@ Black Engine is a **development preview**. Declared project version 0.1.0, disti
 | Known bugs, dated benchmarks and live CI | [Public issue register](PUBLIC_ISSUES.md), [benchmarks](PUBLIC_BENCHMARKS.md), [Black Engine website](https://kiacoder.github.io/black-engine/) |
 | Continue active engineering | [NEXT](NEXT.md), [AI handoff](AI_HANDOFF.md), [backend backlog](BACKEND_OPEN_TASKS.md) |
 | Build and qualify platforms | [Platform build guide](PLATFORM_BUILD.md), [Linux capability status](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md), [RHI hosting contract](RHI_HOSTING_CONTRACT.md) |
+| Audio subsystem | [Black Echo audio roadmap and V1 scope](BLACK_ECHO_AUDIO_ROADMAP.md) |
 | Rules and architecture | [Master plan / Article Zero](MASTER_PLAN.md), [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md) |
 | Unresolved risks and claims | [Known failures](KNOWN_FAILURES.md), [v1 release gates](BLACK_ENGINE_V1_RELEASE_GATES.md), [master roadmap](BLACK_ENGINE_MASTER_ROADMAP.md) |
 | Explore / play Project Horizon | [Mountain-base run guide](PROJECT_HORIZON_CUMULUS_SKY.md), [public preview and availability](PUBLIC_PREVIEW.md), [Project Horizon gallery](PROJECT_HORIZON_GALLERY.md) |

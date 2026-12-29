@@ -722,8 +722,8 @@ Bounded CPU packed CSR light-list ABI reuses BEP012 conservative depth clusterin
 - [ ] **CORE-5** [P2] Implement skeletal animation runtime
 - [ ] **CORE-6** [P2] Implement animation blending and state machines
 - [ ] **CORE-7** [P2] Implement inverse kinematics
-- [ ] **CORE-8** [P2] Implement 3D spatial audio
-- [ ] **CORE-9** [P2] Implement audio occlusion and environmental acoustics
+- [ ] **CORE-8** [P2] Implement 3D spatial audio (portable mixer foundation started; [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md))
+- [ ] **CORE-9** [P2] Implement audio occlusion and environmental acoustics (planned Black Echo propagation)
 - [ ] **CORE-10** [P2] Implement navigation meshes and pathfinding
 - [ ] **CORE-11** [P3] Implement multiplayer replication
 - [ ] **CORE-12** [P3] Implement deterministic simulation and replay

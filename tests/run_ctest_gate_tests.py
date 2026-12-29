@@ -22,8 +22,8 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 89), ("portable-core", 29),
-                             ("sanitizer-cpu", 21)):
+        for suite, count in (("windows-cpu", 90), ("portable-core", 30),
+                             ("sanitizer-cpu", 22)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for name in ("windows-cpu", "portable-core", "sanitizer-cpu"):
             suite = gate.SUITES[name]
