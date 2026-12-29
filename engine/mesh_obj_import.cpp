@@ -154,6 +154,24 @@ std::string_view WithoutComment(std::string_view line) noexcept {
     return Trim(line);
 }
 
+// An OBJ continuation is a terminal backslash before LF or CRLF. Replace
+// the marker and line ending with one space so adjacent fields stay separate.
+// A trailing backslash inside a comment is not a continuation.
+bool StripObjContinuation(std::string& segment, bool& quoted) noexcept {
+    auto end=segment.size();
+    if (end && segment[end-1]=='\r') --end;
+    if (!end || segment[end-1]!='\\') return false;
+    for (std::size_t i=0; i<end-1u; ++i) {
+        const auto ch=segment[i];
+        if (ch=='\\' && i+1u<end-1u && Escapable(segment[i+1u])) ++i;
+        else if (ch=='"') quoted=!quoted;
+        else if (ch=='#' && !quoted) return false;
+    }
+    segment.resize(end);
+    segment[end-1u]=' ';
+    return true;
+}
+
 bool DecodeName(std::string_view input, std::string& decoded) {
     decoded.clear();
     bool quoted = false;
@@ -1010,8 +1028,8 @@ ObjImportResult ImportObjMesh(
     bool sawTexcoord = false;
     bool missingTexcoord = false;
 
-    std::string line;
-    std::uint32_t lineNumber = 0u;
+    std::string line, segment;
+    std::uint32_t lineNumber = 0u, physicalLineNumber = 0u;
     try {
         std::string bytes;
         if (!ReadBounded(sourcePath, kMaxObjBytes, bytes)) {
@@ -1022,9 +1040,33 @@ ObjImportResult ImportObjMesh(
         if (bytes.starts_with("\xEF\xBB\xBF")) bytes.erase(0, 3);
         std::istringstream input(std::move(bytes));
         while (std::getline(input, line)) {
-            ++lineNumber;
-            if (line.size() > kMaxLineBytes || line.find('\0') != std::string::npos ||
-                !limits::Within(limits::Kind::ObjGeometryEntries,positions.size()+1ull) ||
+            lineNumber=++physicalLineNumber;
+            // Keep the existing line budget for the entire logical statement,
+            // including the consumed markers. Report errors at its first line.
+            std::size_t lineBytes=line.size();
+            if (lineBytes>kMaxLineBytes || line.find('\0')!=std::string::npos) {
+                result.error=ObjImportError::malformed;
+                result.line=lineNumber;
+                error="ImportObjMesh: invalid line or OBJ input budget exceeded";
+                return result;
+            }
+            bool quoted=false;
+            bool continued=StripObjContinuation(line,quoted);
+            while (continued) {
+                if (!std::getline(input,segment) ||
+                    segment.size()>kMaxLineBytes-lineBytes ||
+                    segment.find('\0')!=std::string::npos) {
+                    result.error=ObjImportError::malformed;
+                    result.line=lineNumber;
+                    error="ImportObjMesh: incomplete or oversized continued line";
+                    return result;
+                }
+                ++physicalLineNumber;
+                lineBytes+=segment.size();
+                continued=StripObjContinuation(segment,quoted);
+                line.append(segment);
+            }
+            if (!limits::Within(limits::Kind::ObjGeometryEntries,positions.size()+1ull) ||
                 !limits::Within(limits::Kind::ObjGeometryEntries,sourceNormals.size()+1ull) ||
                 !limits::Within(limits::Kind::ObjGeometryEntries,sourceTexcoords.size()+1ull)) {
                 result.error = ObjImportError::malformed;

@@ -344,3 +344,26 @@ remain out of GCC inlining; no compiler warnings, tests or gates are disabled.
 Reproduced with GCC 15.2 at -O3 -Werror, then passed the full optimized scene
 test and native MSVC scene CTest. A3-SCENE-02 remains pending hosted GCC
 qualification. No production allocation changes or physical GPU claim.
+
+## Core audit repair batch 3 (2026-12-29)
+
+- CORE-01: Scene mesh identity includes both the stored object pointer and shared
+  owner; replacing two distinct aliasing mesh objects now advances the mesh
+  revision seen by renderer caches, without changing topology. Four focused
+  checks, native scene test, strict optimized GCC and ASan/UBSan pass. No
+  physical GPU framebuffer or performance claim.
+- A3-STEP-01: valid default clock, checked nonthrowing configuration and frame
+  advance with transactional failure, legacy exception-enabled behavior kept.
+  Win32 workbench uses checked advancement. Strict GCC runtime 73 checks, four
+  dependent suites, isolated clock-only exception-disabled smoke and all 35
+  Windows standalone tests (including two optional workbench smokes) pass. This
+  does not make the entire game or replay engine exception-free.
+- CORE-03: OBJ terminal continuation splicing supports LF and CRLF, including
+  adjoining tokens, with existing logical-line budget and first-line diagnostic.
+  Exact wrapped/unwrapped ordinary geometry and metadata parity, native OBJ/MTL
+  and mesh import tests; strict GCC syntax check (WSL linked OBJ suite not run
+  because libturbojpeg unavailable).
+
+Exact prior 09dfd9f all six hosted workflows pass, including GCC scene under
+both 74/74 and 29/29 gates. A3-SCENE-02 promoted to scoped verified. New batch
+remains locally verified pending hosted qualification.

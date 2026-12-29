@@ -11,8 +11,10 @@ namespace black {
 namespace {
 
 template <typename T>
-bool same_owner(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) noexcept {
-    return !a.owner_before(b) && !b.owner_before(a);
+bool same_mesh_identity(const std::shared_ptr<T>& a, const std::shared_ptr<T>& b) noexcept {
+    // Aliasing shared_ptr instances can own the same allocation but point to
+    // distinct MeshData objects. Both the object and owner identify geometry.
+    return a.get() == b.get() && !a.owner_before(b) && !b.owner_before(a);
 }
 
 // Shared CPU reference for spot direction. The authored direction is
@@ -269,7 +271,7 @@ bool Scene::Update(EntityHandle h, MeshInstance instance) {
     if (h.index >= generations_.size() || !instance.mesh || !ValidateMeshData(*instance.mesh)) return false;
     for (float value : instance.world.values) if (!std::isfinite(value)) return false;
     if (!occupied_[h.index] || generations_[h.index] != h.generation) return false;
-    const bool meshChanged = !same_owner(meshes_[h.index], instance.mesh);
+    const bool meshChanged = !same_mesh_identity(meshes_[h.index], instance.mesh);
     // Complete optional legacy dirty-list allocation before changing state.
     if (!meshChanged) MarkTransformDirty(h.index);
     worlds_[h.index] = instance.world;

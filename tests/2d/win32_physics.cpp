@@ -416,9 +416,13 @@ int main(int argc,char** argv) try {
         }
         const auto now=Clock::now();
         if(!st.paused) {
-            const auto time=st.clock.advance(std::chrono::duration<double>(now-last).count());
-            for(std::uint32_t i=0;i<time.steps;++i) st.tick();
-            if(time.steps) InvalidateRect(w,nullptr,FALSE);
+            black::two_d::FixedStepResult2D time;
+            if(st.clock.try_advance(std::chrono::duration<double>(now-last).count(),time)) {
+                for(std::uint32_t i=0;i<time.steps;++i) st.tick();
+                if(time.steps) InvalidateRect(w,nullptr,FALSE);
+            } else {
+                std::cerr<<"invalid physics frame delta\n";
+            }
         }
         last=now;
         MsgWaitForMultipleObjectsEx(0,nullptr,8,QS_ALLINPUT,MWMO_INPUTAVAILABLE);

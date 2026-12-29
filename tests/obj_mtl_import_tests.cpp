@@ -55,6 +55,65 @@ int main() {
             ++failures;
         }
     };
+    // Ordinary exporter-style multiline OBJ statements must import exactly
+    // like their single-line counterparts, including LF and CRLF files.
+    {
+        const auto plainPath=asset/"plain.obj";
+        const auto wrappedPath=asset/"wrapped.obj";
+        constexpr std::string_view plain=
+            "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+            "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n"
+            "o Panel\ng Front Trim\nusemtl Legacy\n"
+            "f 1/1/1 2/2/1 3/3/1 4/4/1";
+        constexpr std::string_view wrapped=
+            "# comment ending in backslash \\\n"
+            "v 0 0 \\\n0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+            "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\nvn 0 0 1\n"
+            "o Panel\ng Front\\\nTrim\nusemtl Legacy\n"
+            "f 1/1/1 2/2/1\\\n3/3/1 \\\n4/4/1";
+        if (!Write(plainPath,plain)) return EXIT_FAILURE;
+        black::MeshData reference;
+        std::string continuationError;
+        const auto referenceResult=black::ImportObjMesh(plainPath.wstring(),reference,continuationError);
+        check(referenceResult && reference.indices.size()==6u,"unwrapped quad fixture imports");
+        for (bool crlf : {false,true}) {
+            std::string bytes;
+            for (const char ch : wrapped) {
+                if (crlf && ch=='\n') bytes.push_back('\r');
+                bytes.push_back(ch);
+            }
+            if (!Write(wrappedPath,bytes)) return EXIT_FAILURE;
+            black::MeshData continued;
+            const auto imported=black::ImportObjMesh(wrappedPath.wstring(),continued,continuationError);
+            if (!imported) std::cerr << "Wrapped OBJ: " << continuationError << '\n';
+            const auto sameVertex=[](const black::MeshVertex& a,const black::MeshVertex& b) {
+                return std::equal(a.position,a.position+3,b.position) &&
+                    std::equal(a.color,a.color+3,b.color);
+            };
+            check(imported && referenceResult &&
+                  continued.indices==reference.indices &&
+                  continued.vertices.size()==reference.vertices.size() &&
+                  std::equal(continued.vertices.begin(),continued.vertices.end(),
+                             reference.vertices.begin(),sameVertex) &&
+                  continued.normals==reference.normals &&
+                  continued.texcoords0==reference.texcoords0 &&
+                  continued.triangleMaterialIds==reference.triangleMaterialIds &&
+                  imported.objectNames==referenceResult.objectNames &&
+                  imported.groupSets==referenceResult.groupSets &&
+                  imported.faceSpans.size()==1u &&
+                  imported.faceSpans[0].triangleCount==2u &&
+                  imported.materialSlots.size()==1u &&
+                  imported.materialSlots[0].name=="Legacy",
+                  crlf ? "CRLF continued OBJ equals plain geometry and metadata" :
+                         "LF continued OBJ equals plain geometry and metadata");
+        }
+        // A trailing marker without another physical line is incomplete.
+        if (!Write(wrappedPath,std::string(plain)+" \\\n")) return EXIT_FAILURE;
+        const auto incomplete=black::ImportObjMesh(wrappedPath.wstring(),reference,continuationError);
+        check(!incomplete && incomplete.error==black::ObjImportError::malformed &&
+              incomplete.line==13u && reference.indices.size()==6u,
+              "unfinished continuation reports statement start and preserves prior mesh");
+    }
     black::MeshData mesh;
     std::string error;
     auto result = black::ImportObjMesh(obj.wstring(), mesh, error);

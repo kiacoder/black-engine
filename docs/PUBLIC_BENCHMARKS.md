@@ -21,8 +21,8 @@
 | V5 unchanged save chunk reuse | 435/435 chunks | Latest measured full encode 6,646.14 ms and resave 7,593.28 ms; reuse did not make this run faster. Exact output preserved. Merged source, CPU with editor open; one run. |
 | D3D12 simple weather shader | 98.81% smaller | 4,972-byte compiled DXBC versus 416,956-byte universal weather shader; exact no-medium / isolated smooth constant-light subset, original 64 midpoint samples. Shader bytecode size, not a frame-time estimate. |
 | 2D sparse default broad phase | 0 / 2,188,800 visits | Adaptive versus all-pairs reference over 96 vertically spaced bodies, 120 ticks × four substeps; exact matching poses and empty contact sets. CPU work count, not a timing or dense-scene guarantee. |
-| Tracked source tree | 2,951 files / 125.81 MB | 125,814,361 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 573,156 | 335,817 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 696 files | 43,199 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| Tracked source tree | 2,951 files / 125.83 MB | 125,826,732 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
+| Physical text lines | 573,365 | 336,003 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
+| Markdown documentation | 696 files | 43,222 physical Markdown lines including tracked wiki. Exact publication Git tree. |
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).

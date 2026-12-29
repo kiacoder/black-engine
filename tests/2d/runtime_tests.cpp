@@ -61,6 +61,45 @@ int main() try {
     rejects([&]{clock.advance(std::numeric_limits<double>::quiet_NaN());},"NaN delta");
     rejects([]{FixedStep2D invalid(0);},"zero step");
     rejects([]{FixedStep2D invalid(1,0);},"zero budget");
+    // Checked APIs preserve the legacy arithmetic and permit a nonthrowing caller.
+    FixedStep2D checked,legacy(0.125,4);
+    FixedStepResult2D checked_result;
+    static_assert(noexcept(FixedStep2D{}));
+    static_assert(noexcept(checked.try_configure(0.125,4)));
+    static_assert(noexcept(checked.try_advance(0,checked_result)));
+    check(checked.try_configure(0.125,4)&&checked.step_seconds()==0.125,"checked configure");
+    for(double dt:{0.0625,0.0625,0.3125,1.0,0.0,0.03125,0.5,
+                   std::numeric_limits<double>::max()}) {
+        const auto expected=legacy.advance(dt);
+        check(checked.try_advance(dt,checked_result)&&checked_result.steps==expected.steps&&
+              checked_result.alpha==expected.alpha&&checked_result.dropped_seconds==expected.dropped_seconds,
+              "checked timing agrees exactly with legacy wrapper");
+    }
+    checked.reset();
+    check(checked.try_advance(0.0625,checked_result)&&checked_result.alpha==0.5,"checked retained phase");
+    const auto infinity=std::numeric_limits<double>::infinity();
+    const auto nan=std::numeric_limits<double>::quiet_NaN();
+    for(double dt:{-1.0,infinity,-infinity,nan}) {
+        checked_result={123,0.25,4.0};
+        check(!checked.try_advance(dt,checked_result)&&checked_result.steps==123&&
+              checked_result.alpha==0.25&&checked_result.dropped_seconds==4.0,
+              "invalid checked delta leaves output intact");
+    }
+    for(double step:{0.0,-0.5,infinity,nan,std::numeric_limits<double>::max()}) {
+        check(!checked.try_configure(step,4)&&checked.step_seconds()==0.125,
+              "invalid checked configuration leaves interval intact");
+    }
+    check(!checked.try_configure(0.25,0)&&checked.step_seconds()==0.125,"zero checked budget refused");
+    check(checked.try_advance(0.0625,checked_result)&&checked_result.steps==1&&checked_result.alpha==0,
+          "failed checked configuration and delta leave phase intact");
+    check(checked.try_advance(1.0,checked_result)&&checked_result.steps==4&&checked_result.dropped_seconds==0.5,
+          "failed checked configuration leaves step cap intact");
+    check(checked.try_advance(0.0625,checked_result)&&checked_result.alpha==0.5,
+          "phase exists before successful reconfiguration");
+    check(checked.try_configure(0.25,2)&&checked.try_advance(0.125,checked_result)&&
+          checked_result.steps==0&&checked_result.alpha==0.5,"successful reconfigure resets phase");
+    check(checked.try_advance(1.0,checked_result)&&checked_result.steps==2&&checked_result.dropped_seconds==0.5,
+          "successful reconfigure updates cap");
     InputSnapshot2D input;
     input.set_button(7,true);
     check(input.down(7)&&input.pressed(7)&&!input.released(7),"press");

@@ -174,7 +174,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "Scene structural transaction exception safety",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -342,7 +342,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -558,7 +558,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Swapping a mesh can go unnoticed, so the old one stays on screen",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -782,7 +782,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "OBJ files with line continuations fail to import",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {

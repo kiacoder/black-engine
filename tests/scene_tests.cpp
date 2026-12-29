@@ -75,6 +75,26 @@ int main() {
         std::all_of(handles.begin(),handles.end(),[&](auto h){return candidate.IsAlive(h);}),
         "batch reservation retry succeeds");
  }
+ // Distinct subobjects can share a control block. Mesh revision must still
+ // invalidate renderer geometry when the selected alias changes.
+ {
+    auto owner=std::make_shared<std::array<black::MeshData,2>>();
+    (*owner)[0]=*mesh; (*owner)[1]=*mesh;
+    (*owner)[1].vertices[0].position[0]=2.f;
+    std::shared_ptr<black::MeshData> first(owner,&(*owner)[0]);
+    std::shared_ptr<black::MeshData> second(owner,&(*owner)[1]);
+    black::Scene aliases;
+    const auto h=aliases.Add({first});
+    check(h&&first.get()!=second.get()&&!first.owner_before(second)&&!second.owner_before(first),
+          "fixture shares ownership with distinct mesh objects");
+    check(aliases.Update(h,{second})&&aliases.GetMesh(h)==second&&
+          aliases.MeshRevision()==2&&aliases.StructureRevision()==1&&aliases.TransformRevision()==1,
+          "changing aliased mesh invalidates geometry without changing topology");
+    check(aliases.Update(h,{second})&&aliases.MeshRevision()==2&&aliases.TransformRevision()==2,
+          "identical mesh alias remains transform-only");
+    check(aliases.Update(h,{first})&&aliases.GetMesh(h)==first&&aliases.MeshRevision()==3,
+          "restoring initial mesh alias invalidates geometry again");
+ }
  black::Scene scene; check(scene.Revision()==0,"initial revision");
  auto a=scene.Add({mesh}); check(scene.Revision()==1,"add increments revision");
  check(scene.StructureRevision()==1 && scene.MeshRevision()==1 && scene.TransformRevision()==0,"add classifies structure and mesh revisions");

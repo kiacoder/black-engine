@@ -4,7 +4,7 @@ Snapshot: **29 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 185 open/untriaged, 9 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 32 published verified.
+**228 registered**: 182 open/untriaged, 11 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 33 published verified.
 
 ## APP (17)
 
@@ -36,7 +36,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A3-ARENA-01 | high | fixed | bug | FrameArena default move leaves the source in an inconsistent state |
 | A3-GLTF-01 | high | open | enhancement | glTF parser scalability and numeric index validation |
 | A3-MATH-01 | high | fixed | bug | Camera math validation for invalid numeric values |
-| A3-SCENE-02 | high | local-verified | bug | Scene structural transaction exception safety |
+| A3-SCENE-02 | high | fixed | bug | Scene structural transaction exception safety |
 | A3-THREAD-01 | high | open | bug | Almost no synchronization — Renderer/Scene/RHI assume single thread with no enforcement |
 | A5-F-26 | high | fixed | enhancement | 2D rigid world: the default contact gather is O(n²) and the fast path is opt-in |
 | A5-F-27 | high | fixed | enhancement | 2D rigid world: create() fails silently, and the default capacity of 48 truncates scenes |
@@ -57,7 +57,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A3-OBJ-01 | medium | open | review | OBJ bounded file read consistency |
 | A3-PHYS-01 | medium | open | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
-| A3-STEP-01 | medium | open | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
+| A3-STEP-01 | medium | local-verified | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
 | A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
 | A5-F-29 | medium | open | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
@@ -84,7 +84,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | BE-009 | medium | open | review | CORE robustness and security review (BE-009) |
 | BE-038 | medium | open | bug | Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math |
 | BE-069 | medium | open | enhancement | Physics 2D experimental — box collision only, no production solver |
-| CORE-01 | medium | open | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
+| CORE-01 | medium | local-verified | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
 | CORE-02 | medium | open | bug | Some valid PNG files are rejected as corrupt |
 | CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
 | A10-ASSET-GLTF-01 | low | open | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
@@ -112,7 +112,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | BE-068 | low | open | enhancement | Scene Identity copy semantics silently renew — surprising |
 | CI-CPU-01 | low | fixed | review | Scene light packing fails strict GCC compilation |
 | CI-CPU-02 | low | fixed | review | BVG boundary/transport CPU contract fails strict GCC compilation |
-| CORE-03 | low | open | bug | OBJ files with line continuations fail to import |
+| CORE-03 | low | local-verified | bug | OBJ files with line continuations fail to import |
 
 ## DOC (14)
 
