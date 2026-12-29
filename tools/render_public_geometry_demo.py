@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 import tempfile
 
 from render_public_seo import seo_head
+from render_public_site_pages import NAV_CSS, site_navigation
 
 STYLE = r"""
 :root{color-scheme:dark;--text:#e9f1fb;--muted:#a6bad1;--cyan:#78e5ee;--bg:#08111a;--panel:#101d2b;--border:#31465a}
@@ -37,7 +38,7 @@ footer{padding:24px 4vw;text-align:center;border-top:1px solid var(--border);col
 """
 
 BODY = r"""
-<nav aria-label="Site navigation"><a href="./"><strong>BLACK ENGINE</strong></a><div class="links"><a href="./#features">Engine</a><a href="editor.html">Native editor</a><a href="ci.html">CI status</a><a href="https://github.com/kiacoder/black-engine">Source</a></div></nav>
+
 <main>
 <p class="eyebrow">Interactive geometry laboratory / Browser illustration</p>
 <h1>Explore geometry clusters and level of detail</h1>
@@ -246,7 +247,7 @@ try{
 def geometry_page() -> str:
     return ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            + seo_head("geometry") + "<style>" + STYLE + "</style></head><body>"
+            + seo_head("geometry") + "<style>" + STYLE + NAV_CSS + "</style></head><body>" + site_navigation("geometry")
             + BODY + "<script>" + SCRIPT + "</script></body></html>\n")
 
 

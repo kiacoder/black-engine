@@ -5,6 +5,7 @@ Never read local audit files, logs, credentials, source or arbitrary asset paths
 from __future__ import annotations
 
 from render_public_seo import seo_head, write_seo_files
+from render_public_site_pages import NAV_CSS, detail_page, navigation_links, write_site_directory
 
 import argparse
 from collections import Counter
@@ -15,7 +16,7 @@ import re
 import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
-ASSETS = ("ridgeline.jpg", "roof.jpg", "operations.jpg")
+ASSETS = ("approach.jpg", "crew.jpg", "cumulus.jpg", "equipment.jpg", "lookout-desk.jpg", "operations.jpg", "ridgeline.jpg", "roof.jpg", "service.jpg", "storage.jpg", "valley.jpg", "workstations.jpg", "mountain-base-gallery.mp4")
 RELEASE = "https://github.com/kiacoder/black-engine/releases/tag/project-horizon-mountain-base-dev-20261225"
 DOWNLOAD = "https://github.com/kiacoder/black-engine/releases/download/project-horizon-mountain-base-dev-20261225/black-engine-project-horizon-mountain-base-windows-x64.zip"
 AREAS = ("GPU", "Core", "App", "Web", "Tests", "Docs", "Repo")
@@ -360,23 +361,50 @@ def render_showcase(repo, rows, issues, issue_date, benchmarks, benchmark_date, 
     base = f"https://github.com/{repo}"
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-{seo_head()}<style>{CSS}{CINEMATIC_CSS}</style></head>
+{seo_head()}<style>{CSS}{CINEMATIC_CSS}{NAV_CSS}</style></head>
 <body><a class="skip-link" href="#main">Skip to content</a><div class="scroll-progress" aria-hidden="true"><span></span></div>
-<nav><a class="brand" href="#main"><span class="brand-logo">{LOGO_VECTOR}</span>BLACK ENGINE</a><div class="navlinks"><a href="#engine">Engine</a><a href="#horizon">Showcase</a><a href="#benchmarks">Benchmarks</a><a href="#issues">Bug towers</a><a href="#ci">CI status</a><a href="{base}">GitHub ↗</a><button type="button" class="motion-control" id="motion-toggle" aria-pressed="false" hidden>Pause motion</button></div></nav>
-<main id="main"><header class="hero"><div class="shell"><div class="hero-layout"><div class="hero-copy"><div class="eyebrow">Independent game engine / C++23 / Development preview</div><h1>Black<span>Engine.</span></h1><p>A native, open-source game engine and real-time renderer. Built to make complex geometry, atmospheric worlds and interactive editing reproducible, inspectable and measurable.</p><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Project Horizon ↓</a><a class="button" href="{base}">Explore source ↗</a></div><p class="hero-note">Project Horizon preview · Windows x64 · 201.44 MB release ZIP. Includes the public mountain-base world; development editor features may be newer than this release.</p></div>{logo_stage()}</div><div class="hero-bottom"><span class="status">Project Horizon · real preview capture</span><a class="down" href="#engine">Explore the engine</a><span>Open source · Windows preview</span></div></div></header>
+<nav class="site-nav" aria-label="Site navigation"><a class="brand" href="#main"><span class="brand-logo">{LOGO_VECTOR}</span>BLACK ENGINE</a><div class="navlinks site-links">{navigation_links()}<button type="button" class="motion-control" id="motion-toggle" aria-pressed="false" hidden>Pause motion</button></div></nav>
+<main id="main"><header class="hero"><div class="shell"><div class="hero-layout"><div class="hero-copy"><div class="eyebrow">Independent game engine / C++23 / Development preview</div><h1>Black<span>Engine.</span></h1><p>A native, open-source game engine and real-time renderer. Built to make complex geometry, atmospheric worlds and interactive editing reproducible, inspectable and measurable.</p><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Project Horizon ↓</a><a class="button" href="{base}">Explore source ↗</a><a class="button" href="site-map.html">Explore all pages →</a></div><p class="hero-note">Project Horizon preview · Windows x64 · 201.44 MB release ZIP. Includes the public mountain-base world; development editor features may be newer than this release.</p></div>{logo_stage()}</div><div class="hero-bottom"><span class="status">Project Horizon · real preview capture</span><a class="down" href="#engine">Explore the engine</a><span>Open source · Windows preview</span></div></div></header>
 <div class="shell">
 <section id="engine"><div class="eyebrow">01 / Architecture</div><h2>Built from the ground up.</h2><p class="muted">Native Vulkan and Direct3D 12 are the primary rendering targets. Experimental browser and CPU paths are developed with separate qualification, not interchangeable capability claims.</p><div class="architecture">
-<article class="feature"><span class="feature-icon" aria-hidden="true"></span><span class="n">01 — Geometry</span><h3>Black Mesh</h3><p>Clustered virtual geometry, LOD, streaming and incremental world-mesh processing.</p><a class="feature-link" href="geometry.html">Launch interactive 3D geometry lab →</a></article>
-<article class="feature"><span class="feature-icon two" aria-hidden="true"></span><span class="n">02 — Lighting</span><h3>Black Horizon</h3><p>PBR, HDR, sky, clouds, atmosphere, shadow and lighting research.</p></article>
+<article class="feature"><span class="feature-icon" aria-hidden="true"></span><span class="n">01 — Geometry</span><h3>Black Mesh</h3><p>Clustered virtual geometry, LOD, streaming and incremental world-mesh processing.</p><a class="feature-link" href="black-mesh.html">Black Mesh technology →</a><a class="feature-link" href="geometry.html">Launch interactive 3D geometry lab →</a></article>
+<article class="feature"><span class="feature-icon two" aria-hidden="true"></span><span class="n">02 — Lighting</span><h3>Black Horizon</h3><p>PBR, HDR, sky, clouds, atmosphere, shadow and lighting research.</p><a class="feature-link" href="black-horizon.html">Black Horizon technology →</a></article>
 <article class="feature"><span class="feature-icon three" aria-hidden="true"></span><span class="n">03 — Authoring</span><h3>Native level editor</h3><p>Individual entity selection, transforms, hierarchy tools and portable .beproject scene data in development.</p><a class="feature-link" href="editor.html">Explore the native editor →</a></article>
-<article class="feature"><span class="feature-icon four" aria-hidden="true"></span><span class="n">04 — Platforms</span><h3>Tested, not assumed</h3><p>Separate CPU contracts, software graphics qualification, native hardware evidence and browser experiments.</p></article></div></section>
+<article class="feature"><span class="feature-icon four" aria-hidden="true"></span><span class="n">04 — Platforms</span><h3>Tested, not assumed</h3><p>Separate CPU contracts, software graphics qualification, native hardware evidence and browser experiments.</p><a class="feature-link" href="platforms.html">Platform capabilities →</a></article></div></section>
 <section id="horizon"><div class="eyebrow">02 / Project Horizon</div><h2>Mountain Base.</h2><p class="muted">Real captures from the published development preview, not concept art. Read the release notes for exact platform requirements and known limitations.</p><div class="gallery">
 <figure><img src="assets/roof.jpg" alt="Project Horizon mountain-base rooftop overlooking mountains" loading="lazy" width="1920" height="1080"><figcaption>Project Horizon · rooftop view</figcaption></figure>
-<figure><img src="assets/operations.jpg" alt="Project Horizon mountain-base operations area" loading="lazy" width="1920" height="1080"><figcaption>Project Horizon · operations area</figcaption></figure></div><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Windows preview</a><a class="button" href="{RELEASE}">Release details ↗</a><a class="button" href="{base}/wiki">Documentation ↗</a></div></section>
-<section id="benchmarks"><div class="eyebrow">03 / Evidence</div><h2>Measured progress.</h2>{benchmarks_section(benchmarks, benchmark_date)}</section>
-<section id="issues"><div class="eyebrow">04 / Public issue register</div><h2>What still needs work.</h2><p class="muted">Public, reviewable findings and feature gaps. Open or untriaged records are not automatically reproduced defects. Local evidence is not published CI qualification; reported observations are distinguished from confirmed fixes.</p>{issue_section(issues, issue_date)}{external_issues_section(external_issues)}</section>
+<figure><img src="assets/operations.jpg" alt="Project Horizon mountain-base operations area" loading="lazy" width="1920" height="1080"><figcaption>Project Horizon · operations area</figcaption></figure></div><div class="buttons"><a class="button primary" href="{DOWNLOAD}">Download Windows preview</a><a class="button" href="{RELEASE}">Release details ↗</a><a class="button" href="{base}/wiki">Documentation ↗</a><a class="button" href="horizon.html">Project Horizon details →</a></div></section>
+<section id="benchmarks"><div class="eyebrow">03 / Evidence</div><h2>Measured progress.</h2>{benchmarks_section(benchmarks, benchmark_date)}<div class="buttons"><a class="button" href="benchmarks.html">Full benchmark evidence →</a></div></section>
+<section id="issues"><div class="eyebrow">04 / Public issue register</div><h2>What still needs work.</h2><p class="muted">Public, reviewable findings and feature gaps. Open or untriaged records are not automatically reproduced defects. Local evidence is not published CI qualification; reported observations are distinguished from confirmed fixes.</p>{issue_section(issues, issue_date)}{external_issues_section(external_issues)}<div class="buttons"><a class="button" href="issues.html">Dedicated issue register →</a></div></section>
 <section id="ci"><div class="eyebrow">05 / Continuous integration</div><h2>Latest public workflow runs.</h2><p class="muted">Latest reported <code>main</code> run per workflow. Results may belong to different exact commits. A skipped or cancelled job is not a pass, and CI does not imply physical GPU qualification.</p>{ci_section(repo, rows)}<div class="buttons"><a class="button" href="ci.html">Full CI metadata / timestamps</a><a class="button" href="{base}/actions">Live Actions ↗</a></div></section>
-</div></main><footer><div class="shell"><span>BLACK ENGINE · Development preview · Open source</span><span><a href="{base}">Repository</a> · <a href="{base}/issues">GitHub issues</a> · <a href="{base}/wiki">Wiki</a> · <a href="sitemap.xml">Sitemap</a> · <a href="llms.txt">AI-readable guide</a></span></div></footer><script>{CINEMATIC_JS}{JS}</script></body></html>"""
+</div></main><footer><div class="shell"><span>BLACK ENGINE · Development preview · Open source</span><span><a href="{base}">Repository</a> · <a href="{base}/issues">GitHub issues</a> · <a href="{base}/wiki">Wiki</a> · <a href="site-map.html">All pages</a> · <a href="sitemap.xml">Sitemap</a> · <a href="llms.txt">AI-readable guide</a></span></div></footer><script>{CINEMATIC_JS}{JS}</script></body></html>"""
+
+
+def evidence_pages(out: Path, issues, issue_date, benchmarks, bench_date, external):
+    method = (
+        '<section><h2>Read the evidence correctly</h2><div class="architecture">'
+        '<article class="feature"><h3>Controlled comparison</h3><p>Ratios compare two paths within the same fixture and run. A microbenchmark measures a workload, not overall frame rate.</p></article>'
+        '<article class="feature"><h3>Exact data and recovery</h3><p>Size reductions use actual archive bytes; incremental encoding checks exact prior output and does not imply disk-write throughput.</p></article>'
+        '<article class="feature"><h3>Software versus hardware</h3><p>WARP, Lavapipe and SwiftShader evidence is software graphics correctness. It does not establish physical GPU speed or all-driver reliability.</p></article>'
+        '<article class="feature"><h3>Repository scale</h3><p>Tracked physical lines include documentation, fixtures and generated data. The engineering subtotal includes comments and blanks, not just handwritten code.</p></article></div></section>'
+    )
+    benchmark_body = (
+        '<section><h2>Published measurements</h2>' + benchmarks_section(benchmarks, bench_date) + '</section>' + method +
+        '<section><h2>Reproduce and review</h2><p>Review the exact workload, platform and comparison before interpreting a number. The measured project archive is distinct from the older downloadable preview and from the native engine binary.</p>'
+        '<p><a href="https://github.com/kiacoder/black-engine/blob/main/docs/PUBLIC_BENCHMARKS.md">Full benchmark register</a> · '
+        '<a href="https://github.com/kiacoder/black-engine/blob/main/docs/PUBLIC_BENCHMARKS.json">Machine-readable data</a> · '
+        '<a href="https://github.com/kiacoder/black-engine/blob/main/docs/REPOSITORY_SIZE.md">Repository counting method</a> · '
+        '<a href="ci.html">Current CI evidence</a></p></section>'
+    )
+    (out / "benchmarks.html").write_text(detail_page("benchmarks", "Measured engineering evidence", "Benchmarks and size",
+        "Read real Black Engine engineering measurements with explicit workload and qualification scope. No whole-engine FPS claim follows from an isolated benchmark.",
+        benchmark_body, extra_css=CSS), encoding="utf-8")
+    statuses = '<section><h2>How findings are classified</h2><div class="architecture"><article class="feature"><h3>Open / untriaged</h3><p>Reported defect, improvement or qualification gap; not necessarily independently reproduced.</p></article><article class="feature"><h3>Local verified</h3><p>Scope passed locally; additional hosted or backend qualification is still pending.</p></article><article class="feature"><h3>Fixed</h3><p>Verified scoped published repair. Does not imply complete subsystem conformance.</p></article><article class="feature"><h3>Partial / historical</h3><p>Some evidence remains unresolved, disputed or retained for comparison. Original severity is not a current security score.</p></article></div></section>'
+    issue_body = ('<section><h2>All public bug towers</h2>' + issue_section(issues, issue_date) + external_issues_section(external) + '</section>' + statuses +
+        '<section><h2>Report and track</h2><p>Use stable record IDs and reproducible evidence. The public register intentionally omits raw audit data and sensitive reproduction details.</p><p><a href="https://github.com/kiacoder/black-engine/issues/11">GitHub tracking issue</a> · <a href="https://github.com/kiacoder/black-engine/blob/main/docs/PUBLIC_ISSUES.json">Machine-readable register</a> · <a href="contribute.html">Contribution guide</a></p></section>')
+    (out / "issues.html").write_text(detail_page("issues", "Transparent engineering register", "Known issues and towers",
+        "Follow the open and completed engineering records by subsystem and original audit severity. Inspect a block or search the list to find a stable ID.",
+        issue_body, extra_css=CSS, script=JS), encoding="utf-8")
 
 
 def build_showcase(repo, rows, output: Path, root: Path = ROOT):
@@ -392,13 +420,19 @@ def build_showcase(repo, rows, output: Path, root: Path = ROOT):
     output.parent.mkdir(parents=True, exist_ok=True)
     asset_dir = output.parent / "assets"
     asset_dir.mkdir(exist_ok=True)
-    # Copy only the three already-public preview images from fixed tracked paths.
+    # Copy only the twelve already-public v63 preview stills and silent montage from fixed tracked paths.
     for name in ASSETS:
         shutil.copyfile(root / "docs" / "media" / "project-horizon" / name, asset_dir / name)
     output.write_text(render_showcase(repo, rows, issues, issue_date, benchmarks, bench_date, external), encoding="utf-8")
     write_seo_files(output.parent, root)
     from render_public_geometry_demo import write_geometry_demo
     write_geometry_demo(output.parent)
+    from render_public_technology import write_technology_pages
+    from render_public_discover import write_discover_pages
+    write_technology_pages(output.parent)
+    write_discover_pages(output.parent)
+    evidence_pages(output.parent, issues, issue_date, benchmarks, bench_date, external)
+    write_site_directory(output.parent)
     print(f"Rendered showcase: {len(issues)} public issue records, {len(benchmarks)} benchmark records")
 
 
@@ -439,5 +473,10 @@ if __name__ == "__main__":
         print("Public showcase self-test passed")
     elif args.preview:
         build_showcase("kiacoder/black-engine", [], args.preview)
+        from render_public_ci_status import render
+        (args.preview.parent / "ci.html").write_text(render("kiacoder/black-engine", []), encoding="utf-8")
+        if args.preview.name == "index.html":
+            from render_public_site_pages import validate_site
+            validate_site(args.preview.parent)
     else:
         parser.error("Use --self-test or --preview")

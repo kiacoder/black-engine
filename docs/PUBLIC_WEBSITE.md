@@ -2,6 +2,16 @@
 
 The [official GitHub Pages site](https://kiacoder.github.io/black-engine/) publishes first-party source-derived information: development preview downloads, real Project Horizon gallery images, public benchmarks, sanitized bug towers, and latest public workflow metadata. It is not a physical GPU qualification report or a new downloadable engine release.
 
+## Website structure
+
+The [page directory](https://kiacoder.github.io/black-engine/site-map.html) lists 17 canonical public pages including the homepage, an interactive geometry lab, a native editor guide, detailed CI status and the new specialist pages:
+
+- Technology: [architecture](https://kiacoder.github.io/black-engine/architecture.html), [Black Mesh](https://kiacoder.github.io/black-engine/black-mesh.html), [Black Horizon](https://kiacoder.github.io/black-engine/black-horizon.html), [platforms](https://kiacoder.github.io/black-engine/platforms.html), [project formats](https://kiacoder.github.io/black-engine/projects.html).
+- Discover and create: [downloads](https://kiacoder.github.io/black-engine/download.html), [Project Horizon](https://kiacoder.github.io/black-engine/horizon.html), [getting started](https://kiacoder.github.io/black-engine/getting-started.html), [development roadmap](https://kiacoder.github.io/black-engine/roadmap.html), [contribute](https://kiacoder.github.io/black-engine/contribute.html).
+- Evidence: [benchmarks](https://kiacoder.github.io/black-engine/benchmarks.html), [interactive issue register](https://kiacoder.github.io/black-engine/issues.html), and [CI](https://kiacoder.github.io/black-engine/ci.html).
+
+Every page has shared navigation, unique descriptive metadata and static HTML content. The directory search and issue filters progressively enhance the complete no-JavaScript content. The Horizon page uses the twelve previously released genuine v63 captures and the silent 27-second still-image montage.
+
 ## Motion and interaction
 
 The homepage animates the authentic cube-mark geometry using CSS 3D transforms, orbital rings, perspective and a cinematic backdrop. Scroll reveals, pointer tilt and interactive tower filtering retain the underlying accessible static HTML. A motion pause control and the operating system's reduced-motion preference stop decorative effects. Benchmark and issue cards remain available without animation.
@@ -24,6 +34,9 @@ Run the generators' self-tests and build a preview without fetching live CI data
 ```powershell
 python -B tools/render_public_seo.py
 python -B tools/render_public_geometry_demo.py
+python -B tools/render_public_site_pages.py
+python -B tools/render_public_technology.py
+python -B tools/render_public_discover.py --self-test
 python -B tools/render_public_showcase.py --self-test
 python -B tools/render_public_ci_status.py --self-test
 python -B tools/render_public_showcase.py --preview build/website-preview/index.html

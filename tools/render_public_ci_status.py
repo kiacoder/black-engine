@@ -6,6 +6,7 @@ API payloads belong in the site. The display is not hardware qualification.
 from __future__ import annotations
 
 from render_public_seo import seo_head
+from render_public_site_pages import NAV_CSS, site_navigation
 
 import argparse
 from datetime import datetime
@@ -179,9 +180,11 @@ td {{font-size:.875rem;}}
 .failure {{color:#861b18; background:#f3d9d7;}}
 .pending {{color:#694205; background:#ffdf9a;}}
 .other {{color:#344750; background:#dce4e8;}}
+{NAV_CSS}
 </style>
 </head>
 <body>
+{site_navigation("ci")}
 <header>
 <p class="tag">Black Engine / Public GitHub Actions</p>
 <h1>Continuous integration status</h1>
@@ -273,6 +276,8 @@ def main():
     if args.showcase is not None:
         from render_public_showcase import build_showcase
         build_showcase(repo, rows, args.showcase)
+        from render_public_site_pages import validate_site
+        validate_site(args.showcase.parent)
 
 
 if __name__ == "__main__":

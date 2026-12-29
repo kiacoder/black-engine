@@ -23,6 +23,32 @@ PAGE_INFO = {
                "Discover Black Engine's native Windows level editor: 3D gizmos, hierarchy, portable projects, semantic deduplication, background save and recovery."),
     "geometry": ("geometry.html", "Interactive 3D geometry lab | Black Engine",
                  "Explore an original interactive WebGL illustration of terrain mesh resolution and geometry clusters. Educational visualization, not an engine benchmark."),
+    'architecture': ('architecture.html', 'Black Engine architecture | Native game engine systems',
+             'Explore the C++23 engine architecture, CPU ownership, frame graphs, rendering, asset pipelines and qualification boundaries.'),
+    'black_mesh': ('black-mesh.html', 'Black Mesh | Virtual geometry, LOD and streaming',
+             "Learn about Black Engine's clustered geometry, hierarchical LOD, streaming budgets, culling and controlled geometry evidence."),
+    'black_horizon': ('black-horizon.html', 'Black Horizon | Real-time lighting, atmospheres and shadows',
+             'Explore physically based shading, shadows, atmospheric and cloud rendering, and documented experimental GI scope.'),
+    'platforms': ('platforms.html', 'Black Engine platforms | Vulkan, Direct3D and browser support',
+             'Compare native, software graphics, CPU and experimental browser backend qualification for Black Engine.'),
+    'projects': ('projects.html', 'Black Engine project formats | .beproject V5, V7 and V8',
+             'Understand portable archives, embedded assets, semantic storage, managed levels, incremental saves and recovery.'),
+    'download': ('download.html', 'Download Black Engine | Project Horizon Windows preview',
+             'Get the published Project Horizon playable preview, checksum and source-build instructions; learn the tested platform scope.'),
+    'horizon': ('horizon.html', 'Project Horizon Mountain Base | Black Engine showcase',
+             'Explore genuine Black Engine Mountain Base gallery captures, playable preview, environment, controls and version distinctions.'),
+    'getting_started': ('getting-started.html', 'Get started with Black Engine | Build, play and author',
+             'Follow the native source build, launch the editor, navigate the scene and save a first portable project.'),
+    'roadmap': ('roadmap.html', 'Black Engine development roadmap | Current priorities',
+             'Read the implemented and planned engine features, remaining validation gates and development directions without invented delivery dates.'),
+    'contribute': ('contribute.html', 'Contribute to Black Engine | Open-source development',
+             'Find the repository, license, contribution and test evidence workflow, and public issue reporting guidance.'),
+    'benchmarks': ('benchmarks.html', 'Black Engine benchmark evidence | Measured performance and size',
+             'Review scoped CPU, software graphics, project storage and geometry measurements with clear workloads, comparisons and qualifications.'),
+    'issues': ('issues.html', 'Black Engine public issues | Interactive engineering bug towers',
+             'Browse public engineering issues, feature gaps, local fixes and verified published repairs by subsystem, severity and status.'),
+    'directory': ('site-map.html', 'Explore Black Engine | Website directory',
+             'Find Black Engine technology, downloads, editor, project formats, benchmarks, public issue tracker, roadmap and contributor resources.'),
     "ci": ("ci.html", "Black Engine public CI | Build, test and qualification status",
            "Check current public Black Engine GitHub Actions workflow results by commit, including CPU, software graphics and browser build qualification."),
 }
@@ -103,11 +129,11 @@ table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:.8rem;bo
 
 
 def editor_page() -> str:
+    from render_public_site_pages import NAV_CSS, site_navigation
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-{seo_head("editor")}<style>{EDITOR_CSS}</style></head>
-<body><nav aria-label="Site navigation"><a class="brand" href="./"><img src="assets/black-engine-logo.svg" alt="" width="34" height="34">BLACK ENGINE</a>
-<a href="./#engine">Engine</a><a href="./#benchmarks">Benchmarks</a><a href="./#issues">Issue towers</a><a href="ci.html">CI status</a><a href="{REPO}">GitHub</a></nav>
+{seo_head("editor")}<style>{EDITOR_CSS}{NAV_CSS}</style></head>
+<body>{site_navigation("editor")}
 <main id="main"><header><p class="tag">Native Windows authoring / Development preview</p><h1>Black Engine<br>level editor.</h1>
 <p>A 3D scene editor for the independent C++23 Black Engine game engine. Select individual entities, edit transforms and materials, organize scene hierarchies, and persist authored projects using the portable <code>.beproject</code> format.</p>
 <a class="btn" href="{REPO}/blob/main/docs/BLACK_ENGINE_EDITOR.md">Editor documentation</a> <a href="{REPO}/wiki/Native-Level-Editor">Read the wiki</a></header>
@@ -164,6 +190,7 @@ def write_seo_files(output_dir: Path, root: Path) -> None:
         "Qualification is scoped; not production-ready.\n\n"
         "## Documentation and public evidence\n"
         f"- [Official showcase]({BASE})\n"
+        f"- [All site pages]({BASE}site-map.html)\n"
         f"- [Native editor and project formats]({BASE}editor.html)\n"
         f"- [Interactive geometry illustration]({BASE}geometry.html)\n"
         f"- [Live CI status by commit]({BASE}ci.html)\n"

@@ -4,7 +4,7 @@
 
 **Build, study and experiment with a native GPU-driven graphics engine.** Black Engine is an independent, open-source C++23 game engine and real-time graphics renderer for Windows, built around **Vulkan and Direct3D 12 (DirectX 12)**. Explore virtualized geometry, physically based rendering (PBR), HDR lighting, atmospheric effects, 2D and physics experiments, and native glTF, GLB, FBX and OBJ asset pipelines.
 
-[Official interactive website](https://kiacoder.github.io/black-engine/) · [Native level editor](https://kiacoder.github.io/black-engine/editor.html) · [Download the playable preview](#download-and-play) · [See the engine in action](#project-horizon-gallery) · [Build from source](#build-from-source) · [Features](#engine-features) · [Documentation](#documentation-and-learning) · [For AI agents and contributors](#for-ai-agents-and-contributors)
+[Official interactive website](https://kiacoder.github.io/black-engine/) · [All website pages](https://kiacoder.github.io/black-engine/site-map.html) · [Native level editor](https://kiacoder.github.io/black-engine/editor.html) · [Download the playable preview](#download-and-play) · [See the engine in action](#project-horizon-gallery) · [Build from source](#build-from-source) · [Features](#engine-features) · [Documentation](#documentation-and-learning) · [For AI agents and contributors](#for-ai-agents-and-contributors)
 
 **0BSD licensed** · **Development preview 0.1.0** · **Windows x64 native renderer** · **Linux CPU/headless & experimental browser samples** · **No production-readiness claim**
 
@@ -18,10 +18,10 @@
 
 | Verified snapshot | Scale or result |
 | --- | ---: |
-| Project code, shaders, tests and tooling (physical lines) | **334,320** |
-| All tracked text, including docs, fixtures, vendor and generated data | **571,547 lines** |
-| Markdown documentation and wiki | **696 files / 43,069 lines** |
-| Complete tracked source tree, including assets and research | **2,948 files / 125.49 MB** |
+| Project code, shaders, tests and tooling (physical lines) | **335,369** |
+| All tracked text, including docs, fixtures, vendor and generated data | **572,624 lines** |
+| Markdown documentation and wiki | **696 files / 43,082 lines** |
+| Complete tracked source tree, including assets and research | **2,951 files / 125.60 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |

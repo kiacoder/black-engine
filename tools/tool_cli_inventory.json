@@ -2050,6 +2050,18 @@
       "role": "report-data-producer",
       "reason": "Public-safe static status page from allowlisted public Actions metadata; never private audit data."
     },
+    "render_public_discover.py": {
+      "role": "report-data-producer",
+      "reason": "Static curated public download, Horizon showcase, getting started, roadmap and contribution pages."
+    },
+    "render_public_site_pages.py": {
+      "role": "report-data-producer",
+      "reason": "Shared accessible public navigation, detailed page layout and static page directory."
+    },
+    "render_public_technology.py": {
+      "role": "report-data-producer",
+      "reason": "Static curated engine architecture, geometry, lighting, platform and project-format pages."
+    },
     "render_public_geometry_demo.py": {
       "role": "report-data-producer",
       "reason": "Static original educational WebGL geometry illustration, independently scoped from the engine renderer and benchmarks."
