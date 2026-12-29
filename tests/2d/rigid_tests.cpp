@@ -107,6 +107,51 @@ static void repeatability_and_limits() {
     check(!edge.create({})&&!edge.tick().advanced&&edge.read(id)->center.x==999999,
           "capacity or invalid tick did not fail atomically");
 }
+static void creation_diagnostics() {
+    r::Config cfg; cfg.capacity=2; cfg.gravity={};
+    r::World w(cfg);
+    const auto first=w.create_checked({{0,0},{.5,.5}});
+    check(first&&first.error==r::CreateError::none&&w.capacity()==2&&w.size()==1,
+          "detailed creation succeeds with authored capacity");
+    const auto reject=[&](r::Box box,r::Material material,r::CreateError reason) {
+        const auto result=w.create_checked(box,material);
+        check(!result&&!result.id&&result.error==reason&&w.size()==1&&w.read(*first.id).has_value(),
+              "creation failure must diagnose and preserve existing bodies");
+    };
+    reject({{0,0},{0,.5}},{},r::CreateError::invalid_box);
+    reject({{0,0},{.5,.5},{1,0},0},{},r::CreateError::static_body_motion);
+    reject({{0,0},{.5,.5},{},0,0,1},{},r::CreateError::static_body_motion);
+    reject({}, {-1,0},r::CreateError::invalid_friction);
+    reject({}, {0,2},r::CreateError::invalid_restitution);
+    reject({}, {std::numeric_limits<double>::quiet_NaN(),0},r::CreateError::invalid_friction);
+    reject({}, {0,std::numeric_limits<double>::infinity()},r::CreateError::invalid_restitution);
+    check(std::string_view(r::create_error_message(r::CreateError::static_body_motion))
+              =="static body must have zero velocity and spin","static error message");
+    const auto second=w.create({{2,0}});
+    check(second&&*second==*first.id+1&&w.size()==2,"rejections do not consume IDs");
+    check(w.create_checked({}).error==r::CreateError::capacity_exhausted&&!w.create({}),
+          "capacity failures visible without changing legacy result");
+    check(w.destroy(*first.id)&&w.create_checked({{4,0}}).id==*second+1&&w.size()==2,
+          "destroy releases capacity without recycling stale ID");
+    r::World contact_world;
+    (void)contact_world.create({{0,.5},{2,.5},{},0}).value();
+    const auto actor=contact_world.create({{0,-.5}}).value();
+    check(contact_world.tick().advanced&&!contact_world.contacts().empty(),"creation contact fixture");
+    const auto prior=contact_world.contacts().front();
+    const auto prior_count=contact_world.contacts().size();
+    const auto before=contact_world.read(actor).value();
+    check(contact_world.create_checked({{}, {0,.5}}).error==r::CreateError::invalid_box&&
+          contact_world.contacts().size()==prior_count&&contact_world.contacts().front().impulse==prior.impulse&&
+          contact_world.read(actor)->center.y==before.center.y,"rejected creation preserves published contacts and pose");
+    r::World full;
+    check(full.capacity()==96,"default is full supported capacity");
+    for(int i=0;i<96;++i) {
+        const auto created=full.create_checked({{3.0*i,0}});
+        check(created&&created.id==static_cast<r::Id>(i+1),"default accepts body through 96");
+    }
+    check(full.size()==96&&full.create_checked({}).error==r::CreateError::capacity_exhausted,
+          "default rejects body 97 explicitly");
+}
 static void profile() {
     std::cout<<"Four crates; equal configured iteration budget per tick, not equal elapsed cost.\n";
     for(unsigned n:{1u,2u,4u}) {
@@ -133,8 +178,8 @@ static void profile() {
 int main(int argc,char** argv) try {
     if(argc==2&&std::string_view(argv[1])=="--profile") { profile(); return 0; }
     using Test=void(*)();
-    const std::array<Test,5> tests{geometry,randomized_geometry,corner_landing,stack_and_kick,
-                                  repeatability_and_limits};
+    const std::array<Test,6> tests{geometry,randomized_geometry,corner_landing,stack_and_kick,
+                                  repeatability_and_limits,creation_diagnostics};
     std::size_t i=0;
     for(const auto test:tests) {
         ++i;

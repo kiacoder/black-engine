@@ -140,6 +140,28 @@ int main(int argc,char** argv) try {
     const auto run=[&](Scene scene,r::Config cfg,unsigned ticks,bool reverse,r::ContactGatherAxis axis=r::ContactGatherAxis::adaptive) {
         return compare(std::move(scene),cfg,ticks,reverse,false,x,axis);
     };
+    // Exercise the real defaults (not a manually toggled optimization).
+    r::Config defaults;
+    check(defaults.sorted_contact_gather&&defaults.contact_gather_axis==r::ContactGatherAxis::adaptive,
+          "default contact gathering is not the qualified adaptive sweep");
+    auto reference=defaults;reference.sorted_contact_gather=false;
+    r::World default_world(defaults),reference_world(reference);
+    for(int i=0;i<96;++i) {
+        const r::Box body{{0,4.0*i},{.5,.4},{0,.08},1};
+        check(default_world.create(body)==reference_world.create(body),"default world identity mismatch");
+    }
+    std::size_t default_checks=0,reference_checks=0;
+    for(unsigned tick=0;tick<120;++tick) {
+        const auto a=default_world.tick(),b=reference_world.tick();
+        check(a.advanced&&same(a,b),"default gather step mismatch");
+        check(default_world.contacts().empty()&&reference_world.contacts().empty(),"sparse control contacted");
+        for(r::Id id=1;id<=96;++id)
+            check(same(default_world.read(id).value(),reference_world.read(id).value()),"default gather pose mismatch");
+        default_checks+=a.pair_checks;reference_checks+=b.pair_checks;
+    }
+    check(default_checks==0&&reference_checks==120u*4u*96u*95u/2u,
+          "default sweep did not eliminate sparse vertical-world pair visits");
+    std::cout<<"96-body default/reference pair visits: "<<default_checks<<"/"<<reference_checks<<'\n';
     Scene horizontal=aisle();
     for(auto& actor:horizontal) {
         std::swap(actor.box.center.x,actor.box.center.y);

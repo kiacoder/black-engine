@@ -11,10 +11,59 @@
 #include <span>
 #include <string>
 #include <vector>
+#include <array>
+#include <new>
+
+// Test-only allocation countdown, scoped to this CPU test executable.
+// No actual memory exhaustion; exercise Scene's reservation transaction.
+namespace { thread_local int allocationsUntilFailure=-1; }
+void* operator new(std::size_t n) {
+    if(allocationsUntilFailure==0){allocationsUntilFailure=-1;throw std::bad_alloc{};}
+    if(allocationsUntilFailure>0)--allocationsUntilFailure;
+    if(auto* p=std::malloc(n?n:1))return p;
+    throw std::bad_alloc{};
+}
+void operator delete(void* p) noexcept {std::free(p);}
+void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 
 int main() {
  int failures=0; auto check=[&](bool v,const char*m){if(!v){std::cerr<<"FAIL: "<<m<<'\n';++failures;}};
  auto mesh=std::make_shared<black::MeshData>(); mesh->vertices.resize(3); mesh->indices={0,1,2};
+ // Every SoA allocation must succeed before publishing any structural mutation.
+ for(int failure=0;failure<6;++failure){
+    black::Scene candidate;
+    allocationsUntilFailure=failure;
+    bool rejected=false;
+    try{(void)candidate.Add({mesh});}catch(const std::bad_alloc&){rejected=true;}
+    allocationsUntilFailure=-1;
+    check(rejected&&candidate.Size()==0&&candidate.SlotCapacity()==0&&
+        candidate.Revision()==0&&candidate.StructureRevision()==0&&candidate.MeshRevision()==0&&
+        candidate.Enumerate().empty(),"failed slot reservation leaves empty scene unchanged");
+    const auto added=candidate.Add({mesh});
+    check(added&&candidate.IsAlive(added)&&candidate.GetMesh(added)==mesh&&
+        candidate.Size()==1&&candidate.SlotCapacity()==1&&candidate.Revision()==1,
+        "slot allocation retry after rejection");
+ }
+ for(int failure=0;failure<6;++failure){
+    black::Scene candidate;
+    const auto original=candidate.Add({mesh});
+    std::array<black::MeshInstance,128> instances;
+    for(auto& item:instances)item.mesh=mesh;
+    std::array<black::EntityHandle,128> handles{};
+    allocationsUntilFailure=failure;
+    bool rejected=false;
+    try{(void)candidate.AddBatchV1(instances,handles);}catch(const std::bad_alloc&){rejected=true;}
+    allocationsUntilFailure=-1;
+    check(rejected&&candidate.Size()==1&&candidate.SlotCapacity()==1&&
+        candidate.IsAlive(original)&&candidate.Revision()==1&&candidate.StructureRevision()==1&&
+        candidate.MeshRevision()==1&&candidate.Enumerate().size()==1&&
+        std::all_of(handles.begin(),handles.end(),[](auto h){return !h;}),
+        "failed batch reservation preserves original scene and caller output");
+    check(candidate.AddBatchV1(instances,handles)&&candidate.Size()==129&&
+        candidate.SlotCapacity()==129&&candidate.IsAlive(original)&&
+        std::all_of(handles.begin(),handles.end(),[&](auto h){return candidate.IsAlive(h);}),
+        "batch reservation retry succeeds");
+ }
  black::Scene scene; check(scene.Revision()==0,"initial revision");
  auto a=scene.Add({mesh}); check(scene.Revision()==1,"add increments revision");
  check(scene.StructureRevision()==1 && scene.MeshRevision()==1 && scene.TransformRevision()==0,"add classifies structure and mesh revisions");

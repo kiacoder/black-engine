@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <limits>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -17,14 +18,15 @@ enum class ContactGatherAxis { x, adaptive };
 struct Config {
     Vector gravity{0,9.81};
     unsigned substeps=4,velocity_iterations=8,position_iterations=4;
-    std::size_t capacity=48;
+    // Default accepts the full supported bounded world. Explicit smaller limits remain valid.
+    std::size_t capacity=96;
     bool static_ccd=false;
     unsigned sweep_budget=48;
     bool moving_ccd=false; // experimental shared-clock CCD for dynamic pairs
     unsigned continuation_budget=0; // 0 preserves first-hit clipping; max 8 events/substep
     bool initial_contact_pass=false; // resolve touching pairs before event-mode drift
-    bool sorted_contact_gather=false; // opt-in broad phase; solver order unchanged
-    ContactGatherAxis contact_gather_axis=ContactGatherAxis::x;
+    bool sorted_contact_gather=true; // conservative indexed broad phase; false selects reference
+    ContactGatherAxis contact_gather_axis=ContactGatherAxis::adaptive; // small worlds keep brute force
     bool index_moving_ccd=false; // opt-in swept broad phase
     bool tight_moving_ccd=false; // opt-in local rotating support certificate
     bool advance_to_deferred_impact=false; // use safe drift when event work is exhausted
@@ -33,6 +35,27 @@ struct Config {
     bool recover_initial_corners=false; // narrow pre-drift fallback for approaching corners
     bool retry_released_sweeps=false; // certify release from the time-zero skin
 };
+enum class CreateError {
+    none, capacity_exhausted, id_exhausted, invalid_box, static_body_motion,
+    invalid_friction, invalid_restitution
+};
+struct CreateResult {
+    std::optional<Id> id;
+    CreateError error=CreateError::none;
+    explicit operator bool() const noexcept { return id.has_value(); }
+};
+[[nodiscard]] inline constexpr const char* create_error_message(CreateError error) noexcept {
+    switch(error) {
+        case CreateError::none: return "body created";
+        case CreateError::capacity_exhausted: return "rigid world capacity exhausted";
+        case CreateError::id_exhausted: return "rigid body ID space exhausted";
+        case CreateError::invalid_box: return "invalid rigid box";
+        case CreateError::static_body_motion: return "static body must have zero velocity and spin";
+        case CreateError::invalid_friction: return "friction must be in [0,1]";
+        case CreateError::invalid_restitution: return "restitution must be in [0,1]";
+    }
+    return "unknown rigid body creation error";
+}
 struct Contact {
     Id a{},b{};
     Vector point{},normal{};
@@ -576,12 +599,27 @@ public:
     }
     World(const World&)=delete;
     World& operator=(const World&)=delete;
+    [[nodiscard]] std::size_t capacity() const noexcept { return cfg_.capacity; }
+    [[nodiscard]] std::size_t size() const noexcept { return bodies_.size(); }
+    // Detailed, transactional creation. Errors use the original validation
+    // precedence; a moving static body has a specific actionable diagnosis.
+    [[nodiscard]] CreateResult create_checked(Box box,Material material={}) {
+        if(bodies_.size()==cfg_.capacity) return {{},CreateError::capacity_exhausted};
+        if(next_id_==std::numeric_limits<Id>::max()) return {{},CreateError::id_exhausted};
+        if(box.mass==0&&(box.velocity.x!=0||box.velocity.y!=0||box.spin!=0))
+            return {{},CreateError::static_body_motion};
+        if(!angular::valid(box)) return {{},CreateError::invalid_box};
+        if(!(material.friction>=0&&material.friction<=1)) return {{},CreateError::invalid_friction};
+        if(!(material.restitution>=0&&material.restitution<=1)) return {{},CreateError::invalid_restitution};
+        const auto id=next_id_;
+        bodies_.push_back({id,box,material});
+        ++next_id_;
+        visible_.clear();
+        return {id,CreateError::none};
+    }
+    // Compatibility API: existing optional-return callers remain source-compatible.
     [[nodiscard]] std::optional<Id> create(Box box,Material material={}) {
-        if(bodies_.size()==cfg_.capacity||next_id_==std::numeric_limits<Id>::max()||
-           !angular::valid(box)||!(material.friction>=0&&material.friction<=1)||
-           !(material.restitution>=0&&material.restitution<=1)) return {};
-        const auto id=next_id_++;
-        bodies_.push_back({id,box,material}); visible_.clear(); return id;
+        return create_checked(box,material).id;
     }
     [[nodiscard]] std::optional<Box> read(Id id) const noexcept {
         const auto it=find(id);

@@ -142,7 +142,7 @@
       "area": "CORE",
       "severity": "critical",
       "title": "GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -150,7 +150,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "FrameArena default move leaves the source in an inconsistent state",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -166,7 +166,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "Camera math validation for invalid numeric values",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -174,7 +174,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "Scene structural transaction exception safety",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -190,7 +190,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "2D rigid world: the default contact gather is O(n²) and the fast path is opt-in",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
@@ -198,7 +198,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "2D rigid world: create() fails silently, and the default capacity of 48 truncates scenes",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {

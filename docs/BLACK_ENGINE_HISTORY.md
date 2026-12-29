@@ -308,3 +308,27 @@ and only the two reviewed changed shader fingerprints and offline inventory
 were refreshed. All 226 SPIR-V modules retain exact compiler coverage.
 Five shader inventory tests passed. The previous WARP source commit passed hosted WARP (5/5, cloud 2.09 s), Lavapipe and SwiftShader.
 The new core batch still awaits hosted qualification. No fence deadlines or qualification checks were relaxed.
+
+
+## Core audit repair batch 2 (2026-12-29)
+
+A3-SCENE-02 was already structurally repaired by slot reservation before
+publication; the ordinary scene test now qualifies twelve deterministic
+allocation-failure cases, including unchanged scene state, preserved caller
+output, and successful retry. Native Release and GCC ASan/UBSan passed.
+The test-only allocation fixture does not change production allocation policy.
+
+A5-F-26 and A5-F-27: default adaptive sweep replaces default all-pairs contact
+gather in the bounded rotating CPU world; small worlds and the explicit
+reference remain supported. Default capacity now uses the existing 96-body
+limit, with checked admission reasons, configurable smaller limits, stable IDs
+and compatibility for optional-return callers. Nine strict GCC suites and all 33 standalone Windows CTests passed (6.33 s).
+The 96-body/120-tick sparse comparison measured zero candidate-pair visits
+versus 2,188,800 with exact poses and contact-state agreement, not a time or
+physical GPU claim.
+
+The first batch on c53a621 passed its exact hosted Windows, GCC and Clang
+camera, arena and GI scene tests; camera and arena also passed hosted
+ASan/UBSan. Repository integrity and Pages passed. Those three scoped
+findings are now verified; unrelated scene-interchange qualification is tracked
+separately. The new batch's hosted qualification remains pending.

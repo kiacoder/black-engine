@@ -149,14 +149,13 @@ Verified on THINKCOCO: Windows CTest 25/25, Ubuntu GCC ASan+UBSan all six target
 
 ## Contact gathering: sparse-scene CPU profile
 
-Set `rigid::Config::sorted_contact_gather = true` to opt in. This sorts
+The original fixed-axis profile opted in with `rigid::Config::sorted_contact_gather = true`. This sorts
 conservative x-axis bounds before testing contact pairs, including the
 optional pre-drift gather. It still uses the original coarse check, the
 same manifolds and contact solve, and sorts accepted manifolds back into
 the original body-ID order. `Step::pair_checks` now counts pairs handed to
 the coarse check, not interval comparisons. The moving time-of-impact
-planner is unchanged and still scans all pairs. The flag defaults to
-false; this does not add GPU support or make simultaneous contacts
+planner is unchanged and still scans all pairs unless its separate index is enabled. The original profile used an opt-in flag; this does not add GPU support or make simultaneous contacts
 independent of insertion order.
 
 Run the `black_2d_contact_gather_tests` executable normally for parity.
@@ -188,8 +187,8 @@ limits, and scenes near the coordinate bound. This compares algorithms
 With `sorted_contact_gather` enabled, set
 `contact_gather_axis = ContactGatherAxis::adaptive` to sort on the axis
 where body centers span the widest range (x on ties). Worlds with at most
-eight bodies use the all-pairs loop instead. The fixed-x and default
-all-pairs paths remain available. Axis selection is recomputed for each
+eight bodies use the all-pairs loop instead. The fixed-x and explicit
+all-pairs reference paths remain available. Axis selection is recomputed for each
 gather; it is a cheap heuristic, not a guarantee of choosing the axis with
 fewer overlaps. The eight-body cutoff is a small-world policy, not a tuned
 hardware threshold. The time-of-impact planner is still unchanged.
@@ -579,3 +578,18 @@ cannot be certified. No budget or default changes.
   continuously at the wall. All 416 dense diagnostic rows match H-031.
   This is narrow correctness coverage, not a penetration solver or
   a performance change.
+
+
+### December 29, 2026: adaptive gather is the default
+
+The qualified adaptive-axis policy now ships as the default in the bounded
+rotating CPU world, with brute force retained as an explicit reference.
+A new default-versus-reference test runs 96 separated vertically aligned
+bodies over 120 fixed ticks (four substeps each). The reference visits
+2,188,800 pairs; the adaptive path visits zero after interval rejection.
+All poses, advancement and contact state match exactly within the build.
+This is a sparse-workload pair-visit count, not a timing or universal speedup.
+Dense overlap can still be quadratic; the separate moving CCD planner and
+GPU support are not changed. The default capacity now uses the existing
+96-body bound, with explicit failure diagnostics and configurable smaller
+limits. See [rotating contacts](rigid_contacts2d.md).

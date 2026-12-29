@@ -98,21 +98,27 @@
       "scope": "Compiled shader bytecode size; not a frame-time estimate"
     },
     {
+      "label": "2D sparse default broad phase",
+      "value": "0 / 2,188,800",
+      "detail": "Adaptive versus all-pairs reference: 96 vertically spaced bodies, 120 ticks × four substeps; identical poses, advancement and no contacts. Pair visits after interval rejection, not timing or dense-scene guarantee.",
+      "scope": "Standalone CPU deterministic regression, Dec 29"
+    },
+    {
       "label": "Tracked source tree",
-      "value": "2,951 files / 125.80 MB",
-      "detail": "125,800,105 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
+      "value": "2,951 files / 125.81 MB",
+      "detail": "125,813,307 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
       "scope": "Exact publication Git tree"
     },
     {
       "label": "Physical text lines",
-      "value": "572,916",
-      "detail": "335,652 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC.",
+      "value": "573,133",
+      "detail": "335,806 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC.",
       "scope": "Exact source tree classification"
     },
     {
       "label": "Markdown documentation",
       "value": "696 files",
-      "detail": "43,130 physical Markdown lines including tracked wiki.",
+      "detail": "43,187 physical Markdown lines including tracked wiki.",
       "scope": "Exact publication Git tree"
     }
   ]

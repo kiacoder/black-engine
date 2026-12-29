@@ -36,6 +36,24 @@ substep. The solver rejects an out-of-range step without publishing partially
 updated bodies. World operations are single-threaded; stable API/ABI and
 cross-compiler bitwise determinism are not assumed.
 
+### Body creation and default capacity (2026-12-29)
+
+The default world accepts 96 bodies, the current supported upper bound.
+Smaller authored capacities still work and preallocate their own bounded solver
+storage; the higher default reserves more pair/contact storage. Use
+`world.create_checked(box, material)` for a result containing an optional ID
+and `CreateError`. A caller can distinguish capacity exhaustion, ID exhaustion,
+invalid box data, motion on a static body, invalid friction and invalid
+restitution with `create_error_message(result.error)`. Failed creation does
+not consume an ID or alter existing bodies or published contacts. The legacy
+`create` API still returns an optional ID. `size()` and `capacity()` make
+admission limits observable. This is not unbounded world support.
+
+The default broad phase uses the adaptive sorted contact gather when there are
+more than eight bodies. The original all-pairs reference is selectable with
+`Config::sorted_contact_gather = false`. Contact solver ordering and the
+separate experimental moving-CCD policy are unchanged.
+
 ## Verify
 
 The independent Angular and rotating-world suites cover analytic mass/inertia
