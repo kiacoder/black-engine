@@ -1,4 +1,5 @@
 #include "black_echo_wasapi.h"
+#include "black_echo_spatial.h"
 
 #include <algorithm>
 #include <array>
@@ -130,13 +131,69 @@ int Continuous() {
     std::cout << "PASS: continuous owner-thread playback with concurrent game controls\n";
     return 0;
 }
+int SpatialDevice() {
+    constexpr std::uint32_t rate=48000;
+    std::array<float,rate/10> clip{};
+    for (std::size_t i=0;i<clip.size();++i)
+        clip[i]=static_cast<float>(0.025*std::sin(2.0*std::numbers::pi_v<double>*440.0*double(i)/rate));
+    ValidatedPcmClipV1 token;
+    MixerV1 mixer;
+    AudioControlV1 control;
+    PreparedSpatialListenerV1 listener;
+    SpatialEmitterV1 emitter;
+    emitter.loop=true;
+    emitter.farDistance=8;
+    if (!ValidatePcmClipV1({clip,rate,PcmChannelsV1::Mono},token) ||
+        !mixer.Prepare(rate,4) || !PrepareSpatialListenerV1({},listener)) return 1;
+    WasapiPlaybackV1 result;
+    std::atomic<bool> done{false};
+    std::thread owner([&]{
+        result=StreamWasapiV1(mixer,control);
+        done.store(true,std::memory_order_release);
+    });
+    using namespace std::chrono_literals;
+    const auto readyDeadline=std::chrono::steady_clock::now()+3s;
+    while (!control.StreamRunning() && !done.load(std::memory_order_acquire) &&
+           std::chrono::steady_clock::now()<readyDeadline) std::this_thread::sleep_for(5ms);
+    bool accepted=control.StreamRunning();
+    constexpr std::uint32_t updates=12;
+    if (accepted) {
+        for (std::uint32_t i=0;i<=updates;++i) {
+            // Left-to-right arc, with an increasing distance on its second half.
+            const double a=std::numbers::pi_v<double>*(double(i)/updates-.5);
+            const double distance=1.0+3.0*std::max(0.0,double(i)/updates-.5);
+            emitter.position={float(distance*std::sin(a)),0,float(-distance*std::cos(a))};
+            SpatialEvaluationV1 value{};
+            accepted=EvaluateSpatialEmitterV1(listener,emitter,value) && accepted;
+            accepted=(i==0 ? control.TryStart(0,token,value.voice) :
+                      control.TrySetParams(0,value.voice)) && accepted;
+            std::this_thread::sleep_for(65ms);
+        }
+        accepted=control.TryStop(0) && accepted;
+        std::this_thread::sleep_for(90ms);
+    }
+    control.RequestStop();
+    owner.join();
+    std::cout << "spatial stage=" << WasapiStageNameV1(result.stage)
+              << " frames=" << result.submittedFrames << " commands="
+              << result.commandsApplied << '/' << result.commandsRejected
+              << " stopped=" << result.stoppedByRequest << " drained=" << result.drained << '\n';
+    if (result.endpointUnavailable) return 77;
+    if (!accepted || !result || !result.stoppedByRequest ||
+        result.commandsApplied!=updates+2 || result.commandsRejected!=0 ||
+        result.submittedFrames<rate/2 || result.mixedFrames!=result.submittedFrames ||
+        control.StreamRunning() || mixer.ActiveVoiceCount()!=0) return 1;
+    std::cout << "PASS: moving mono emitter, positional voice controls, real shared output\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--device") return Device(48000);
     if (argc == 2 && std::string_view(argv[1]) == "--device-44100") return Device(44100);
     if (argc == 2 && std::string_view(argv[1]) == "--continuous") return Continuous();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous]\n"; return 2; }
+    if (argc == 2 && std::string_view(argv[1]) == "--spatial") return SpatialDevice();
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

@@ -450,3 +450,21 @@ drain successful. Both finite rates rechecked. Hosted TSan includes audio CPU
 tests with instrumentation evidence. The queue is single-producer/single-
 consumer; caller owns thread and clip lifetime. No acoustic, low-latency,
 device hotplug, scene integration or GPU performance claim.
+
+
+## Black Echo positional stereo reference (2026-12-29)
+
+Published continuous playback at 21a446a after prior 80ed817 Windows
+workflow succeeded (10/11 hosted, interchange still running at publication).
+Added listener basis preparation and point-emitter evaluation, robust finite
+double distance, near-radius center continuity, inverse-distance smooth finite
+cutoff and opt-in equal-power mono panning; legacy linear balance remains the
+default. One validation contract drives mixer, queue and spatial result. Native
+and CPU-only Windows passed 2/2 CTests, 4,459 CPU mixer/control/spatial checks
+plus 10 WASAPI contract checks. Strict GCC exception-disabled, ASan/UBSan and
+TSan passed. Geometry-independent 721-angle energy oracle and 221-distance
+monotonic checks. Actual Windows moving-emitter output 55,392 frames drained,
+14 controls applied/0 rejected. No acoustic capture, HRTF, elevation or
+front/back binaural cues, scene integration, sample smoothing, Doppler,
+occlusion or GPU qualification. Hosted TSan instrumentation includes spatial
+source. Next: smooth source/control changes, Doppler and geometric propagation.

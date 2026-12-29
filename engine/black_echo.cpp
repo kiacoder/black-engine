@@ -6,14 +6,15 @@
 #include <limits>
 
 namespace black::echo {
-namespace {
 
-bool ValidParams(VoiceParamsV1 params) noexcept {
+bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept {
     return std::isfinite(params.gain) && params.gain >= 0.0f &&
            params.gain <= kMaxVoiceGainV1 && std::isfinite(params.pan) &&
-           params.pan >= -1.0f && params.pan <= 1.0f;
+           params.pan >= -1.0f && params.pan <= 1.0f &&
+           (params.panLaw == PanLawV1::LinearBalance || params.panLaw == PanLawV1::EqualPower);
 }
 
+namespace {
 std::size_t ChannelCount(PcmChannelsV1 channels) noexcept {
     switch (channels) {
         case PcmChannelsV1::Mono: return 1;
@@ -42,8 +43,13 @@ bool MixerV1::Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcep
 }
 
 void MixerV1::ApplyParams(Voice& voice, VoiceParamsV1 params) noexcept {
-    voice.leftGain = params.gain * (params.pan > 0.0f ? 1.0f - params.pan : 1.0f);
-    voice.rightGain = params.gain * (params.pan < 0.0f ? 1.0f + params.pan : 1.0f);
+    if (params.panLaw == PanLawV1::EqualPower) {
+        voice.leftGain = params.gain * std::sqrt(0.5f * (1.0f - params.pan));
+        voice.rightGain = params.gain * std::sqrt(0.5f * (1.0f + params.pan));
+    } else {
+        voice.leftGain = params.gain * (params.pan > 0.0f ? 1.0f - params.pan : 1.0f);
+        voice.rightGain = params.gain * (params.pan < 0.0f ? 1.0f + params.pan : 1.0f);
+    }
     voice.loop = params.loop;
 }
 
@@ -84,7 +90,7 @@ void MixerV1::PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoicePar
 
 bool MixerV1::Start(PcmClipViewV1 clip, VoiceParamsV1 params,
                     VoiceHandleV1& handle) noexcept {
-    if (capacity_ == 0 || clip.sampleRate != sampleRate_ || !ValidParams(params)) return false;
+    if (capacity_ == 0 || clip.sampleRate != sampleRate_ || !IsValidVoiceParamsV1(params)) return false;
     const auto slot = FindFreeSlot();
     if (slot == capacity_) return false;
     ValidatedPcmClipV1 validated;
@@ -95,7 +101,7 @@ bool MixerV1::Start(PcmClipViewV1 clip, VoiceParamsV1 params,
 
 bool MixerV1::StartValidated(ValidatedPcmClipV1 clip, VoiceParamsV1 params,
                              VoiceHandleV1& handle) noexcept {
-    if (capacity_ == 0 || !clip || clip.SampleRate() != sampleRate_ || !ValidParams(params)) return false;
+    if (capacity_ == 0 || !clip || clip.SampleRate() != sampleRate_ || !IsValidVoiceParamsV1(params)) return false;
     const auto slot = FindFreeSlot();
     if (slot == capacity_) return false;
     PublishVoice(slot, clip, params, handle);
@@ -108,7 +114,7 @@ bool MixerV1::IsActive(VoiceHandleV1 handle) const noexcept {
 }
 
 bool MixerV1::SetParams(VoiceHandleV1 handle, VoiceParamsV1 params) noexcept {
-    if (!IsActive(handle) || !ValidParams(params)) return false;
+    if (!IsActive(handle) || !IsValidVoiceParamsV1(params)) return false;
     ApplyParams(voices_[handle.slot], params);
     return true;
 }

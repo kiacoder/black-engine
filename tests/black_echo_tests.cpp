@@ -1,5 +1,7 @@
 #include "black_echo.h"
 #include "black_echo_control.h"
+#include "black_echo_spatial.h"
+#include <numbers>
 #include <chrono>
 #include <thread>
 
@@ -329,6 +331,114 @@ void ConcurrentControlQueue() {
     producer.join();
     CHECK(applied==3*repeats && rejected==0 && mixer.ActiveVoiceCount()==0);
 }
+void SpatialPositionAndEnergy() {
+    PreparedSpatialListenerV1 listener;
+    SpatialEvaluationV1 value;
+    SpatialEmitterV1 emitter;
+    emitter.nearDistance=1;
+    emitter.farDistance=21;
+    CHECK(!listener && !EvaluateSpatialEmitterV1(listener,emitter,value));
+    CHECK(PrepareSpatialListenerV1({},listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value));
+    CHECK(value.distance==0 && value.attenuation==1 && value.voice.pan==0 &&
+          value.voice.panLaw==PanLawV1::EqualPower);
+    emitter.position={1,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==1);
+    emitter.position={-1,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==-1);
+    for (const black::math::Vec3 p : {black::math::Vec3{0,0,-1}, black::math::Vec3{0,0,1}, black::math::Vec3{0,1,0}}) {
+        emitter.position=p;
+        CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==0);
+    }
+    emitter.position={.001f,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && std::abs(value.voice.pan-.001f)<1e-6f);
+    CHECK(PrepareSpatialListenerV1({{10,0,2},{2,0,0},{0,8,0}},listener));
+    emitter.position={10,0,3};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==1);
+    emitter.position={10,0,1};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==-1);
+
+    // Every ordinary azimuth from a stationary listener, with an independent
+    // equal-power mono channel-energy oracle through actual mixer output.
+    CHECK(PrepareSpatialListenerV1({},listener));
+    MixerV1 mixer;
+    CHECK(mixer.Prepare(kRate,2));
+    constexpr std::array<float,1> mono{.25f};
+    VoiceHandleV1 voice{};
+    CHECK(mixer.Start(Mono(mono),{1,0,true},voice));
+    emitter.loop=true;
+    for (int i=0;i<=720;++i) {
+        const double a=std::numbers::pi_v<double>*double(i)/360.0;
+        emitter.position={float(std::sin(a)),0,float(-std::cos(a))};
+        CHECK(EvaluateSpatialEmitterV1(listener,emitter,value));
+        CHECK(std::abs(double(value.voice.pan)-std::sin(a))<2e-6 && std::abs(value.attenuation-1)<2e-6);
+        CHECK(mixer.SetParams(voice,value.voice));
+        std::array<float,2> out{};
+        CHECK(mixer.Render(out));
+        CHECK(std::abs(double(out[0])*out[0]+double(out[1])*out[1]-.0625)<2e-7);
+    }
+
+    // Distance ramp and exact cutoff. Check the independent analytical curve
+    // at a point then all samples for monotonic energy.
+    emitter.position={11,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) &&
+          std::abs(value.attenuation-(.5f/11.0f))<1e-7f);
+    float previous=1;
+    for (int i=0;i<=220;++i) {
+        emitter.position={float(i)*.1f,0,0};
+        CHECK(EvaluateSpatialEmitterV1(listener,emitter,value));
+        CHECK(value.attenuation<=previous && value.attenuation>=0);
+        previous=value.attenuation;
+    }
+    CHECK(value.attenuation==0 && value.voice.gain==0);
+    // With no inverse-distance term, the smooth finite fade still applies.
+    emitter.position={11,0,0}; emitter.rolloff=0;
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.attenuation==.5f);
+    emitter.rolloff=1;
+    const auto kept=value;
+    emitter.farDistance=emitter.nearDistance;
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,value) && value.distance==kept.distance);
+    emitter.farDistance=21;
+    const float nan=std::numeric_limits<float>::quiet_NaN(),inf=std::numeric_limits<float>::infinity();
+    emitter.position={nan,0,0};
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.gain==kept.voice.gain);
+    emitter.position={0,0,1}; emitter.gain=inf;
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==kept.voice.pan);
+    emitter.gain=1;
+    CHECK(!PrepareSpatialListenerV1({{},{0,0,0},{0,1,0}},listener));
+    CHECK(!PrepareSpatialListenerV1({{},{0,0,-1},{0,0,1}},listener));
+    CHECK(!PrepareSpatialListenerV1({{},{0,0,-1},{1e-8f,0,1}},listener));
+    CHECK(!PrepareSpatialListenerV1({{inf,0,0},{0,0,-1},{0,1,0}},listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && value.voice.pan==0);
+    // Finite float-world endpoints can have a distance beyond float range.
+    const float high=(std::numeric_limits<float>::max)();
+    CHECK(PrepareSpatialListenerV1({{-high,0,0},{0,0,-high},{0,high,0}},listener));
+    emitter.position={high,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && std::isfinite(value.distance) &&
+          value.distance>double(high) && value.attenuation==0 && value.voice.pan==1);
+    // Queue consumes the same parameters; legacy linear defaults are unchanged.
+    CHECK(PrepareSpatialListenerV1({},listener));
+    emitter.position={1,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value));
+    ValidatedPcmClipV1 clip;
+    CHECK(ValidatePcmClipV1(Mono(mono),clip));
+    AudioControlV1 control;
+    mixer.StopAll();
+    CHECK(control.TryStart(0,clip,value.voice));
+    auto receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1 && receipt.rejected==0);
+    std::array<float,2> out{};
+    CHECK((mixer.Render(out) && out==std::array<float,2>{0,.25f}));
+    emitter.position={-1,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,value) && control.TrySetParams(0,value.voice));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1 && receipt.rejected==0);
+    CHECK((mixer.Render(out) && out==std::array<float,2>{.25f,0}));
+    auto invalid=value.voice;invalid.panLaw=static_cast<PanLawV1>(0xff);
+    CHECK(!IsValidVoiceParamsV1(invalid) && !control.TrySetParams(0,invalid));
+    CHECK(!mixer.Start(Mono(mono),invalid,voice));
+    CHECK((mixer.Render(out) && out==std::array<float,2>{.25f,0}));
+}
 } // namespace
 
 int main() {
@@ -340,6 +450,7 @@ int main() {
     FiniteAndBounded();
     ControlQueue();
     ConcurrentControlQueue();
+    SpatialPositionAndEnergy();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

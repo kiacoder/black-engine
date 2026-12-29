@@ -1,14 +1,9 @@
 #include "black_echo_control.h"
-#include <cmath>
 
 namespace black::echo {
 namespace {
 static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
 static_assert(std::atomic<bool>::is_always_lock_free);
-bool Valid(VoiceParamsV1 p) noexcept {
-    return std::isfinite(p.gain) && p.gain >= 0 && p.gain <= kMaxVoiceGainV1 &&
-           std::isfinite(p.pan) && p.pan >= -1 && p.pan <= 1;
-}
 } // namespace
 
 bool AudioControlV1::Push(Command command) noexcept {
@@ -21,10 +16,10 @@ bool AudioControlV1::Push(Command command) noexcept {
     return true;
 }
 bool AudioControlV1::TryStart(std::uint32_t id, ValidatedPcmClipV1 clip, VoiceParamsV1 params) noexcept {
-    return id < kMaxVoicesV1 && clip && Valid(params) && Push({Kind::Start,id,clip,params});
+    return id < kMaxVoicesV1 && clip && IsValidVoiceParamsV1(params) && Push({Kind::Start,id,clip,params});
 }
 bool AudioControlV1::TrySetParams(std::uint32_t id, VoiceParamsV1 params) noexcept {
-    return id < kMaxVoicesV1 && Valid(params) && Push({Kind::Params,id,{},params});
+    return id < kMaxVoicesV1 && IsValidVoiceParamsV1(params) && Push({Kind::Params,id,{},params});
 }
 bool AudioControlV1::TryStop(std::uint32_t id) noexcept {
     return id < kMaxVoicesV1 && Push({Kind::Stop,id,{},{}});

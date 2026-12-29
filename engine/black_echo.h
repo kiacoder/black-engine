@@ -41,11 +41,16 @@ private:
 };
 [[nodiscard]] bool ValidatePcmClipV1(PcmClipViewV1 clip, ValidatedPcmClipV1& output) noexcept;
 
+enum class PanLawV1 : std::uint8_t { LinearBalance, EqualPower };
 struct VoiceParamsV1 {
     float gain = 1.0f; // [0, kMaxVoiceGainV1]
-    float pan = 0.0f;  // [-1, +1], linear channel balance (center preserves gain)
+    float pan = 0.0f;  // [-1, +1]
     bool loop = false; // entire clip
+    // Legacy default preserves each channel's gain at center. EqualPower
+    // conserves summed squared mono gains (no HRTF or stereo downmix).
+    PanLawV1 panLaw = PanLawV1::LinearBalance;
 };
+[[nodiscard]] bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept;
 
 // Handles belong to the issuing mixer. Finished/stopped/prepared-away handles
 // cannot refer to a subsequently started voice in the same slot.

@@ -17,7 +17,7 @@ endif()
 include(CTest)
 # Black Echo is a device-independent CPU subsystem, available in both
 # native and portable configurations without an audio SDK.
-add_library(black_echo STATIC engine/black_echo.cpp engine/black_echo_control.cpp)
+add_library(black_echo STATIC engine/black_echo.cpp engine/black_echo_control.cpp engine/black_echo_spatial.cpp)
 target_compile_features(black_echo PUBLIC cxx_std_23)
 target_include_directories(black_echo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_echo PROPERTIES CXX_EXTENSIONS OFF)

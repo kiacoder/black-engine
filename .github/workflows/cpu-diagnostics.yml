@@ -54,7 +54,7 @@ jobs:
           entries = json.loads(Path("build-cpu-tsan/compile_commands.json").read_text())
           required = {"black_mesh_page_reader_tests.cpp", "black_mesh_page_reader.cpp",
                       "material_asset_tests.cpp", "black_echo_tests.cpp",
-                      "black_echo.cpp", "black_echo_control.cpp"}
+                      "black_echo.cpp", "black_echo_control.cpp", "black_echo_spatial.cpp"}
           for name in sorted(required):
               matches = [e for e in entries if Path(e["file"]).name == name]
               if not matches or any("-fsanitize=thread" not in e["command"].split() for e in matches):

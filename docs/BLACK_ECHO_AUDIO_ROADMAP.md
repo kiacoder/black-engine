@@ -129,9 +129,44 @@ with three game-thread start/gain-pan/stop commands applied, zero rejected, and
 a successful stop. The finite 48 and 44.1 kHz endpoint smoke tests also passed.
 No acoustic capture or subjective sound quality claim.
 
+## Positional stereo reference: listener and mono emitters
+
+`PrepareSpatialListenerV1` prepares the normalized right vector once per
+listener update in Black Engine's right-handed coordinate system (+Y up,
+-Z forward at rest). Arbitrary finite axis magnitudes are accepted; zero,
+nearly parallel, or nonfinite axes fail without replacing the prior listener.
+`EvaluateSpatialEmitterV1` evaluates distance, signed direction and a
+finite-range attenuation curve in double precision before narrowing ordinary
+voice gains. Inside the near radius, gain remains at full amplitude and pan
+centers continuously when the source crosses the listener. Between near/far,
+gain is inverse-distance rolloff multiplied by a smooth finite-range fade; at
+the far radius it is exactly zero. Nonfinite coordinates, invalid radii or
+parameters are rejected transactionally.
+
+A new opt-in equal-power mono pan law conserves squared channel gain:
+L = gain × sqrt((1-pan)/2), R = gain × sqrt((1+pan)/2). The previous
+linear-balance law is still the default, with exact legacy test behavior.
+Both direct mixer and SPSC queue validate the same parameters; updated
+spatial values are ordinary VoiceParamsV1 and can be sent from a game
+producer. This basic stereo model represents horizontal direction and
+distance, not perceptual front/back/elevation or HRTF. No sample-rate pitch,
+gain ramp, occlusion, reflections, room reverb or scene binding is claimed.
+
+Native and CPU-only Windows builds passed 2/2 CTests (4,459 mixer/control/spatial
+checks and 10 WASAPI contract checks). Strict GCC exception-disabled, ASan/UBSan
+and TSan passed. Tests include 721 azimuth angles with an independent channel
+energy oracle, 221 distance samples and exact cutoff, listener rotation,
+near-center continuity, extreme finite coordinates, transactional invalid
+requests and actual mixer/queue left-right parity. Opt-in diagnostic:
+`.\build\Release\black_echo_wasapi_tests.exe --spatial` moved a low-amplitude
+mono tone left to right with changing distance on a real Windows shared
+endpoint, submitting and draining 55,392 frames with 14 accepted controls,
+zero rejected. No acoustic capture or subjective localization/quality claim.
+
 ## Status
 
-Finite and continuous Windows output plus bounded game controls are implemented.
-Automatic device recovery, asset decoding/streaming, smoothing, engine scene
-integration, Linux/browser device output, positional audio, HRTF, reverberation,
-acoustic reflection and GPU propagation remain separate milestones.
+Finite/continuous Windows output, bounded game controls and basic spatial
+stereo are implemented. Automatic device recovery, asset decoding/streaming,
+smoothing and Doppler, engine scene integration, Linux/browser device output,
+HRTF, reverberation, acoustic reflection and GPU propagation remain separate
+milestones.
