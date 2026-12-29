@@ -6,7 +6,7 @@ Public app booleans accept 0 or 1; unset preserves the default. Unknown/invalid 
 
 Use the portable launcher to list or dry-run profiles, and this tool with --check to detect drift. No command here installs dependencies or launches a renderer.
 
-**124 referenced variable names.**
+**125 referenced variable names.**
 
 | Name | Contract / scope | Source references |
 | --- | --- | --- |
@@ -41,6 +41,8 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_DISABLE_GPU_PAGE_REQUESTS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_DISABLE_GPU_TIMESTAMPS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_DISABLE_INDIRECT_DISPATCH` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
+| `BLACK_ENGINE_EDITOR_LEGACY_BATCHES` | Implementation/research setting; consult referenced source; not a supported public option by default | `apps/engine/main.cpp` |
+| `BLACK_ENGINE_EDITOR_PROP_BATCH_V1` | Implementation/research setting; consult referenced source; not a supported public option by default | `apps/engine/main.cpp` |
 | `BLACK_ENGINE_FAST_GEOMETRY_BUILD` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_FONT` | explicit regular font path/name; invalid override rejected by font helper | `tools/portable_font.py` |
 | `BLACK_ENGINE_FONT_BOLD` | explicit bold font path/name, regular override fallback | `tools/portable_font.py` |
@@ -98,7 +100,6 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_PBR_WORK_SKIP` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_REDUCED_MOTION` | 0 or 1; validated at app startup | `apps/engine/main.cpp` |
 | `BLACK_ENGINE_SHARED_INSTANCE_GEOMETRY` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
-| `BLACK_ENGINE_SOURCE_DIR` | Build-time test fixture definition only; no longer embedded as an application runtime fallback (Dec 28) | `CMakeLists.txt` test targets |
 | `BLACK_ENGINE_SPARSE_GEOMETRY_REFIT` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_SUN_SHADOWS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_SUN_SHADOW_ADAPTIVE_ATLAS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |

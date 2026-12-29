@@ -19,8 +19,8 @@
 | Public playable preview | 201.44 MB ZIP | 20,498,944-byte engine executable; entire ZIP 201,440,726 bytes. Earlier Dec 25 release, not the current editor. Verified published archive, Dec 25. |
 | GPU-driven shared geometry | 10,485,760 triangles | 32,768 source triangles × 320 instances in bounded shared-static workload; not unique geometry or measured scene FPS. Earlier controlled renderer benchmark. |
 | V5 unchanged save chunk reuse | 435/435 chunks | Latest measured full encode 6,646.14 ms and resave 7,593.28 ms; reuse did not make this run faster. Exact output preserved. Merged source, CPU with editor open; one run. |
-| Tracked source tree | 2,945 files / 125.43 MB | 125,428,009 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 570,866 | 333,683 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 695 files | 43,035 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| Tracked source tree | 2,945 files / 125.43 MB | 125,428,178 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
+| Physical text lines | 570,867 | 333,683 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
+| Markdown documentation | 695 files | 43,036 physical Markdown lines including tracked wiki. Exact publication Git tree. |
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).
