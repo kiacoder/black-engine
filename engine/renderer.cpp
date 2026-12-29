@@ -18,6 +18,7 @@
 #include "black_mesh_virtual_geometry_runtime.h"
 #include "black_mesh_page_skin.h"
 #include "render_animated_page_culling.h"
+#include "render_shadow_caster_identity.h"
 #include <numeric>
 #include "black_mesh_hzb_gpu.h"
 #include "env.h"
@@ -930,6 +931,7 @@ struct Renderer::Impl {
     std::uint64_t renderedLightingRevision = 0;
     std::uint64_t renderedAtmosphereRevision = 0;
     std::uint64_t renderedWeatherRevision_ = 0;
+    std::uint64_t renderedBakedSkyRevision_ = 0;
     std::uint64_t renderGeometryRevision_ = 1;
     std::uint64_t renderedTransformRevision = 0;
     // Map of entity slot index -> index inside geometryBatches_ for O(dirty) refresh (§4.16).
@@ -1122,6 +1124,82 @@ struct Renderer::Impl {
     rhi::ApiVersion d3dGeneration = {12, 0}; // v1.5 D3D generation selector
     bool vsync = true; // v1.5 vsync preference, applied at Initialize
     bool verificationReadbackEnabled = false;
+    bool editorFrameCompletion_ = false;
+    bool editorDepthCapture_=true,editorShadowBindingReuse_=true;
+    EditorViewportModeV1 editorViewportMode_=EditorViewportModeV1::Rendered;
+    rhi::PipelineHandle editorVertexColorPipeline_{},editorWireframePipeline_{};
+    std::vector<EntityHandle> editorHiddenEntities_;
+    std::uint64_t editorHiddenScene_=0,editorHiddenRevision_=0,renderedEditorHiddenRevision_=0;
+    std::size_t renderedSceneLiveCount_=0;
+
+    static bool EditorEntityLess(EntityHandle a,EntityHandle b) noexcept {
+        return a.index<b.index||(a.index==b.index&&a.generation<b.generation);
+    }
+    bool EditorOverrideSupported() const noexcept {
+        return initialized&&device&&editorFrameCompletion_&&
+            !offscreenReplay_&&!replayToneTargetEnabled_&&!gpuDrivenSupported&&
+            device->SupportsCompletionWait()&&
+            (device->BackendName()=="Direct3D 12"||device->Api()==rhi::Api::Vulkan)&&
+            gpuSkinBindings_.empty()&&streamedSkins_.empty()&&streamingBindings_.empty()&&
+            !giFloorMaterial_&&giSurfaceGroups_.empty()&&giWorldField_.empty()&&
+            !giRegionEnabled_&&giLiveSnapshot_.empty();
+    }
+    bool EditorIsHidden(const Scene& scene,EntityHandle entity) const noexcept {
+        return editorHiddenScene_==scene.IdentityV1()&&
+            std::binary_search(editorHiddenEntities_.begin(),editorHiddenEntities_.end(),entity,EditorEntityLess);
+    }
+    bool EditorHiddenSlot(const Scene& scene,std::uint32_t slot) const noexcept {
+        if(editorHiddenScene_!=scene.IdentityV1())return false;
+        const auto it=std::lower_bound(editorHiddenEntities_.begin(),editorHiddenEntities_.end(),
+            EntityHandle{slot,0},EditorEntityLess);
+        return it!=editorHiddenEntities_.end()&&it->index==slot&&scene.IsAlive(*it);
+    }
+    void InvalidateEditorDisplay() noexcept {
+        editorDepthFrame_={};
+        temporalHasPrevious_=false;
+        aerialCacheCandidate_=aerialCacheValid_=false;
+        aerialDepthStable_=aerialDepthAge_=0;
+        planetaryFrameValid_=false;
+    }
+    bool SetEditorViewportModeV1(EditorViewportModeV1 mode){
+        if(mode!=EditorViewportModeV1::Rendered&&mode!=EditorViewportModeV1::VertexColor&&
+           mode!=EditorViewportModeV1::Wireframe)return false;
+        if(mode==editorViewportMode_)return true;
+        if(mode!=EditorViewportModeV1::Rendered){
+            if(!EditorOverrideSupported())return false;
+            const bool wireframe=mode==EditorViewportModeV1::Wireframe;
+            if(wireframe&&!device->SupportsWireframeRasterV1())return false;
+            auto& target=wireframe?editorWireframePipeline_:editorVertexColorPipeline_;
+            if(!target){
+                auto desc=baseGraphicsPipelineDesc_;
+                desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA8_Unorm;
+                desc.fillModeV1=wireframe?rhi::GraphicsFillModeV1::Wireframe:rhi::GraphicsFillModeV1::Solid;
+                const auto next=device->CreatePipeline(desc);
+                if(!next)return Fail("Editor display pipeline: "+device->LastError());
+                target=next;
+            }
+        }
+        editorViewportMode_=mode;InvalidateEditorDisplay();return true;
+    }
+    bool SetEditorHiddenEntitiesV1(const Scene& scene,std::span<const EntityHandle> hidden){
+        if(hidden.size()>65536u||(!hidden.empty()&&!EditorOverrideSupported()))return false;
+        try{
+            std::vector<EntityHandle> next(hidden.begin(),hidden.end());
+            for(auto entity:next)if(!scene.IsAlive(entity))return false;
+            std::sort(next.begin(),next.end(),EditorEntityLess);
+            next.erase(std::unique(next.begin(),next.end()),next.end());
+            const std::uint64_t identity=next.empty()?0:scene.IdentityV1();
+            if(identity==editorHiddenScene_&&next==editorHiddenEntities_)return true;
+            if(editorHiddenRevision_==UINT64_MAX)return false;
+            editorHiddenEntities_.swap(next);editorHiddenScene_=identity;++editorHiddenRevision_;
+            InvalidateEditorDisplay();return true;
+        }catch(const std::bad_alloc&){return false;}
+    }
+    std::uint64_t editorShadowMatrixWrites_=0,editorShadowMatrixReuses_=0,editorShadowBufferReuses_=0;
+    rhi::BufferHandle editorDepthBuffer_{};
+    std::uint64_t editorDepthBytes_=0;
+    std::shared_ptr<std::vector<float>> editorDepthStorage_,editorDepthSpare_;
+    EditorDepthFrameV1 editorDepthFrame_{};
     bool replayWarmupWait_=false,replayWarmupLutOnly_=false;
     unsigned replayPrePresentDelayMs_=0,replayPostPresentDelayMs_=0;
     ReplayReadbackModeV1 replayReadbackMode_=ReplayReadbackModeV1::Both;
@@ -3684,6 +3762,7 @@ void main() {
         return true;
     }
     bool PrepareSunShadowFrame(const Scene& scene){
+        editorShadowMatrixWrites_=editorShadowMatrixReuses_=editorShadowBufferReuses_=0;
         shadowRangeTests_=shadowRangesRejected_=shadowRangeTriangles_=shadowRangeOmitted_=0;
         shadowBoundsTests_=shadowBulkRejected_=shadowBulkAccepted_=shadowAdaptiveFlatLeaves_=0;
         shadowBridgedTriangles_=shadowBridgedGaps_=0;
@@ -3711,7 +3790,10 @@ void main() {
         // Only inputs to depth generation enter the key. Camera, local
         // lighting, exposure and positive sun intensity changes do not.
         // Scene mesh owners are immutable under the existing Scene contract.
-        sunShadowActive_=!geometryBatches.empty()&&scene.LightingV1().sun.enabled&&activeDirectionalLight_.illuminanceLux>0;
+        const bool hasCaster=std::any_of(geometryBatches.begin(),geometryBatches.end(),[&](const auto& batch){
+            return !(nativeHorizonProfile_&&batch.sourceMesh&&batch.sourceMesh->material&&batch.sourceMesh->material->nativeThinGlassV1);
+        });
+        sunShadowActive_=hasCaster&&scene.LightingV1().sun.enabled&&activeDirectionalLight_.illuminanceLux>0;
         sunShadowPendingKey_={scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision(),
             scene.TransformRevision(),scene.LodRevision(),renderGeometryRevision_,
             activeDirectionalLight_.directionToLight,sunShadowActive_};
@@ -3782,7 +3864,7 @@ void main() {
                 return Fail("Shadow world must be affine");
             horizon::ShadowBoundsV1 casterBounds{};
             bool casterAny=false;
-            const std::uint64_t casterId=((std::uint64_t(batch.entity.generation)<<32)|batch.entity.index)+1;
+            const std::uint64_t casterId=render::ShadowCasterIdV1(batch.entity);
             std::uint64_t revision=1;
             if(priorClipmap){
                 auto found=sunClipmapCommittedCasters_.find(casterId);
@@ -4173,21 +4255,51 @@ void main() {
                     return Fail(device->LastError());
                 auto activePipeline=sunShadowPipeline_;
                 device->SetPipeline(cmd,activePipeline);
+                // Each page and each root/pipeline change starts fresh. Many
+                // separately editable source mesh parts still have identical
+                // world matrices; keep their draws independent, but do not
+                // record the same constants and stream bindings repeatedly.
+                const bool reuse=editorFrameCompletion_&&editorShadowBindingReuse_;
+                bool worldBound=false;math::Mat4 lastWorld{},lastShadowMatrix{};
+                rhi::BufferHandle lastVertex{},lastIndex{};
                 if(sunShadowActive_)for(auto j:horizon::ShadowPageCastersV1(sunClipmapPlan_,i)){
-                    const auto& b=geometryBatches[j];
+                    // CSR entries index the compact caster plan, not geometryBatches:
+                    // native thin glass was excluded before planning. Resolve the
+                    // stable full entity identity through the live generation map.
+                    const auto mapped=render::ResolveShadowCasterBatchV1(sunClipmapPlan_,j,entityToBatch_,geometryBatches.size(),
+                        [&](std::uint32_t batch)noexcept{return geometryBatches[batch].entity;});
+                    if(!mapped)return Fail("Sun shadow caster identity mismatch");
+                    const auto& b=geometryBatches[*mapped];
                     if(nativeHorizonProfile_&&b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Empty)continue;
                     const bool cutout=nativeHorizonProfile_&&b.shadowMaskCoverage==horizon::ShadowMaskCoverageV1::Unresolved;
                     const auto next=cutout?sunShadowMaskPipelines_[b.materialSamplerMode&3u]:sunShadowPipeline_;
-                    if(next!=activePipeline){device->SetPipeline(cmd,next);activePipeline=next;}
+                    if(next!=activePipeline){
+                        device->SetPipeline(cmd,next);activePipeline=next;
+                        worldBound=false;lastVertex={};lastIndex={};
+                    }
                     if(cutout&&(!device->BindNormalBuffer(cmd,b.activeMesh.normals,sizeof(MeshNormal))||
                         !device->BindTexcoordBufferV1(cmd,b.activeMesh.texcoords0,sizeof(MeshTexcoord))||
                         !device->BindGraphicsTexture2DV1(cmd,3,b.materialBaseColor)||
                         !device->BindGraphicsUniformBufferV1(cmd,5,b.materialParameters)))
                         return Fail("Sun cutout shadow bindings: "+device->LastError());
-                    const auto m=math::Multiply(b.world,sunClipmapMatrices_[i]);
-                    device->SetPushConstants(cmd,m.values.data(),64);
-                    device->BindVertexBuffer(cmd,b.activeMesh.vertices,sizeof(MeshVertex));
-                    device->BindIndexBuffer(cmd,b.activeMesh.indices);
+                    math::Mat4 m{};
+                    // The range traversal also consumes this same matrix.
+                    const bool sameWorld=reuse&&worldBound&&
+                        std::memcmp(lastWorld.values.data(),b.world.values.data(),sizeof(float)*16)==0;
+                    if(sameWorld){
+                        m=lastShadowMatrix;
+                        ++editorShadowMatrixReuses_;
+                    }else{
+                        m=math::Multiply(b.world,sunClipmapMatrices_[i]);
+                        device->SetPushConstants(cmd,m.values.data(),64);
+                        lastWorld=b.world;lastShadowMatrix=m;worldBound=true;++editorShadowMatrixWrites_;
+                    }
+                    if(!reuse||lastVertex!=b.activeMesh.vertices){
+                        device->BindVertexBuffer(cmd,b.activeMesh.vertices,sizeof(MeshVertex));lastVertex=b.activeMesh.vertices;
+                    }else ++editorShadowBufferReuses_;
+                    if(!reuse||lastIndex!=b.activeMesh.indices){
+                        device->BindIndexBuffer(cmd,b.activeMesh.indices);lastIndex=b.activeMesh.indices;
+                    }else ++editorShadowBufferReuses_;
                     if(b.shadowSourceRanges&&sunShadowDepthOnly_&&nativeOrdinaryShadowEnvelopeV1_&&(!b.blackMeshLodEnabled||(nativeBlackMeshShadowSourceRanges_&&b.mesh.nativeRasterClusters))){
                         std::uint32_t first=b.activeMesh.indexCount,last=0;
                         mesh::ShadowSourceTraversalV1 stats{};
@@ -7466,6 +7578,8 @@ void main() {
             return entry.first.expired() || entry.second.expired();
         });
         auto entities = scene.Enumerate();
+        if(editorHiddenScene_==scene.IdentityV1()&&!editorHiddenEntities_.empty())
+            std::erase_if(entities,[&](const auto& e){return EditorIsHidden(scene,e.handle);});
         // Preflight the full-source fallback before creating any new GPU mesh.
         // This is a deliberate non-virtualized path until native atlas PBR is supported.
         std::uint32_t fallbackEntities=0;
@@ -7787,6 +7901,8 @@ void main() {
         instanceBufferDirty_ = true;
         instanceFullUploadNeeded_ = true;
         renderedSceneIdentity_ = scene.IdentityV1();
+        renderedSceneLiveCount_=scene.Size();
+        renderedEditorHiddenRevision_=editorHiddenRevision_;
         renderedSceneRevision = scene.Revision();
         renderedStructureRevision = scene.StructureRevision();
         renderedMeshRevision = scene.MeshRevision();
@@ -7794,6 +7910,7 @@ void main() {
         renderedLightingRevision = scene.LightingRevision();
         renderedAtmosphereRevision = scene.AtmosphereRevision();
         renderedWeatherRevision_ = scene.WeatherRevision();
+        renderedBakedSkyRevision_ = scene.BakedSkyRevisionV1();
         ++renderGeometryRevision_;
         renderedTransformRevision = scene.TransformRevision();
         nativeBlackMeshSourceFallbackEntities_=fallbackEntities;
@@ -7807,7 +7924,7 @@ void main() {
             scene.StructureRevision() != renderedStructureRevision ||
             scene.MeshRevision() != renderedMeshRevision ||
             scene.LodRevision() != renderedLodRevision ||
-            scene.Size() != geometryBatches.size())
+            scene.Size() != renderedSceneLiveCount_)
             return Fail("Transform-only refresh invalidated by scene structure or mesh change");
         // Every renderer advances its own revision cursor. A recent observer
         // touches only mutated slot indices; a lagging observer gets a complete
@@ -7818,8 +7935,10 @@ void main() {
             return Fail("Transform-only refresh has an invalid scene revision cursor");
         if (!dirtyEntityScratch_.empty()) instanceBufferDirty_ = true;
         for (const std::uint32_t entityIdx : dirtyEntityScratch_) {
-            if (entityIdx >= entityToBatch_.size() || entityToBatch_[entityIdx] == UINT32_MAX)
+            if (entityIdx >= entityToBatch_.size() || entityToBatch_[entityIdx] == UINT32_MAX){
+                if(EditorHiddenSlot(scene,entityIdx))continue;
                 return Fail("Transform-only refresh found an unmapped live slot");
+            }
             for (auto& dirtyMask : instanceRingDirtyMasks_) {
                 if (entityIdx < dirtyMask.size()) dirtyMask[entityIdx] = 1;
             }
@@ -9093,7 +9212,97 @@ void main() {
             lastError.clear();return Result::presented;
         }catch(const std::exception&){return backend("Streamed skin frame exception");}
     }
+    // Independent editor geometry pass, deliberately bypassing the normal
+    // PBR/lighting/weather graph. Both solid mode and the normal renderer
+    // consume the same reconciled immutable GPU mesh owners and transforms.
+    bool RenderEditorVertexColors(){
+        const auto shapePipeline=editorViewportMode_==EditorViewportModeV1::Wireframe
+            ? editorWireframePipeline_:editorVertexColorPipeline_;
+        if(!EditorOverrideSupported()||!shapePipeline)
+            return Fail("Editor geometry view unsupported for this scene profile");
+        const auto vp=render::SceneViewProjection(device->Api(),view,projection);
+        const std::uint32_t pitch=(width*4u+255u)&~255u;
+        const std::uint64_t bytes=std::uint64_t(pitch)*height;
+        bool capture=editorDepthCapture_&&std::uint64_t(width)*height<=6000000u&&
+            bytes<=26u*1024u*1024u;
+        if(capture){
+            try{
+                if(!editorDepthStorage_||editorDepthStorage_.use_count()!=1){
+                    if(!editorDepthSpare_||editorDepthSpare_.use_count()!=1)
+                        editorDepthSpare_=std::make_shared<std::vector<float>>();
+                    editorDepthStorage_.swap(editorDepthSpare_);
+                }
+                editorDepthStorage_->resize(static_cast<std::size_t>(bytes/4));
+            }catch(const std::bad_alloc&){capture=false;}
+            if(capture&&(!editorDepthBuffer_||editorDepthBytes_!=bytes)){
+                rhi::BufferDesc b{};b.sizeBytes=bytes;
+                b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                b.residency=rhi::MemoryResidency::Readback;
+                const auto next=device->CreateBuffer(b);
+                if(next){
+                    if(editorDepthBuffer_)device->Destroy(editorDepthBuffer_);
+                    editorDepthBuffer_=next;editorDepthBytes_=bytes;
+                }else capture=false;
+            }
+        }
+        const auto cmd=device->BeginCommandList();
+        if(!cmd)return Fail("Editor vertex-color encoder unavailable: "+device->LastError());
+        render::RecordingGuardV1 guard{device.get(),cmd,encoderRecoveryRequired_,true};
+        constexpr float background[4]={.025f,.035f,.055f,1.f};
+        if(!device->TransitionTexture(cmd,depth,rhi::TextureState::DepthAttachment)||
+           !device->BeginRenderPass(cmd,swapChain,depth,background))
+            return Fail("Editor vertex-color pass: "+device->LastError());
+        device->SetViewport(cmd,width,height);device->SetPipeline(cmd,shapePipeline);
+        device->BindInstanceBuffer(cmd,{},0);
+        rhi::BufferHandle lastVertex{},lastIndex{};
+        std::uint32_t draws=0,culled=0;
+        for(const auto& batch:geometryBatches){
+            if(!batch.mesh.vertices||!batch.mesh.indices||!batch.mesh.indexCount)continue;
+            const auto mvp=math::Multiply(batch.world,vp);
+            if(batch.boundsValid&&render::OutsideSceneClipBoundsV1(batch.boundsMinLocal,batch.boundsMaxLocal,mvp)){
+                ++culled;continue;
+            }
+            device->SetPushConstants(cmd,mvp.values.data(),64);
+            if(batch.mesh.vertices!=lastVertex){
+                device->BindVertexBuffer(cmd,batch.mesh.vertices,sizeof(MeshVertex));lastVertex=batch.mesh.vertices;
+            }
+            if(batch.mesh.indices!=lastIndex){
+                device->BindIndexBuffer(cmd,batch.mesh.indices);lastIndex=batch.mesh.indices;
+            }
+            device->DrawIndexed(cmd,batch.mesh.indexCount);++draws;
+        }
+        device->EndRenderPass(cmd);
+        if(capture&&(!device->TransitionTexture(cmd,depth,rhi::TextureState::CopySource)||
+            !device->TransitionBuffer(cmd,editorDepthBuffer_,rhi::BufferState::CopyDestination)||
+            !device->CopyTextureToBuffer(cmd,depth,editorDepthBuffer_,0,pitch)||
+            !device->TransitionBuffer(cmd,editorDepthBuffer_,rhi::BufferState::HostRead)||
+            !device->TransitionTexture(cmd,depth,rhi::TextureState::DepthAttachment)))
+            return Fail("Editor vertex-color depth copy: "+device->LastError());
+        device->EndCommandList(cmd);
+        const auto fence=device->Submit(cmd);guard.Submitted(fence);
+        if(!fence)return Fail("Editor vertex-color submission: "+device->LastError());
+        const bool waited=device->WaitForValue(fence);
+        if(waited&&capture&&!device->ReadBuffer(editorDepthBuffer_,0,editorDepthStorage_->data(),bytes))capture=false;
+        std::vector<std::uint8_t> pixels;
+        const bool copied=!verificationReadbackEnabled||(waited&&device->ReadSwapChainPixels(swapChain,0,0,width,height,pixels));
+        const bool presented=device->Present(swapChain);
+        if(!waited)encoderRecoveryRequired_=true;
+        if(!waited||!copied||!presented)return Fail("Editor vertex-color completion/readback/present: "+device->LastError());
+        if(verificationReadbackEnabled)verificationPixels=std::move(pixels);
+        verificationHdrPixels_.clear();
+        frameDiagnostics_={};
+        frameDiagnostics_.frameSerial=++frameSerial_;
+        directDrawCalls_=draws;classicBoundsCulled_=culled;instancesSubmitted_=draws;
+        frameDiagnostics_.directDrawCalls=draws;
+        frameDiagnostics_.classicBoundsCulled=culled;
+        frameDiagnostics_.instancesSubmitted=draws;
+        frameDiagnostics_.sceneReconciliations=sceneReconciliations_;
+        frameDiagnostics_.transformRefreshes=transformRefreshes_;
+        if(capture)editorDepthFrame_={editorDepthStorage_,width,height,pitch/4,frameSerial_};
+        lastError.clear();return true;
+    }
     bool Render(const Scene& scene) {
+        editorDepthFrame_={};
         frameDiagnostics_.replayDiagnosticDelayMsV1 = 0;
         frameDiagnostics_.replayDiagnosticDelayLimitedV1 = false;
         if (!initialized) return Fail("Renderer not initialized");
@@ -9103,6 +9312,8 @@ void main() {
             lastError = "Renderer frame has no valid surface extent";
             return false;
         }
+        if(editorHiddenScene_==scene.IdentityV1()&&!editorHiddenEntities_.empty()&&!EditorOverrideSupported())
+            return Fail("Editor visibility override unsupported for this scene profile");
         if(!streamedSkins_.empty())return Fail("RenderGpuStreamedSkinV1 required while a streamed skin binding exists");
         if(!gpuSkinBindings_.empty()&&!gpuSkinFrame_)return Fail("RenderGpuSkinV1 required while GPU skin bindings exist");
         bool gpuSkinStatusInvalid=false;
@@ -9194,10 +9405,12 @@ void main() {
             scene.AtmosphereRevision()!=renderedAtmosphereRevision;
         const bool weatherChanged=sceneIdentityChanged ||
             scene.WeatherRevision()!=renderedWeatherRevision_;
+        const bool bakedSkyChanged=sceneIdentityChanged ||
+            scene.BakedSkyRevisionV1()!=renderedBakedSkyRevision_;
         if (lightingChanged && !ApplySceneLighting(scene)) return false;
         if (atmosphereChanged && !ApplySceneAtmosphere(scene)) return false;
 
-        if (sceneIdentityChanged) {
+        if (sceneIdentityChanged||renderedEditorHiddenRevision_!=editorHiddenRevision_) {
             if (!ReconcileScene(scene)) return false;
         } else if (scene.Revision() != renderedSceneRevision) {
             if (scene.StructureRevision() != renderedStructureRevision ||
@@ -9206,7 +9419,7 @@ void main() {
                 if (!ReconcileScene(scene)) return false;
             } else if (scene.TransformRevision() != renderedTransformRevision) {
                 if (!RefreshTransforms(scene)) return false;
-            } else if (lightingChanged || atmosphereChanged || weatherChanged ||
+            } else if (lightingChanged || atmosphereChanged || weatherChanged || bakedSkyChanged ||
                        scene.LocalLightsRevisionV1()!=localLightRevision_) {
                 // Environment-only edits do not change mesh ownership.
                 renderedSceneRevision=scene.Revision();
@@ -9217,6 +9430,7 @@ void main() {
         }
         if(!ApplyGpuSkinBuffers())return false;
         cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
+        if(editorViewportMode_!=EditorViewportModeV1::Rendered)return RenderEditorVertexColors();
         // The full-screen weather pass consumes opaque depth, not the depth
         // of blended fragments. Refuse unsupported native composition rather
         // than fog translucent foreground radiance at the background distance.
@@ -9237,6 +9451,7 @@ void main() {
         }
         if (!PrepareAtmosphereDiffuse(scene)) return false;
         if (!PrepareAtmosphereFrame() || !PrepareBakedSky(scene)) return false;
+        renderedBakedSkyRevision_=scene.BakedSkyRevisionV1();
         if (!PrepareSceneLightingBuffer()) return false;
         const auto localLightStart=cpuProfileNow();
         if(!PrepareLocalLightFrame(scene))return false;
@@ -9753,6 +9968,34 @@ void main() {
             if(!replayToneTarget_)return Fail("Replay tone target: "+device->LastError());
         }
         const bool captureLuts=atmosphereLutVerify_&&(captureLinear||replayWarmupLutOnly_)&&atmosphereGpu_.frameEnabled;
+        // Opt-in native editor only. Keep the scene depth before postprocess
+        // passes overwrite it. A 6M-pixel cap bounds readback and host memory.
+        const std::uint32_t editorDepthPitch=(width*4u+255u)&~255u;
+        const std::uint64_t editorDepthBytes=std::uint64_t(editorDepthPitch)*height;
+        bool captureEditorDepth=editorFrameCompletion_&&editorDepthCapture_&&offscreenFrameGraphEnabled&&
+            !offscreenReplay_&&device->SupportsCompletionWait()&&
+            (device->BackendName()=="Direct3D 12"||device->Api()==rhi::Api::Vulkan)&&
+            std::uint64_t(width)*height<=6000000u&&editorDepthBytes<=26u*1024u*1024u;
+        if(captureEditorDepth){
+            try{
+                if(!editorDepthStorage_||editorDepthStorage_.use_count()!=1){
+                    if(!editorDepthSpare_||editorDepthSpare_.use_count()!=1)
+                        editorDepthSpare_=std::make_shared<std::vector<float>>();
+                    editorDepthStorage_.swap(editorDepthSpare_);
+                }
+                editorDepthStorage_->resize(static_cast<std::size_t>(editorDepthBytes/4));
+            }catch(const std::bad_alloc&){captureEditorDepth=false;}
+            if(captureEditorDepth&&(!editorDepthBuffer_||editorDepthBytes_!=editorDepthBytes)){
+                rhi::BufferDesc b{};b.sizeBytes=editorDepthBytes;
+                b.usage=static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                b.residency=rhi::MemoryResidency::Readback;
+                const auto next=device->CreateBuffer(b);
+                if(next){
+                    if(editorDepthBuffer_)device->Destroy(editorDepthBuffer_);
+                    editorDepthBuffer_=next;editorDepthBytes_=editorDepthBytes;
+                }else captureEditorDepth=false;
+            }
+        }
         verificationHdrPixels_.clear();
         const std::uint32_t hdrRowPitch=(width*8u+255u)&~255u;
         const std::uint64_t hdrReadBytes=std::uint64_t(hdrRowPitch)*height;
@@ -11459,6 +11702,16 @@ void main() {
         if (offscreenFrameGraphEnabled) {
             std::string graphError;
             if (!graphExecution->EndPass(scenePass, graphError)) return Fail(graphError);
+            if(captureEditorDepth){
+                // Restore the graph's declared attachment state before the
+                // next graph pass; the tone map may clear this same depth.
+                if(!device->TransitionTexture(commandList,depth,rhi::TextureState::CopySource)||
+                   !device->TransitionBuffer(commandList,editorDepthBuffer_,rhi::BufferState::CopyDestination)||
+                   !device->CopyTextureToBuffer(commandList,depth,editorDepthBuffer_,0,editorDepthPitch)||
+                   !device->TransitionBuffer(commandList,editorDepthBuffer_,rhi::BufferState::HostRead)||
+                   !device->TransitionTexture(commandList,depth,rhi::TextureState::DepthAttachment))
+                    return Fail("Editor scene depth copy: "+device->LastError());
+            }
             if (weatherHdrEnabled_ && !planetaryFrameHit_) {
                 if(gpuTimingActive && !device->BeginGpuTimestamp(commandList,rhi::GpuTimestampScope::Weather))
                     return Fail("Weather timestamp begin: "+device->LastError());
@@ -12202,6 +12455,15 @@ void main() {
            replayReadbackMode_==ReplayReadbackModeV1::HdrCopyOnly)
             replayDelay(replayReadbackDelayMs_);
 #endif
+        // Editor overlays are composed outside the swapchain. Complete this
+        // exact submission (including all geometry and shadow/lighting passes)
+        // before queueing Present; the optional depth copy shares this fence.
+        if(editorFrameCompletion_&&device->SupportsCompletionWait()&&!device->WaitForValue(fence))
+            return Fail("Editor frame completion: "+device->LastError());
+        if(captureEditorDepth){
+            if(!device->ReadBuffer(editorDepthBuffer_,0,editorDepthStorage_->data(),editorDepthBytes))
+                captureEditorDepth=false; // optional overlay, not a render failure
+        }
         if(replayWarmupWait_&&(!device->SupportsCompletionWait()||!device->WaitForValue(fence)))
             return Fail("Replay warmup completion wait: "+device->LastError());
 #if !defined(BLACK_PLATFORM_WASM)
@@ -12293,6 +12555,8 @@ void main() {
         const auto cpuDiagnosticsStart = cpuProfileNow();
 
         frameDiagnostics_.frameSerial = ++frameSerial_;
+        if(captureEditorDepth&&!gpuSkinStatusInvalid)
+            editorDepthFrame_={editorDepthStorage_,width,height,editorDepthPitch/4,frameSerial_};
         frameDiagnostics_.gpuSkinSceneMeshesV1=gpuSkinFrame_?static_cast<std::uint32_t>(gpuSkinBindings_.size()):0;
         frameDiagnostics_.gpuSkinSceneVerticesV1=0;frameDiagnostics_.gpuSkinScenePaletteBytesV1=0;
         if(gpuSkinFrame_)for(const auto& b:gpuSkinBindings_){
@@ -12311,6 +12575,9 @@ void main() {
         frameDiagnostics_.localLightGridBuilds=localLightBuilds_;
         frameDiagnostics_.localLightCount=localLightCount_;
         frameDiagnostics_.sunShadowDraws=sunShadowDraws_;
+        frameDiagnostics_.editorShadowMatrixWritesV1=editorShadowMatrixWrites_;
+        frameDiagnostics_.editorShadowMatrixReusesV1=editorShadowMatrixReuses_;
+        frameDiagnostics_.editorShadowBufferReusesV1=editorShadowBufferReuses_;
         frameDiagnostics_.sunShadowSubmittedTriangles=sunShadowSubmittedTriangles_;
         frameDiagnostics_.sunShadowMode=sunShadowMode_;
         frameDiagnostics_.sunClipmapEnabled=sunClipmap_;
@@ -12838,6 +13105,31 @@ void Renderer::SetGpuHint(const char* gpuHint) { impl_->gpuHint = gpuHint ? gpuH
 void Renderer::SetDirect3DGeneration(rhi::ApiVersion generation) { impl_->d3dGeneration = generation; }
 
 void Renderer::SetVsync(bool vsync) { impl_->vsync = vsync; }
+void Renderer::SetEditorFrameCompletionV1(bool enabled) noexcept {
+    impl_->editorFrameCompletion_=enabled;
+    if(!enabled){
+        impl_->editorViewportMode_=EditorViewportModeV1::Rendered;
+        if(!impl_->editorHiddenEntities_.empty()){
+            impl_->editorHiddenEntities_.clear();impl_->editorHiddenScene_=0;
+            // Advance the actual visibility revision so a subsequent edit
+            // before the next frame cannot accidentally match a fake cursor.
+            if(impl_->editorHiddenRevision_!=UINT64_MAX)++impl_->editorHiddenRevision_;
+            else impl_->renderedEditorHiddenRevision_=impl_->editorHiddenRevision_^1u;
+        }
+        impl_->InvalidateEditorDisplay();
+    }
+}
+EditorDepthFrameV1 Renderer::LastEditorDepthFrameV1() const noexcept {
+    return impl_?impl_->editorDepthFrame_:EditorDepthFrameV1{};
+}
+void Renderer::SetEditorShadowBindingReuseV1(bool enabled) noexcept {impl_->editorShadowBindingReuse_=enabled;}
+void Renderer::SetEditorDepthCaptureV1(bool enabled) noexcept {
+    impl_->editorDepthCapture_=enabled;
+    if(!enabled)impl_->editorDepthFrame_={};
+}
+bool Renderer::SetEditorViewportModeV1(EditorViewportModeV1 mode){return impl_->SetEditorViewportModeV1(mode);}
+bool Renderer::SupportsEditorWireframeV1() const noexcept{return impl_->EditorOverrideSupported()&&impl_->device->SupportsWireframeRasterV1();}
+bool Renderer::SetEditorHiddenEntitiesV1(const Scene& scene,std::span<const EntityHandle> hidden){return impl_->SetEditorHiddenEntitiesV1(scene,hidden);}
 void Renderer::SetFrameGraphCacheV1(bool enabled) noexcept {impl_->frameGraphCacheEnabled_=enabled;}
 bool Renderer::SetAtmosphericAerialTransportCacheV1(bool enabled) noexcept {
     if(!impl_->nativeHorizonProfile_)return false;

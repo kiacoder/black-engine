@@ -1,12 +1,97 @@
 #pragma once
 #include "rhi/rhi_types.h"
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <filesystem>
 #include <limits>
 #include <string>
 #include <string_view>
 
 namespace black::app {
+// Runtime discovery is anchored to the running executable, never the build
+// machine path or arbitrary working directory. Limit upward traversal.
+template<class Match>
+inline std::filesystem::path FindRuntimeAncestor(std::filesystem::path directory,Match&& match) {
+    if(directory.empty()||!directory.is_absolute())return {};
+    for(unsigned depth=0;depth<8;++depth){
+        if(match(directory))return directory;
+        const auto parent=directory.parent_path();
+        if(parent.empty()||parent==directory)break;
+        directory=parent;
+    }
+    return {};
+}
+inline bool RuntimeRegularFile(const std::filesystem::path& path) {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(path,ec)&&!ec;
+}
+inline std::filesystem::path FindRuntimeCheckout(const std::filesystem::path& executableDirectory){
+    return FindRuntimeAncestor(executableDirectory,[](const auto& candidate){
+        return RuntimeRegularFile(candidate/"CMakeLists.txt")&&RuntimeRegularFile(candidate/"apps/engine/main.cpp");
+    });
+}
+struct RuntimeHorizonRoot {
+    std::filesystem::path root;
+    bool packaged=false;
+};
+inline RuntimeHorizonRoot ResolveRuntimeHorizonRoot(const std::filesystem::path& executableDirectory,
+                                                    std::wstring_view overrideRoot){
+    if(executableDirectory.is_absolute()&&RuntimeRegularFile(executableDirectory/"HORIZON-PACKAGE.json"))
+        return {executableDirectory,true};
+    if(!overrideRoot.empty()){
+        const std::filesystem::path chosen(overrideRoot);
+        return {chosen.is_absolute()?chosen:std::filesystem::path{},false};
+    }
+    return {FindRuntimeCheckout(executableDirectory),false};
+}
+inline std::filesystem::path ResolveRuntimeSkinAsset(const std::filesystem::path& executableDirectory){
+    if(!executableDirectory.is_absolute())return {};
+    const auto packaged=executableDirectory/"assets/locomotion.bchar";
+    if(RuntimeRegularFile(packaged))return packaged;
+    const auto checkout=FindRuntimeCheckout(executableDirectory);
+    if(checkout.empty())return {};
+    const auto skin=checkout/"tests/assets/interchange_skin/blender_walker.glb";
+    return RuntimeRegularFile(skin)?skin:std::filesystem::path{};
+}
+// Clip a valid UTF-8 diagnostic at the preceding complete codepoint.
+inline std::size_t Utf8PrefixLength(std::string_view text,std::size_t limit) noexcept {
+    auto length=(std::min)(text.size(),limit);
+    if(length==text.size())return length;
+    while(length>0&&(static_cast<unsigned char>(text[length])&0xc0)==0x80)--length;
+    return length;
+}
+// Strict bounded decimal parsing; output changes only on success.
+inline bool ParseBoundedUnsigned(std::wstring_view raw,std::uint64_t maximum,std::uint64_t& value) noexcept {
+    if(raw.empty())return false;
+    std::uint64_t parsed=0;
+    for(wchar_t c:raw) {
+        if(c<L'0'||c>L'9')return false;
+        const auto digit=static_cast<std::uint64_t>(c-L'0');
+        if(digit>maximum||parsed>(maximum-digit)/10)return false;
+        parsed=parsed*10+digit;
+    }
+    value=parsed;return true;
+}
+class PreviewTitleCadence {
+public:
+    using Clock=std::chrono::steady_clock;
+    bool Due(Clock::time_point now) noexcept {
+        if(started_&&now<next_)return false;
+        started_=true;next_=now+std::chrono::milliseconds(250);return true;
+    }
+private:
+    bool started_=false;
+    Clock::time_point next_{};
+};
+// Only fast nonblocking presentation needs additional pacing.
+inline unsigned PreviewFrameWaitMs(PreviewTitleCadence::Clock::time_point start,
+                                   PreviewTitleCadence::Clock::time_point end) noexcept {
+    const auto remaining=std::chrono::milliseconds(8)-(end-start);
+    if(remaining<=decltype(remaining)::zero())return 0;
+    return static_cast<unsigned>((std::min)(std::chrono::milliseconds(8),
+        std::chrono::ceil<std::chrono::milliseconds>(remaining)).count());
+}
 struct Arguments {
     bool noDialogs=false;
     bool verifyHorizon=false;

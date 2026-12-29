@@ -25,6 +25,18 @@ struct BlackMeshPageLayout;
 struct BlackMeshPageFileRange;
 }
 
+// Immutable native editor depth snapshot, before weather/tone-map passes.
+ // Rows are padded to the RHI readback pitch; depth is conventional [0,1].
+// Editor display override: raw opaque mesh vertex colors, without materials,
+// textures, lighting, fog, sky or tone mapping. Authored Scene is not modified.
+enum class EditorViewportModeV1 { Rendered, VertexColor, Wireframe };
+
+struct EditorDepthFrameV1 {
+    std::shared_ptr<const std::vector<float>> pixels;
+    std::uint32_t width=0,height=0,rowFloats=0;
+    std::uint64_t serial=0;
+};
+
 // Auxiliary LOD-selection view. The primary Renderer view still owns actual
 // raster/frustum culling. Auxiliary views may only request finer Black-Mesh
 // detail by contributing to the maximum projected-error test.
@@ -116,6 +128,7 @@ struct RendererDiagnostics {
     std::uint32_t pbrWorkSkipDraws=0;
     std::uint32_t localLightDraws=0,localLightGridBuilds=0,localLightCount=0;
     std::uint32_t sunShadowDraws=0,sunShadowMode=0;
+    std::uint64_t editorShadowMatrixWritesV1=0,editorShadowMatrixReusesV1=0,editorShadowBufferReusesV1=0;
     // Submitted indexed triangles, including repeats across shadow pages.
     std::uint64_t sunShadowSubmittedTriangles=0;
     bool sunClipmapEnabled=false;
@@ -606,6 +619,24 @@ public:
     // The benchmark forces false so frame times measure the engine, not the
     // compositor cadence.
     void SetVsync(bool vsync);
+    // Native editor only: complete submitted GPU work before Present on
+    // backends with a real completion fence; bounded scene-depth readback.
+    void SetEditorFrameCompletionV1(bool enabled) noexcept;
+    // Empty on unsupported backends, over-budget extents or failed frames.
+    EditorDepthFrameV1 LastEditorDepthFrameV1() const noexcept;
+    // Native editor clipmap command-state reuse, independently disableable for A/B.
+    void SetEditorShadowBindingReuseV1(bool enabled) noexcept;
+    // Do not copy depth while the editor's visible outline is disabled.
+    void SetEditorDepthCaptureV1(bool enabled) noexcept;
+    // Render-thread, after Initialize and SetEditorFrameCompletionV1(true).
+    // Only the ordinary native static scene/editor profile supports overrides.
+    // False preserves the prior value. The next Render uses the new mode.
+    bool SetEditorViewportModeV1(EditorViewportModeV1 mode);
+    bool SupportsEditorWireframeV1() const noexcept;
+    // Exact generation-safe handles scoped to this Scene identity. Does not
+    // mutate authored entities or Scene revisions. Hidden objects are omitted
+    // from color, shadow and depth batches. Empty restores all objects.
+    bool SetEditorHiddenEntitiesV1(const Scene& scene,std::span<const EntityHandle> hidden);
     void SetFrameGraphCacheV1(bool enabled) noexcept;
     // Render-thread operation: discard shadow residency/key validity.
     // The next successful frame rebuilds demanded pages; no immediate GPU free.

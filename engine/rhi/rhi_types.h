@@ -429,6 +429,7 @@ enum class GraphicsTextureAddressV1 : std::uint8_t {
 // H1.0F.2: explicit raster/blend state. Defaults deliberately match the
 // pre-F engine contract so existing pipelines remain byte-for-byte behaviorally
 // unchanged until a caller opts in.
+enum class GraphicsFillModeV1 : std::uint8_t { Solid = 0, Wireframe = 1 };
 enum class GraphicsCullModeV1 : std::uint8_t { None = 0, Back = 1 };
 enum class GraphicsFrontFaceV1 : std::uint8_t {
     Clockwise = 0,
@@ -1100,6 +1101,9 @@ struct PipelineDesc {
     bool depthAlphaTestV1 = false;
     // Opt-in read-only equality test for a matching depth prepass.
     bool depthEqualV1 = false;
+    // Explicit, capability-checked polygon rasterization. Native opt-in only;
+    // default solid preserves all prior pipeline state.
+    GraphicsFillModeV1 fillModeV1 = GraphicsFillModeV1::Solid;
 };
 
 // ---------------------------------------------------------------------------

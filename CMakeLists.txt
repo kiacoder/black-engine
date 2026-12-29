@@ -259,6 +259,9 @@ add_test(NAME black_horizon COMMAND black_horizon_tests)
     add_executable(black_horizon_shadow_pages_tests tests/black_horizon_shadow_pages_tests.cpp)
     target_link_libraries(black_horizon_shadow_pages_tests PRIVATE black_horizon)
     add_test(NAME black_horizon_shadow_pages COMMAND black_horizon_shadow_pages_tests)
+    add_executable(renderer_shadow_caster_identity_tests tests/renderer_shadow_caster_identity_tests.cpp)
+    target_link_libraries(renderer_shadow_caster_identity_tests PRIVATE black_math black_horizon)
+    add_test(NAME renderer_shadow_caster_identity COMMAND renderer_shadow_caster_identity_tests)
     add_executable(black_horizon_local_shadow_tests tests/black_horizon_local_shadow_tests.cpp)
     target_link_libraries(black_horizon_local_shadow_tests PRIVATE black_horizon)
     add_test(NAME black_horizon_local_shadow COMMAND black_horizon_local_shadow_tests)
@@ -329,6 +332,16 @@ add_test(NAME black_horizon COMMAND black_horizon_tests)
 add_executable(scene_tests tests/scene_tests.cpp)
     target_link_libraries(scene_tests PRIVATE black_math black_geometry_validation)
     add_test(NAME scene COMMAND scene_tests)
+
+    foreach(editor_test IN ITEMS scene_editor_viewport_math scene_editor_gizmo scene_editor_object_tags scene_editor_object_tags_integration)
+        add_executable(${editor_test}_tests tests/${editor_test}_tests.cpp)
+        target_compile_features(${editor_test}_tests PRIVATE cxx_std_23)
+        target_include_directories(${editor_test}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(${editor_test}_tests PRIVATE black_math black_geometry_validation)
+        add_test(NAME ${editor_test} COMMAND ${editor_test}_tests)
+        set_tests_properties(${editor_test} PROPERTIES TIMEOUT 20 LABELS "cpu;editor")
+    endforeach()
+
 
     add_executable(bsx_asset_tests tests/bsx_asset_tests.cpp)
     target_link_libraries(bsx_asset_tests PRIVATE black_math black_geometry_validation)
@@ -1369,12 +1382,13 @@ if(WIN32)
     add_executable(black_engine WIN32
         apps/engine/main.cpp
         apps/engine/app.rc
+        apps/engine/app.manifest
     )
     target_compile_features(black_engine PRIVATE cxx_std_23)
-    target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(black_engine PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc
         $<$<CONFIG:Release>:/GL>)
-    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp oleacc ole32 oleaut32 uuid uiautomationcore comctl32)
+    target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp oleacc ole32 oleaut32 uuid uiautomationcore comctl32 msimg32)
     target_link_options(black_engine PRIVATE
         $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
         "/DELAYLOAD:d3d12.dll"
@@ -1389,7 +1403,7 @@ if(WIN32)
 
     add_executable(black_skin_preview apps/engine/skin_preview.cpp)
     target_compile_features(black_skin_preview PRIVATE cxx_std_23)
-    target_compile_definitions(black_skin_preview PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX BLACK_ENGINE_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+    target_compile_definitions(black_skin_preview PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
     target_compile_options(black_skin_preview PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc)
     target_link_libraries(black_skin_preview PRIVATE black_renderer black_math black_gltf_import black_fbx_skin_import black_skin_playback black_animation_runtime black_skin_gpu black_character_cook_lib black_character_editor_session bcrypt user32 gdi32)
     set_target_properties(black_skin_preview PROPERTIES CXX_EXTENSIONS OFF)

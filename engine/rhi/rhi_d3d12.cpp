@@ -487,6 +487,7 @@ public:
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return true; }
+    bool SupportsWireframeRasterV1() const noexcept override { return true; }
     bool SupportsSampledDepth32V1() const noexcept override {
         if (!initialized_ || !device_) return false;
         D3D12_FEATURE_DATA_FORMAT_SUPPORT depth{};
@@ -1841,6 +1842,8 @@ public:
             (!depthCutout&&(desc.pixelShader||desc.normalStreamV1||desc.texcoordStreamV1||desc.graphicsResourceLayoutV1))||
             desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
             return FailHandle("CreatePipeline: depth-only requires D32 opaque pipeline or explicit cutout ABI");
+        if(desc.fillModeV1!=GraphicsFillModeV1::Solid&&desc.fillModeV1!=GraphicsFillModeV1::Wireframe)
+            return FailHandle("CreatePipeline: invalid fill mode");
         if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
              desc.cullModeV1 != GraphicsCullModeV1::Back) ||
             (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
@@ -2098,7 +2101,7 @@ public:
         pso.pRootSignature = entry.rootSignature.Get();
         pso.VS = {vertex->blob->GetBufferPointer(), vertex->blob->GetBufferSize()};
         if(hasPixel)pso.PS = {pixel->blob->GetBufferPointer(), pixel->blob->GetBufferSize()};
-        const bool wireframeDebug =
+        const bool wireframeDebug = desc.fillModeV1==GraphicsFillModeV1::Wireframe ||
             ::GetEnvironmentVariableA(
                 "BLACK_ENGINE_WIREFRAME", nullptr, 0) != 0;
         const D3D12_CULL_MODE cullMode =

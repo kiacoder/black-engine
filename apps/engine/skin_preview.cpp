@@ -1,5 +1,6 @@
 #include <set>
 #include "frame_benchmark.h"
+#include "app_runtime_policy.h"
 #include "gltf_skin_import.h"
 #include "fbx_skin_import.h"
 #include "character_cook.h"
@@ -23,6 +24,13 @@
 #include <string_view>
 
 namespace {
+bool WaitPreviewInput(unsigned waitMs) {
+    return MsgWaitForMultipleObjectsEx(0,nullptr,waitMs,QS_ALLINPUT,MWMO_INPUTAVAILABLE)!=WAIT_FAILED;
+}
+bool PacePreviewFrame(black::app::PreviewTitleCadence::Clock::time_point start) {
+    const auto wait=black::app::PreviewFrameWaitMs(start,black::app::PreviewTitleCadence::Clock::now());
+    return !wait||WaitPreviewInput(wait);
+}
 struct State {
     bool quit=false,minimized=false,resized=false,paused=false,loop=true;
     bool toggle=false,restart=false,showInspector=false;
@@ -931,6 +939,8 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
     }
     using Timer=std::chrono::steady_clock;
     auto previous=Timer::now();
+    black::app::PreviewTitleCadence caption;
+    std::wstring lastCaption;
     bool paused=editing;
     state.resized=false;
     while(!state.quit){
@@ -939,7 +949,7 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         }
         if(state.quit)break;
         const auto now=Timer::now();double elapsed=(std::min)(.25,std::chrono::duration<double>(now-previous).count());previous=now;
-        if(state.minimized){Sleep(40);continue;}
+        if(state.minimized){if(!WaitPreviewInput(100))return 29;continue;}
         if(state.resized){
             state.resized=false;GetClientRect(hwnd,&client);
             if(client.right<=0||client.bottom<=0)continue;
@@ -961,9 +971,13 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
             clock.SetPlaying(!paused);clock.SetLoop(editor.State().loop);
             if(!clock.Advance(elapsed))return 29;
             if(!evaluate(clock.Seconds(),elapsed)||!draw(nullptr))return 29;
-            const auto title=L"Black Engine | Character editor | "+std::to_wstring(clock.Seconds())+
-                L" s | I show inspector | Space play/pause | Esc close";
-            SetWindowTextW(hwnd,title.c_str());Sleep(1);continue;
+            if(caption.Due(Timer::now())) {
+                const auto title=L"Black Engine | Character editor | "+std::to_wstring(clock.Seconds())+
+                    L" s | I show inspector | Space play/pause | Esc close";
+                if(title!=lastCaption){SetWindowTextW(hwnd,title.c_str());lastCaption=title;}
+            }
+            if(!PacePreviewFrame(now))return 29;
+            continue;
         }
         if(state.toggle){paused=!paused;state.toggle=false;}
         clock.SetPlaying(!paused);clock.SetLoop(state.loop);
@@ -982,10 +996,13 @@ int RunAnimationPreview(const Rig& source,const std::filesystem::path& capture,
         if(state.rate){clock.SetRate(std::clamp(clock.Rate()*std::pow(2.,double(state.rate)),.125,8.));state.rate=0;}
         if(!clock.Advance(elapsed))return 29;
         if(!evaluate(clock.Seconds(),paused?0.:elapsed*clock.Rate())||!draw(nullptr))return 29;
-        const auto title=(options.gpu?L"Black Engine | GPU resident | ":L"Black Engine | CPU | ")+
-            (options.locomotion?L"state "+std::to_wstring(currentState)+L" -> "+std::to_wstring(targetState)+L" | root Z "+std::to_wstring(motion[0].z):
-            std::to_wstring(clock.Seconds())+L" s")+L" | Space pause, N next, R restart";
-        SetWindowTextW(hwnd,title.c_str());Sleep(1);
+        if(caption.Due(Timer::now())) {
+            const auto title=(options.gpu?L"Black Engine | GPU resident | ":L"Black Engine | CPU | ")+
+                (options.locomotion?L"state "+std::to_wstring(currentState)+L" -> "+std::to_wstring(targetState)+L" | root Z "+std::to_wstring(motion[0].z):
+                std::to_wstring(clock.Seconds())+L" s")+L" | Space pause, N next, R restart";
+            if(title!=lastCaption){SetWindowTextW(hwnd,title.c_str());lastCaption=title;}
+        }
+        if(!PacePreviewFrame(now))return 29;
     }
     return 0;
 }
@@ -999,7 +1016,7 @@ int wmain(int argc,wchar_t** argv) {
         const auto moduleCount=GetModuleFileNameW(nullptr,module,32768u);
         if(!moduleCount||moduleCount>=32768u){std::cerr<<"Cannot resolve runtime executable path\n";return 1;}
         const auto packageDefault=fs::path(module).parent_path()/"assets"/"locomotion.bchar";
-        fs::path file=fs::exists(packageDefault)?packageDefault:fs::path(BLACK_ENGINE_SOURCE_DIR)/"tests/assets/interchange_skin/blender_walker.glb";
+        fs::path file=black::app::ResolveRuntimeSkinAsset(fs::path(module).parent_path());
         fs::path capture;
         auto backend=black::rhi::Api::Vulkan;
         bool gpuSkin=false,packaged=false;NewPreviewOptions options;
@@ -1018,18 +1035,29 @@ int wmain(int argc,wchar_t** argv) {
             else if(arg==L"--editor"&&i+1<argc)options.editorProject=argv[++i];
             else if(arg==L"--verify-editor")options.verifyEditor=true;
             else if(arg==L"--verify-morph-render")options.verifyMorphRender=true;
-            else if(arg==L"--verify-editor-vertex"&&i+1<argc){const auto n=std::stoull(argv[++i]);if(n>UINT32_MAX)return 2;options.proofVertex=static_cast<std::uint32_t>(n);}
-            else if(arg==L"--verify-editor-part"&&i+1<argc){const auto n=std::stoull(argv[++i]);if(n>=UINT32_MAX)return 2;options.proofPart=static_cast<std::uint32_t>(n);}
+            else if(arg==L"--verify-editor-vertex"&&i+1<argc){
+                std::uint64_t n=0;if(!black::app::ParseBoundedUnsigned(argv[++i],UINT32_MAX,n))return 2;
+                options.proofVertex=static_cast<std::uint32_t>(n);
+            }
+            else if(arg==L"--verify-editor-part"&&i+1<argc){
+                std::uint64_t n=0;if(!black::app::ParseBoundedUnsigned(argv[++i],UINT32_MAX-1u,n))return 2;
+                options.proofPart=static_cast<std::uint32_t>(n);
+            }
             else if(arg==L"--verify-static")options.verifyStatic=true;
             else if(arg==L"--verify-transitions"){options.locomotion=true;options.verifyTransitions=true;}
             else if(arg==L"--benchmark")options.benchmark=true;
             else if(arg==L"--profile-frames"&&i+1<argc&&!options.profileFrames){if(!frame_benchmark::ParseCount(std::wstring_view(argv[++i]),options.profileFrames))return 2;}
-            else if(arg==L"--clip"&&i+1<argc)options.initialClip=std::stoull(argv[++i]);
+            else if(arg==L"--clip"&&i+1<argc){
+                std::uint64_t n=0;if(!black::app::ParseBoundedUnsigned(argv[++i],UINT32_MAX-1u,n))return 2;
+                options.initialClip=static_cast<std::size_t>(n);
+            }
             else if(arg==L"--crowd"&&i+1<argc){
-                const auto n=std::stoul(argv[++i]);if(n<1u||n>32u)return 2;options.crowd=static_cast<unsigned>(n);
+                std::uint64_t n=0;if(!black::app::ParseBoundedUnsigned(argv[++i],32,n)||n==0)return 2;
+                options.crowd=static_cast<unsigned>(n);
             }
             else {std::cerr<<"Usage: black_skin_preview [--asset <gltf/glb/fbx/bchar>] [--vulkan|--d3d12] [--gpu-skin|--cpu-skin|--gpu-readback] [--locomotion] [--pbr] [--packaged] [--editor <project.bedit>] [--verify-editor] [--verify-morph-render] [--verify-editor-vertex N] [--verify-editor-part N] [--verify-static] [--clip N] [--crowd 1..32] [--verify <folder>] [--verify-transitions] [--benchmark] [--profile-frames 100..2000]\n";return 2;}
         }
+        if(file.empty()){std::cerr<<"No default skin asset beside the executable or in its checkout; use --asset <path>.\n";return 1;}
         // Native Horizon's exact-source offline DXBC table avoids large cold
         // shader compilations on D3D12. Preserve any explicit user setting.
         if(options.pbr&&backend==black::rhi::Api::Direct3D&&
@@ -1063,6 +1091,7 @@ int wmain(int argc,wchar_t** argv) {
         Rig source;
         std::string error;
         if(!source.Load(file.wstring(),error)||source.Clips().empty()) {std::cerr<<error<<"\n";return 1;}
+        if(options.initialClip>=source.Clips().size()){std::cerr<<"Initial clip is out of range\n";return 2;}
         if(options.gpu||options.locomotion||options.crowd>1u||options.benchmark||options.pbr||options.verifyStatic||!options.editorProject.empty()){
             if(gpuSkin|| (options.verifyTransitions&&source.Clips().size()<3u))return 2;
             const int result=RunAnimationPreview(source,capture,backend,options,error);
@@ -1170,6 +1199,8 @@ int wmain(int argc,wchar_t** argv) {
             } else {
                 using Timer=std::chrono::steady_clock;
                 auto previous=Timer::now();
+                black::app::PreviewTitleCadence caption;
+                std::wstring lastCaption;
                 while(!state.quit) {
                     MSG msg{};
                     while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
@@ -1180,7 +1211,7 @@ int wmain(int argc,wchar_t** argv) {
                     const auto now=Timer::now();
                     const double elapsed=(std::min)(.25,std::chrono::duration<double>(now-previous).count());
                     previous=now;
-                    if(state.minimized){Sleep(40);continue;}
+                    if(state.minimized){if(!WaitPreviewInput(100)){status=10;break;}continue;}
                     if(state.resized) {
                         GetClientRect(hwnd,&client);state.resized=false;
                         if(client.right<=0||client.bottom<=0)continue;
@@ -1202,10 +1233,12 @@ int wmain(int argc,wchar_t** argv) {
                     }
                     clock=proposed;
                     if(!renderer.Render(scene)){std::cerr<<renderer.LastError()<<'\n';status=10;break;}
-                    const auto title=(gpuSkin?L"Black Engine | GPU skin readback | ":L"Black Engine | CPU skin | ")+std::to_wstring(clock.Seconds())+L" s | "+
-                        (clock.Playing()?L"Playing":L"Paused")+L" | Space pause, R restart, N clip, arrows seek/rate, L loop";
-                    SetWindowTextW(hwnd,title.c_str());
-                    Sleep(1);
+                    if(caption.Due(Timer::now())) {
+                        const auto title=(gpuSkin?L"Black Engine | GPU skin readback | ":L"Black Engine | CPU skin | ")+std::to_wstring(clock.Seconds())+L" s | "+
+                            (clock.Playing()?L"Playing":L"Paused")+L" | Space pause, R restart, N clip, arrows seek/rate, L loop";
+                        if(title!=lastCaption){SetWindowTextW(hwnd,title.c_str());lastCaption=title;}
+                    }
+                    if(!PacePreviewFrame(now)){status=10;break;}
                 }
             }
         }

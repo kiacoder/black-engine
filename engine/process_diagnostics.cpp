@@ -11,6 +11,7 @@
 #include <mutex>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace black {
@@ -89,6 +90,7 @@ struct GpuSampler {
     std::vector<PDH_HCOUNTER> dedicated;
     std::vector<PDH_HCOUNTER> shared;
     diagnostics_detail::GpuCounterSignature counterSources;
+    diagnostics_detail::GpuDiscoveryCadence discovery;
     std::uint64_t rebuilds = 0;
     ~GpuSampler() { if(query) PdhCloseQuery(query); }
     bool hasCounters = false;
@@ -215,19 +217,27 @@ ProcessDiagnostics QueryProcessDiagnostics() {
     static std::mutex samplingMutex;
     const std::lock_guard lock(samplingMutex);
     static GpuSampler sampler;
-    const std::wstring prefix = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
-
-    std::vector<std::wstring> engineInstances;
-    std::vector<std::wstring> memoryInstances;
-    diagnostics_detail::GpuCounterSignature signature;
-    const bool enginesFound=EnumerateInstanceNames(L"GPU Engine",engineInstances);
-    const bool memoryFound=EnumerateInstanceNames(L"GPU Process Memory",memoryInstances);
-    const auto matches=[&](const std::wstring& name){return name.compare(0,prefix.size(),prefix)==0;};
-    if(enginesFound)for(const auto& name:engineInstances)if(matches(name))signature.engines.push_back(name);
-    if(memoryFound)for(const auto& name:memoryInstances)if(matches(name))signature.memory.push_back(name);
-    signature.Canonicalize();
-    if(signature!=sampler.counterSources)RebuildCounters(sampler,signature);
+    static const std::wstring prefix = L"pid_" + std::to_wstring(GetCurrentProcessId()) + L"_";
+    if(sampler.discovery.Due(diagnostics_detail::GpuDiscoveryCadence::Clock::now())) {
+        // A transient discovery failure is not proof that existing counters
+        // disappeared. Replace each namespace only after successful enumeration.
+        auto signature=sampler.counterSources;
+        const auto refresh=[&](const wchar_t* object, std::vector<std::wstring>& destination) {
+            std::vector<std::wstring> names;
+            if(!EnumerateInstanceNames(object,names))return;
+            destination.clear();
+            for(auto& name:names)if(name.compare(0,prefix.size(),prefix)==0)
+                destination.push_back(std::move(name));
+        };
+        refresh(L"GPU Engine",signature.engines);
+        refresh(L"GPU Process Memory",signature.memory);
+        signature.Canonicalize();
+        if(signature!=sampler.counterSources ||
+           (!sampler.hasCounters&&(!signature.engines.empty()||!signature.memory.empty())))
+            RebuildCounters(sampler,signature);
+    }
     result.gpuCounterQueryRebuilds=sampler.rebuilds;
+    result.gpuCounterDiscoveryPasses=sampler.discovery.passes;
 
     if (sampler.query && sampler.hasCounters &&
         PdhCollectQueryData(sampler.query) == ERROR_SUCCESS) {

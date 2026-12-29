@@ -28,6 +28,11 @@ struct SceneEntity {
 class Scene {
 public:
     EntityHandle Add(MeshInstance instance);
+    // Bounded structural batches preflight every member and complete all
+    // allocations before any live slot is changed. Caller owns output storage.
+    static constexpr std::size_t kStructureBatchLimitV1=128;
+    bool AddBatchV1(std::span<const MeshInstance> instances,std::span<EntityHandle> output);
+    bool RemoveBatchV1(std::span<const EntityHandle> handles);
     bool Update(EntityHandle handle, MeshInstance instance);
     bool UpdateTransform(EntityHandle handle, const math::Mat4& world);
     bool SetBlackMeshLodEnabled(EntityHandle handle, bool enabled);
@@ -60,9 +65,10 @@ public:
     // Setter is transactional: bad editor values leave the prior look intact.
     bool SetBakedSkyLayerV1(horizon::BakedSkyLayerV1 sky) noexcept {
         if(!horizon::ValidateBakedSkyLayerV1(sky))return false;
-        bakedSky_=std::move(sky);++revision_;return true;
+        bakedSky_=std::move(sky);++revision_;++bakedSkyRevision_;return true;
     }
     const horizon::BakedSkyLayerV1& BakedSkyLayerV1() const noexcept {return bakedSky_;}
+    std::uint64_t BakedSkyRevisionV1() const noexcept {return bakedSkyRevision_;}
     bool SetWeatherV1(const horizon::WeatherEnvironmentV1& weather,
                       const horizon::WeatherProviderRegistryV1& providers);
     const horizon::WeatherEnvironmentV1& WeatherV1() const noexcept { return weather_; }
@@ -118,6 +124,8 @@ private:
         Identity& operator=(Identity&& other) noexcept {if(this!=&other){renew();other.renew();}return *this;}
         void renew() noexcept {value=next.fetch_add(1,std::memory_order_relaxed);}
     } identity_;
+    EntityHandle AddValidated(MeshInstance instance);
+    void ReserveSlots(std::size_t count);
     void MarkTransformDirty(std::uint32_t index);
     void RecordTransformChange(std::uint32_t index) noexcept;
 
@@ -154,6 +162,7 @@ private:
     std::uint64_t lightingRevision_ = 0;
     std::uint64_t atmosphereRevision_ = 0;
     std::uint64_t weatherRevision_ = 0;
+    std::uint64_t bakedSkyRevision_ = 0;
     horizon::WeatherEnvironmentV1 weather_{};
     horizon::BakedSkyLayerV1 bakedSky_{};
     horizon::SceneLightingV1 lighting_{};

@@ -19,7 +19,12 @@ if not defined BLACK_ENGINE_HORIZON_EXE goto missing
 if not exist "%BLACK_ENGINE_HORIZON_EXE%" goto missing
 if /i "%~1"=="--verify" goto verify
 if /i "%~2"=="--verify" goto verify
+if /i "%~1"=="--editor" goto editor
+if /i "%~2"=="--editor" goto editor
 start "" "%BLACK_ENGINE_HORIZON_EXE%"
+exit /b %ERRORLEVEL%
+:editor
+start "" "%BLACK_ENGINE_HORIZON_EXE%" --editor
 exit /b %ERRORLEVEL%
 :verify
 "%BLACK_ENGINE_HORIZON_EXE%" --verify-horizon-assets

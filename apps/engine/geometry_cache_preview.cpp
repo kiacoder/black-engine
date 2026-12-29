@@ -1,5 +1,6 @@
 #include "geometry_cache.h"
 #include "frame_benchmark.h"
+#include "app_runtime_policy.h"
 #include "renderer.h"
 #include "scene.h"
 #include <windows.h>
@@ -18,14 +19,14 @@
 namespace {
 using namespace black;
 namespace fs=std::filesystem;
-struct WindowState {bool quit=false,paused=false,resized=false;};
+struct WindowState {bool quit=false,paused=false,resized=false,minimized=false;};
 LRESULT CALLBACK Wnd(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     auto* s=reinterpret_cast<WindowState*>(GetWindowLongPtrW(w,GWLP_USERDATA));
     if(msg==WM_NCCREATE){s=static_cast<WindowState*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(s));}
     if(s){
         if(msg==WM_CLOSE||msg==WM_DESTROY||(msg==WM_KEYDOWN&&wp==VK_ESCAPE)){s->quit=true;return 0;}
         if(msg==WM_KEYDOWN&&wp==VK_SPACE){s->paused=!s->paused;return 0;}
-        if(msg==WM_SIZE){s->resized=true;return 0;}
+        if(msg==WM_SIZE){s->minimized=wp==SIZE_MINIMIZED;s->resized=true;return 0;}
     }
     return DefWindowProcW(w,msg,wp,lp);
 }
@@ -280,10 +281,13 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
     }
     auto now=std::chrono::steady_clock::now();double t=samples.front().seconds;
     std::size_t active=std::numeric_limits<std::size_t>::max();
+    app::PreviewTitleCadence caption;
+    std::wstring lastCaption;
     while(!state.quit){
         MSG msg{};while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){if(msg.message==WM_QUIT){state.quit=true;break;}TranslateMessage(&msg);DispatchMessageW(&msg);}
         if(state.quit)break;
         const auto update=std::chrono::steady_clock::now();const auto elapsed=(std::min)(.25,std::chrono::duration<double>(update-now).count());now=update;
+        if(state.minimized){if(MsgWaitForMultipleObjectsEx(0,nullptr,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)return 1;continue;}
         if(state.resized){state.resized=false;GetClientRect(hwnd,&client);if(client.right<=0||client.bottom<=0)continue;
             width=static_cast<unsigned>(client.right);height=static_cast<unsigned>(client.bottom);if(!renderer.Resize(width,height))return 1;camera();}
         if(!state.paused&&samples.size()>1u){t+=elapsed;const auto duration=samples.back().seconds-samples.front().seconds;if(t>samples.back().seconds)t=samples.front().seconds+std::fmod(t-samples.front().seconds,duration);}
@@ -291,7 +295,12 @@ int run(const fs::path& file,rhi::Api backend,const fs::path& proof,bool expectM
         const auto index=static_cast<std::size_t>((it-samples.begin())-1);
         if(index!=active){if(!draw(index,false,nullptr)){std::cerr<<err<<'\n';return 1;}active=index;}
         else if(!renderer.Render(scene)){std::cerr<<renderer.LastError()<<'\n';return 1;}
-        SetWindowTextW(hwnd,(L"Black Engine | Geometry cache | sample "+std::to_wstring(active)+L" | Space pause | Escape exit").c_str());Sleep(1);
+        if(caption.Due(std::chrono::steady_clock::now())) {
+            const auto title=L"Black Engine | Geometry cache | sample "+std::to_wstring(active)+L" | Space pause | Escape exit";
+            if(title!=lastCaption){SetWindowTextW(hwnd,title.c_str());lastCaption=title;}
+        }
+        const unsigned wait=app::PreviewFrameWaitMs(update,std::chrono::steady_clock::now());
+        if(wait&&MsgWaitForMultipleObjectsEx(0,nullptr,wait,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED)return 1;
     }
     return 0;
 }

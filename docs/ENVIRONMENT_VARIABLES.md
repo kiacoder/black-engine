@@ -98,7 +98,7 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_PBR_WORK_SKIP` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_REDUCED_MOTION` | 0 or 1; validated at app startup | `apps/engine/main.cpp` |
 | `BLACK_ENGINE_SHARED_INSTANCE_GEOMETRY` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
-| `BLACK_ENGINE_SOURCE_DIR` | Implementation/research setting; consult referenced source; not a supported public option by default | `apps/engine/main.cpp`, `apps/engine/skin_preview.cpp` |
+| `BLACK_ENGINE_SOURCE_DIR` | Build-time test fixture definition only; no longer embedded as an application runtime fallback (Dec 28) | `CMakeLists.txt` test targets |
 | `BLACK_ENGINE_SPARSE_GEOMETRY_REFIT` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_SUN_SHADOWS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_SUN_SHADOW_ADAPTIVE_ATLAS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |

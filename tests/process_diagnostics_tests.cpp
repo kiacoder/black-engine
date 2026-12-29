@@ -13,6 +13,15 @@ int main() {
         if (!v) { std::cerr << "FAIL: " << m << '\n'; ++failures; }
     };
 
+    using black::diagnostics_detail::GpuDiscoveryCadence;
+    GpuDiscoveryCadence discovery;
+    const auto epoch=GpuDiscoveryCadence::Clock::time_point{};
+    check(discovery.Due(epoch),"first discovery is immediate");
+    for(int ms=1;ms<2000;++ms)
+        check(!discovery.Due(epoch+std::chrono::milliseconds(ms)),"rapid samples reuse discovery");
+    check(discovery.Due(epoch+std::chrono::seconds(2))&&discovery.passes==2,"refresh at two seconds");
+    check(discovery.Due(epoch+std::chrono::seconds(60))&&discovery.passes==3,"long idle refreshes once");
+    check(!discovery.Due(epoch+std::chrono::seconds(60)),"no catch-up storm");
     using black::diagnostics_detail::GpuCounterSignature;
     GpuCounterSignature a{{L"engineB",L"engineA",L"engineB"},{L"memory"}};
     GpuCounterSignature b{{L"engineA",L"engineB"},{L"memory"}};
@@ -44,7 +53,19 @@ int main() {
           "working set is not absurdly larger than private commit");
 
     // A second call must be safe (PDH query rebuild/collect paths).
+    const auto sampledAt=GpuDiscoveryCadence::Clock::now();
     const auto second = black::QueryProcessDiagnostics();
+    check(second.gpuCounterDiscoveryPasses>=first.gpuCounterDiscoveryPasses,"discovery count monotonic");
+    const auto burstStart=GpuDiscoveryCadence::Clock::now();
+    for(unsigned i=0;i<32;++i) {
+        const auto sample=black::QueryProcessDiagnostics();
+        if(burstStart-sampledAt<std::chrono::milliseconds(100) &&
+           GpuDiscoveryCadence::Clock::now()-burstStart<std::chrono::seconds(1))
+            check(sample.gpuCounterDiscoveryPasses<=second.gpuCounterDiscoveryPasses+1,
+                  "burst permits at most one discovery, not one per sample");
+    }
+    std::cout<<"DISCOVERY PASS count="<<first.gpuCounterDiscoveryPasses
+             <<" -> "<<black::QueryProcessDiagnostics().gpuCounterDiscoveryPasses<<" (32 rapid samples)\n";
     check(second.ramWorkingSetBytes > 0, "second query keeps RAM reporting");
     check(second.gpuUtilizationPercent >= 0.0, "utilization is never negative");
     if (!second.gpuCountersAvailable) {

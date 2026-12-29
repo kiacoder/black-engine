@@ -7,6 +7,7 @@
 #include <cmath>
 #include <iomanip>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <unordered_set>
 #if !defined(__EMSCRIPTEN__)
@@ -1698,7 +1699,7 @@ bool ValidateWeatherV1(const WeatherEnvironmentV1& e,const WeatherProviderRegist
 bool SerializeWeatherV1(const WeatherEnvironmentV1& e,
                         const WeatherProviderRegistryV1& r,std::string& out) {
     if(!ValidateWeatherV1(e,r))return false;
-    std::ostringstream os;
+    std::ostringstream os;os.imbue(std::locale::classic());
     os<<"BLACK_WEATHER "<<e.schemaVersion<<'\n'<<"FOG "<<e.fogLayers.size()<<'\n';
     for(const auto& f:e.fogLayers) {
         os<<"F "<<f.id<<' '<<f.modelId<<' '<<f.modelVersion<<' '
@@ -1720,7 +1721,7 @@ bool SerializeWeatherV1(const WeatherEnvironmentV1& e,
 bool DeserializeWeatherV1(std::string_view text,const WeatherProviderRegistryV1& r,
                           WeatherEnvironmentV1& out) {
     if(text.size()>32768)return false;
-    std::istringstream is{std::string(text)};
+    std::istringstream is{std::string(text)};is.imbue(std::locale::classic());
     std::string tag;
     WeatherEnvironmentV1 tmp;
     std::size_t count=0;

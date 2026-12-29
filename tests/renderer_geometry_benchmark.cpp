@@ -103,7 +103,7 @@ bool Run(rhi::Api api,const char* track,Scene& scene,std::uint64_t triangles,uns
     bool sawAdaptiveGpu=renderer.Diagnostics().gpuCullingEnabled;
     bool sawAdaptiveDirectAfterGpu=false;
     for(int f=0;f<warm+measured+drain;++f){
-        if(moving&&!adaptiveSweep&&!entities.empty()){
+        if(moving&&!entities.empty()){
             const auto& item=entities[(std::min)(entities.size()-1,entities.size()/2+
                 static_cast<std::size_t>(std::sqrt(double(entities.size())))/2)];
             auto world=item.instance.world;

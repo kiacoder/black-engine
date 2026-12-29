@@ -91,6 +91,7 @@ public:
     // True only if WaitForValue proves GPU completion for a submitted frame.
     // Immediate/emulated counters are not sufficient for safe mapped-buffer reuse.
     virtual bool SupportsCompletionWait() const noexcept = 0;
+    virtual bool SupportsWireframeRasterV1() const noexcept { return false; }
     // Optional native GPU timestamp scopes in the current command list.
     // Results are tagged with their scope and submission serial, and are
     // harvested only after the owning submission fence completes.

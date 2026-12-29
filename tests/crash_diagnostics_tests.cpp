@@ -6,6 +6,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <vector>
 
 int main(int argc, char** argv) {
 #ifdef BLACK_ENGINE_CRASH_TEST_HOOK
@@ -103,6 +104,55 @@ int main(int argc, char** argv) {
         // Remove only this process's test-created log. No dump or crash invoked.
         std::filesystem::remove(log);
     }
+    // A genuinely deep, private fixture. No crash, dump or recursive deletion.
+    const std::wstring fixture=(cwd/(L"black-crash-test-"+std::to_wstring(GetCurrentProcessId())+
+        L"-"+std::to_wstring(GetTickCount64()))).wstring();
+    std::wstring deep=fixture;
+    std::vector<std::wstring> created;
+    for (unsigned i=0;i<6;++i) {
+        if(i)deep+=L"\\"+std::wstring(72,L'x')+std::to_wstring(i);
+        const std::wstring extended=L"\\\\?\\"+deep;
+        if(!CreateDirectoryW(extended.c_str(),nullptr))break;
+        created.push_back(extended);
+    }
+    check(created.size()==6 && deep.size()>260,"deep fixture exceeds MAX_PATH");
+    if(created.size()==6){
+        SetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR",deep.c_str());
+        std::filesystem::path longLog;
+        {
+            black::CrashDiagnosticsScope scope;
+            check(scope.Enabled(),"deep fixed local directory accepted");
+            if(scope.Enabled()){
+                longLog=scope.LogPath();
+                black::RecordCrashPhase(black::CrashPhase::RendererInitBegin);
+            }
+        }
+        check(!black::CrashDiagnosticsEnabled(),"deep log normal teardown");
+        if(!longLog.empty()){
+            check(longLog.parent_path().wstring()==created.back(),"deep log confined to exact directory");
+            check(std::filesystem::is_regular_file(longLog),"deep breadcrumb exists");
+            auto dump=longLog;dump.replace_extension(".dmp");
+            auto partial=longLog;partial.replace_extension(".dmp.partial");
+            check(!std::filesystem::exists(dump)&&!std::filesystem::exists(partial),"no dump on exit");
+            check(DeleteFileW(longLog.c_str())!=FALSE,"remove own long test log");
+        }
+        for(const auto& bad:{deep+L"\\..",deep+L"\\.",deep+L"\\",deep+L"\\missing",L"\\\\?\\"+deep,deep+L":stream"}){
+            SetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR",bad.c_str());
+            black::CrashDiagnosticsScope scope;
+            check(!scope.Enabled(),"noncanonical, missing or stream destination refused");
+        }
+        const auto link=fixture+L"\\link";
+        if(CreateSymbolicLinkW(link.c_str(),cwd.c_str(),
+                SYMBOLIC_LINK_FLAG_DIRECTORY|SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE)){
+            SetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR",link.c_str());
+            {black::CrashDiagnosticsScope scope;check(!scope.Enabled(),"reparse destination refused");}
+            check(RemoveDirectoryW(link.c_str())!=FALSE,"remove own test link");
+            std::cout<<"Reparse destination refusal checked\n";
+        }else std::cout<<"Reparse fixture unavailable; not qualified by this run\n";
+        std::cout<<"Long-path fixture length="<<deep.size()<<" (normal exit, no dump)\n";
+    }
+    for(auto it=created.rbegin();it!=created.rend();++it)
+        check(RemoveDirectoryW(it->c_str())!=FALSE,"remove only own empty test directory");
     SetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR", nullptr);
     return failures ? 1 : 0;
 }

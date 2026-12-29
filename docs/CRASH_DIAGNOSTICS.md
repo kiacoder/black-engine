@@ -21,7 +21,12 @@ Remove-Item Env:BLACK_ENGINE_CRASH_DIR
 ~~~
 
 Relative, UNC, device, alternate-stream, non-fixed-drive, missing and reparse
-destinations are refused. No directory is created. The process opens a
+destinations are refused, including removable drives, network folders, and
+reparse-backed directories such as some cloud-synced folders. Choose a private
+existing fixed-disk directory instead. Deep canonical local paths are supported
+using an internal Win32 extended-length prefix with bounded filename space;
+supply an ordinary absolute drive-letter path, not a device path.
+No directory is created. The process opens a
 unique new timestamp/PID evidence log instead of overwriting existing files.
 The breadcrumbs contain fixed lifecycle IDs, elapsed system ticks and numeric
 values, not arbitrary log strings, scene/project names, command lines or
@@ -61,6 +66,17 @@ debug symbols/PDB and build commit for local analysis with an approved
 debugger. This does not resolve the historical intermittent teardown AV.
 
 ## Qualification
+
+**28 December 2026 local checkout:** Native Release diagnostics test passed
+with a 438-character directory. A normal opt-in wrote a breadcrumb log in
+that exact directory; no dump or partial was created. Missing, dot/dot-dot,
+trailing separator, device-prefix and alternate-stream destinations were
+refused; a real directory symlink was also refused. Only the test's own
+log, link and empty directories were removed. The engine rebuilt and seven
+application/editor/diagnostics CTests passed. This does not qualify real
+exception-context capture or removable/network hardware; those destinations
+remain unsupported by design.
+
 
 The Windows CPU-only diagnostics test exercises registration/default-off,
 relative-path refusal, normal exit, numeric breadcrumbs and dump-size boundary

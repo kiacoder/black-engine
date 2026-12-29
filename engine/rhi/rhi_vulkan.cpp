@@ -1345,6 +1345,7 @@ public:
     bool SupportsBufferUpdates() const noexcept override { return true; }
     bool SupportsInstanceStream() const noexcept override { return true; }
     bool SupportsCompletionWait() const noexcept override { return true; }
+    bool SupportsWireframeRasterV1() const noexcept override { return fillModeNonSolidEnabled_; }
     bool SupportsSampledDepth32V1() const noexcept override {
         if (!initialized_ || physicalDevice_ == VK_NULL_HANDLE ||
             !vkGetPhysicalDeviceFormatProperties_) return false;
@@ -4059,6 +4060,9 @@ public:
             (!depthCutout&&(desc.pixelShader||desc.normalStreamV1||desc.texcoordStreamV1||desc.graphicsResourceLayoutV1))||
             desc.blendModeV1!=GraphicsBlendModeV1::Opaque))
             return FailHandle("CreatePipeline: depth-only requires D32 opaque pipeline or explicit cutout ABI");
+        if(desc.fillModeV1!=GraphicsFillModeV1::Solid&&
+           (desc.fillModeV1!=GraphicsFillModeV1::Wireframe||!fillModeNonSolidEnabled_))
+            return FailHandle("CreatePipeline: invalid or unsupported fill mode");
         if ((desc.cullModeV1 != GraphicsCullModeV1::None &&
              desc.cullModeV1 != GraphicsCullModeV1::Back) ||
             (desc.frontFaceV1 != GraphicsFrontFaceV1::Clockwise &&
@@ -4364,7 +4368,8 @@ public:
         viewportState.scissorCount = 1;  // dynamic
 
         VkPipelineRasterizationStateCreateInfo raster{VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO};
-        raster.polygonMode = VK_POLYGON_MODE_FILL;
+        raster.polygonMode = desc.fillModeV1==GraphicsFillModeV1::Wireframe
+            ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL;
         raster.cullMode = desc.cullModeV1 == GraphicsCullModeV1::Back
             ? VK_CULL_MODE_BACK_BIT : VK_CULL_MODE_NONE;
         // The engine uses a positive-height Vulkan viewport, whose
@@ -6621,6 +6626,8 @@ private:
         vkGetPhysicalDeviceFeatures_(physicalDevice_, &supported);
         enabled.samplerAnisotropy=supported.samplerAnisotropy;
         samplerAnisotropyEnabled_=enabled.samplerAnisotropy==VK_TRUE;
+        enabled.fillModeNonSolid=supported.fillModeNonSolid;
+        fillModeNonSolidEnabled_=enabled.fillModeNonSolid==VK_TRUE;
         info.pEnabledFeatures=&enabled;
         info.pNext = &features13;
         info.queueCreateInfoCount = 1;
@@ -7283,6 +7290,7 @@ private:
     PFN_vkGetPhysicalDeviceFeatures vkGetPhysicalDeviceFeatures_ = nullptr;
     PFN_vkGetPhysicalDeviceFeatures2 vkGetPhysicalDeviceFeatures2_=nullptr;
     bool samplerAnisotropyEnabled_=false;
+    bool fillModeNonSolidEnabled_=false;
     PFN_vkGetPhysicalDeviceProperties vkGetPhysicalDeviceProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceQueueFamilyProperties vkGetPhysicalDeviceQueueFamilyProperties_ = nullptr;
     PFN_vkGetPhysicalDeviceMemoryProperties vkGetPhysicalDeviceMemoryProperties_ = nullptr;

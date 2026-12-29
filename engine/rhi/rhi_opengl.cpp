@@ -275,6 +275,7 @@ public:
     }
 
     PipelineHandle CreatePipeline(const PipelineDesc& desc) override {
+        if(desc.fillModeV1!=GraphicsFillModeV1::Solid)return FailHandle("CreatePipeline: fill mode unsupported");
         if(desc.depthEqualV1)return FailHandle("CreatePipeline: depth equality unsupported");
         if (!initialized_) return FailHandle("Device not initialized");
         // H3.6B-007: only D3D12/Vulkan implement opt-in RGB-only writes.

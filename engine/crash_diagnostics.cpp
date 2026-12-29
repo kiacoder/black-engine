@@ -31,26 +31,48 @@ DWORD exceptionThread = 0;
 #ifdef BLACK_ENGINE_CRASH_TEST_HOOK
 bool syntheticSnapshot = false;
 #endif
-wchar_t directoryPath[MAX_PATH]{}, logPath[MAX_PATH]{}, partialPath[MAX_PATH]{}, dumpPath[MAX_PATH]{};
+// Reserve room for the internal extended-path prefix and all evidence suffixes.
+constexpr std::size_t kPathCapacity = 32767;
+constexpr std::size_t kDirectoryLimit = kPathCapacity - 90;
+wchar_t rawDirectoryPath[kPathCapacity]{}, directoryPath[kPathCapacity]{},
+    logPath[kPathCapacity]{}, partialPath[kPathCapacity]{}, dumpPath[kPathCapacity]{};
 
-bool ValidLocalDirectory(wchar_t* path) noexcept {
-    // Refuse UNC, device paths, alternate streams, relative paths and aliases.
+bool ValidLocalDirectory() noexcept {
+    const auto* path = rawDirectoryPath;
     const std::size_t n = std::wcslen(path);
-    if (n < 4 || n >= MAX_PATH - 90 || !((path[0] >= L'A' && path[0] <= L'Z') ||
+    // Preserve the local fixed-drive policy. Only internally generated extended
+    // paths are accepted; user-provided device/UNC/stream paths remain refused.
+    if (n < 4 || n >= kDirectoryLimit || !((path[0] >= L'A' && path[0] <= L'Z') ||
         (path[0] >= L'a' && path[0] <= L'z')) || path[1] != L':' || path[2] != L'\\' ||
         std::wcschr(path + 2, L':') || std::wcschr(path, L'/')) return false;
     wchar_t root[]{path[0], L':', L'\\', 0};
     if (GetDriveTypeW(root) != DRIVE_FIXED) return false;
-    wchar_t canonical[MAX_PATH]{};
-    const DWORD length = GetFullPathNameW(path, MAX_PATH, canonical, nullptr);
-    if (!length || length >= MAX_PATH || _wcsicmp(canonical, path) != 0) return false;
+    // Extended paths bypass Win32 normalization. Reject empty, dot, dot-dot,
+    // trailing-space/dot and invalid components before adding the prefix.
+    const wchar_t* component = path + 3;
+    for (const wchar_t* end = component; ; ++end) {
+        if (*end == L'\\' || !*end) {
+            if (end == component || end[-1] == L'.' || end[-1] == L' ' ||
+                end - component > 255) return false;
+            if (!*end) break;
+            component = end + 1;
+        } else if (*end < 32 || std::wcschr(L"<>\"|?*", *end)) return false;
+    }
+    const bool extended = n >= MAX_PATH - 90;
+    if (extended) {
+        if (swprintf_s(directoryPath, L"\\\\?\\%ls", path) <= 0) return false;
+    } else {
+        wchar_t canonical[MAX_PATH]{};
+        const DWORD length = GetFullPathNameW(path, MAX_PATH, canonical, nullptr);
+        if (!length || length >= MAX_PATH || _wcsicmp(canonical, path) != 0) return false;
+        if (wcscpy_s(directoryPath, path)) return false;
+    }
     // All ancestor directories must exist and must not be reparse points.
-    for (wchar_t* end = path + 3; ; ++end) {
+    for (wchar_t* end = directoryPath + (extended ? 7 : 3); ; ++end) {
         if (*end != L'\\' && *end != 0) continue;
         const wchar_t saved = *end;
-        if (end == path + 3 || end[-1] == L'.' || end[-1] == L' ' || end[-1] == L'\\') return false;
         *end = 0;
-        const DWORD attr = GetFileAttributesW(path);
+        const DWORD attr = GetFileAttributesW(directoryPath);
         *end = saved;
         if (attr == INVALID_FILE_ATTRIBUTES || !(attr & FILE_ATTRIBUTE_DIRECTORY) ||
             (attr & FILE_ATTRIBUTE_REPARSE_POINT)) return false;
@@ -136,7 +158,7 @@ DWORD WINAPI DumpWorker(void*) noexcept {
     char last[128]{};
     if (sprintf_s(last, "last_phase=%u a=%llu b=%llu\n", lastPhase.load(),
         static_cast<unsigned long long>(lastA.load()), static_cast<unsigned long long>(lastB.load())) > 0) WriteLine(last);
-    if (!ValidLocalDirectory(directoryPath)) {
+    if (!ValidLocalDirectory()) {
         WriteStatus("dump_refused_directory", ERROR_ACCESS_DENIED);
         SetEvent(completeEvent);
         return 0;
@@ -191,9 +213,9 @@ void ReleaseSetup() noexcept {
 }
 
 bool Start() noexcept {
-    const DWORD chars = GetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR", directoryPath, MAX_PATH);
+    const DWORD chars = GetEnvironmentVariableW(L"BLACK_ENGINE_CRASH_DIR", rawDirectoryPath, static_cast<DWORD>(kPathCapacity));
     if (!chars) return false; // Default: no handler, files, DLL or worker.
-    if (chars >= MAX_PATH || !ValidLocalDirectory(directoryPath)) {
+    if (chars >= kPathCapacity || !ValidLocalDirectory()) {
         std::fputs("Black Engine crash diagnostics: existing local fixed directory required.\n", stderr);
         return false;
     }
@@ -207,7 +229,7 @@ bool Start() noexcept {
 
     SYSTEMTIME now{};
     GetSystemTime(&now);
-    wchar_t stem[MAX_PATH]{};
+    wchar_t stem[kPathCapacity]{};
     if (swprintf_s(stem, L"%ls\\black-crash-%04u%02u%02uT%02u%02u%02u-%03u-%lu",
         directoryPath, static_cast<unsigned>(now.wYear), static_cast<unsigned>(now.wMonth),
         static_cast<unsigned>(now.wDay), static_cast<unsigned>(now.wHour),

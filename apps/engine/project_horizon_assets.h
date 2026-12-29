@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -49,11 +50,20 @@ inline bool ResolveFile(const fs::path& root, const fs::path& relative,
 }
 
 inline bool ResolveWorld(const fs::path& bundle, fs::path& world) {
+    if(bundle.empty()||!bundle.is_absolute())return false;
     std::error_code ec;
     const auto root = fs::canonical(bundle, ec);
     if (ec) return false;
     world = fs::canonical(root / "artifacts/project-horizon", ec);
     return !ec && Inside(root, world) && fs::is_directory(world, ec) && !ec;
+}
+
+// Manifest fields: eye(3), target(3), FOV degrees, near plane,
+// sun azimuth/elevation degrees and illuminance. Azimuth may wrap.
+inline bool ValidSceneHeader(const std::array<float,11>& values) noexcept {
+    for (float v : values) if (!std::isfinite(v)) return false;
+    return values[6]>0.f && values[6]<180.f && values[7]>0.f &&
+           values[9]>=-90.f && values[9]<=90.f && values[10]>=0.f;
 }
 
 // CPU-only filesystem and manifest closure preflight. It deliberately does not
@@ -71,8 +81,9 @@ inline bool Verify(const fs::path& bundle, bool remaster = false) {
     std::string magic, weather, name;
     unsigned count=0;
     if (!(in >> magic >> count) || magic != "HORIZON_SCENE_V3" || count != 151) return false;
-    float header[11]{};
-    for (float& value : header) if (!(in >> value) || !std::isfinite(value)) return false;
+    std::array<float,11> header{};
+    for (float& value : header) if (!(in >> value)) return false;
+    if (!ValidSceneHeader(header)) return false;
     if (!(in >> weather) || weather != "clear") return false;
     for (unsigned i=0; i<count; ++i) {
         float x,y,z,scale,normal; unsigned flag;

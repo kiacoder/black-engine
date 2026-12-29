@@ -2,6 +2,7 @@
 
 #include "gltf_import.h"
 #include "project_horizon_assets.h"
+#include "project_horizon_editor_props.h"
 #include "renderer.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <memory>
 #include <sstream>
@@ -46,27 +48,40 @@ class ProjectHorizonGame {
     };
 
     class TerrainSampler {
+        friend struct ProjectHorizonGroundingTest;
     public:
         bool Build(const MeshData& mesh, const Item& item) {
             triangles_.clear(); cells_.clear(); large_.clear();
             if(mesh.vertices.empty() || mesh.indices.size()<3) return false;
-            float minX=1e30f,maxX=-1e30f,minZ=1e30f,maxZ=-1e30f;
+            constexpr float maxFloat=(std::numeric_limits<float>::max)();
+            float minX=maxFloat,maxX=-maxFloat,minZ=maxFloat,maxZ=-maxFloat;
             for(const auto& v:mesh.vertices) {
                 const float x=v.position[0]*item.scale+item.x;
+                const float y=v.position[1]*item.scale+item.y;
                 const float z=v.position[2]*item.scale+item.z;
+                if(!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)) return false;
                 minX=(std::min)(minX,x); maxX=(std::max)(maxX,x);
                 minZ=(std::min)(minZ,z); maxZ=(std::max)(maxZ,z);
             }
             if(!(maxX>minX && maxZ>minZ)) return false;
-            minX_=minX; minZ_=minZ; cellSize_=2.5f;
-            width_=static_cast<int>(std::ceil((maxX-minX)/cellSize_))+1;
-            height_=static_cast<int>(std::ceil((maxZ-minZ)/cellSize_))+1;
-            if(std::uint64_t(width_)*height_>600000) {
-                cellSize_=std::sqrt((maxX-minX)*(maxZ-minZ)/600000.0f);
-                cellSize_=(std::max)(cellSize_,1.0f);
-                width_=static_cast<int>(std::ceil((maxX-minX)/cellSize_))+1;
-                height_=static_cast<int>(std::ceil((maxZ-minZ)/cellSize_))+1;
+            const double spanX=double(maxX)-minX,spanZ=double(maxZ)-minZ;
+            constexpr double intMax=(std::numeric_limits<int>::max)();
+            constexpr double cellBudget=600000;
+            minX_=minX; minZ_=minZ; cellSize_=2.5;
+            auto count=[&](double span){return std::ceil(span/cellSize_)+1.0;};
+            double width=count(spanX),height=count(spanZ);
+            if(width>intMax||height>intMax) return false;
+            if(width*height>cellBudget) {
+                cellSize_=(std::max)(2.5,std::sqrt(spanX*spanZ/cellBudget));
+                width=count(spanX);height=count(spanZ);
+                // Ceil and highly elongated terrain can exceed the nominal
+                // area estimate. Coarsen until the actual grid fits.
+                while(width*height>cellBudget) {
+                    cellSize_*=(std::max)(1.01,std::sqrt(width*height/cellBudget));
+                    width=count(spanX);height=count(spanZ);
+                }
             }
+            width_=static_cast<int>(width);height_=static_cast<int>(height);
             cells_.resize(std::size_t(width_)*height_);
             triangles_.reserve(mesh.indices.size()/3);
             for(std::size_t i=0;i+2<mesh.indices.size();i+=3) {
@@ -91,8 +106,8 @@ class ProjectHorizonGame {
         }
 
         bool Sample(float x,float z,float& outY) const {
-            if(cells_.empty()) return false;
-            float best=-1e30f; bool found=false;
+            if(cells_.empty()||!std::isfinite(x)||!std::isfinite(z)) return false;
+            float best=-(std::numeric_limits<float>::max)(); bool found=false;
             auto test=[&](std::uint32_t id) {
                 const auto& t=triangles_[id];
                 if(x<t.minX-0.001f||x>t.maxX+0.001f||z<t.minZ-0.001f||z>t.maxZ+0.001f) return;
@@ -103,7 +118,7 @@ class ProjectHorizonGame {
                 const float c=1.0f-a-b;
                 if(a>=-1e-4f&&b>=-1e-4f&&c>=-1e-4f) {
                     const float y=a*t.a.y+b*t.b.y+c*t.c.y;
-                    if(y>best) { best=y; found=true; }
+                    if(std::isfinite(y)&&(!found||y>best)) { best=y; found=true; }
                 }
             };
             const int cx=CellX(x), cz=CellZ(z);
@@ -114,9 +129,16 @@ class ProjectHorizonGame {
             return found;
         }
     private:
-        int CellX(float x) const { return (std::clamp)(int(std::floor((x-minX_)/cellSize_)),0,(std::max)(0,width_-1)); }
-        int CellZ(float z) const { return (std::clamp)(int(std::floor((z-minZ_)/cellSize_)),0,(std::max)(0,height_-1)); }
-        float minX_=0,minZ_=0,cellSize_=2.5f;
+        // Clamp in floating point before conversion, including queries far
+        // outside the terrain's bounds.
+        int Cell(float coord,float minimum,int size) const {
+            return static_cast<int>((std::clamp)(std::floor((double(coord)-minimum)/cellSize_),
+                                                 0.0,double((std::max)(0,size-1))));
+        }
+        int CellX(float x) const { return Cell(x,minX_,width_); }
+        int CellZ(float z) const { return Cell(z,minZ_,height_); }
+        float minX_=0,minZ_=0;
+        double cellSize_=2.5;
         int width_=0,height_=0;
         std::vector<Triangle> triangles_;
         std::vector<std::vector<std::uint32_t>> cells_;
@@ -124,7 +146,7 @@ class ProjectHorizonGame {
     };
 
 public:
-    bool Load(Scene& scene,const fs::path& repoRoot,std::string& error,bool remaster=false,std::ostream* diagnostics=nullptr) {
+    bool Load(Scene& scene,const fs::path& repoRoot,std::string& error,bool remaster=false,std::ostream* diagnostics=nullptr,bool separateEditorProps=false,bool fullEditorProps=false) {
         // The application owns the per-run log. Headless callers can opt
         // out without generating a file in their working directory.
         std::ostream discarded(nullptr);
@@ -143,12 +165,15 @@ public:
             error="Unsupported Project Horizon scene manifest."; return false;
         }
         const bool highDensity=magic!="HORIZON_SCENE_V1", authoredLights=magic=="HORIZON_SCENE_V3";
-        if(!(in>>eye.x>>eye.y>>eye.z>>target.x>>target.y>>target.z>>fov>>nearPlane>>azimuth>>elevation>>lux>>weather)) {
+        if(!(in>>eye.x>>eye.y>>eye.z>>target.x>>target.y>>target.z>>fov>>nearPlane>>azimuth>>elevation>>lux>>weather) ||
+           !horizon_assets::ValidSceneHeader({eye.x,eye.y,eye.z,target.x,target.y,target.z,
+                                               fov,nearPlane,azimuth,elevation,lux})) {
             error="Invalid Project Horizon camera/lighting header."; return false;
         }
         if(weather!="clear") { error="The playable build currently requires the accepted clear-weather v63 scene."; return false; }
         loadLog<<"HEADER parsed count="<<count<<" weather="<<weather<<"\n"<<std::flush;
         std::vector<Item> items(count);
+        editorAssetNames_.clear();editorAssetNames_.reserve(count);
         for(auto& item:items) {
             if(!(in>>item.path>>item.x>>item.y>>item.z>>item.scale>>item.normal) ||
                !horizon_assets::AssetName(item.path)||!std::isfinite(item.x)||!std::isfinite(item.y)||!std::isfinite(item.z)||
@@ -211,9 +236,34 @@ public:
             MeshInstance instance{mesh};
             instance.world.at(0,0)=instance.world.at(1,1)=instance.world.at(2,2)=item.scale;
             instance.world.at(3,0)=item.x; instance.world.at(3,1)=item.y; instance.world.at(3,2)=item.z;
-            const auto handle=scene.Add(std::move(instance));
-            if(!handle) { error="Scene rejected asset "+item.path; loadLog<<"  SCENE ADD FAIL "<<error<<"\n"<<std::flush; return false; }
-            loadLog<<"  SCENE ADD OK\n"<<std::flush;
+            const auto plan=fullEditorProps&&!remaster?horizon_editor_props::FullLayout(item.path,*mesh):
+                std::optional{separateEditorProps&&!remaster?horizon_editor_props::ReviewedLayout(item.path):horizon_editor_props::Layout{}};
+            if(!plan){error="Editor object geometry does not match "+item.path;return false;}
+            const auto& layout=*plan;
+            if(!layout.groups.empty()){
+                std::vector<horizon_editor_props::Part> parts;
+                if(!horizon_editor_props::Split(*mesh,layout,parts)){
+                    error="Editor prop partition no longer matches "+item.path;return false;
+                }
+                std::vector<MeshInstance> instances;instances.reserve(parts.size());
+                std::vector<EntityHandle> handles(parts.size());
+                for(const auto& part:parts)instances.push_back({part.mesh,instance.world});
+                if(scene.Size()+parts.size()>4000){error="Editor object budget exceeded";return false;}
+                for(std::size_t i=0;i<parts.size();i+=Scene::kStructureBatchLimitV1){
+                    const auto n=(std::min)(parts.size()-i,Scene::kStructureBatchLimitV1);
+                    if(!scene.AddBatchV1(std::span<const MeshInstance>(instances).subspan(i,n),std::span<EntityHandle>(handles).subspan(i,n))){
+                        error="Scene rejected independent editor props "+item.path;return false;
+                    }
+                }
+                for(std::size_t i=0;i<parts.size();++i)
+                    editorAssetNames_.emplace_back(handles[i],horizon_editor_props::SourceLabel(item.path,parts[i].label,*parts[i].mesh,fullEditorProps));
+                loadLog<<"  EDITOR PROPS "<<item.path<<" count="<<parts.size()<<"\n"<<std::flush;
+            }else{
+                const auto handle=scene.Add(std::move(instance));
+                if(!handle) { error="Scene rejected asset "+item.path; loadLog<<"  SCENE ADD FAIL "<<error<<"\n"<<std::flush; return false; }
+                loadLog<<"  SCENE ADD OK\n"<<std::flush;
+                editorAssetNames_.emplace_back(handle,horizon_editor_props::SourceLabel(item.path,{},*mesh,fullEditorProps&&!remaster));
+            }
             // The authored v63 manifest retains Black-Mesh flags, but this
             // playable third-person path keeps current submissions ordinary so
             // the native sun-shadow and local-light paths can process them.
@@ -528,6 +578,7 @@ public:
     }
     void Reset(Scene& scene) { position_=spawn_; verticalVelocity_=0; grounded_=true; moving_=jumpWasDown_=false; playerYaw_=3.14159265f; walkPhase_=animationTime_=0; moveBlend_=sprintBlend_=landingPulse_=0; UpdateParts(scene); }
     bool IsMoving() const { return moving_||!grounded_; }
+    std::span<const std::pair<EntityHandle,std::string>> EditorAssetNames()const noexcept{return editorAssetNames_;}
 
 private:
     // Demo-local camera boom against inflated gameplay proxies and sampled terrain.
@@ -937,6 +988,7 @@ private:
     TerrainSampler terrain_,cliffTerrain_;
     std::vector<Obstacle> obstacles_;
     std::vector<Part> parts_;
+    std::vector<std::pair<EntityHandle,std::string>> editorAssetNames_;
     math::Vec3 spawn_{0,32.76f,13.5f},position_{0,32.76f,13.5f};
     float playerYaw_=0,verticalVelocity_=0,walkPhase_=0,animationTime_=0;
     float moveBlend_=0,sprintBlend_=0,landingPulse_=0;

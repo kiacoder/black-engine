@@ -198,17 +198,51 @@ void Scene::ClearDirtyTransforms() noexcept {
 EntityHandle Scene::Add(MeshInstance instance) {
     if (!instance.mesh || !ValidateMeshData(*instance.mesh)) return {};
     for (float value : instance.world.values) if (!std::isfinite(value)) return {};
+    return AddValidated(std::move(instance));
+}
+
+void Scene::ReserveSlots(std::size_t count) {
+    auto reserve=[&](auto& column){if(column.capacity()<count)column.reserve(count);};
+    reserve(worlds_);reserve(meshes_);reserve(generations_);
+    reserve(occupied_);reserve(blackMeshLodEnabled_);reserve(transformRevisionsBySlot_);
+}
+
+bool Scene::AddBatchV1(std::span<const MeshInstance> instances,std::span<EntityHandle> output) {
+    if(instances.empty()||instances.size()>kStructureBatchLimitV1||output.size()!=instances.size())return false;
+    for(const auto& item:instances) {
+        if(!item.mesh||!ValidateMeshData(*item.mesh))return false;
+        for(float value:item.world.values)if(!std::isfinite(value))return false;
+    }
+    const auto additional=instances.size()>(free_.size())?instances.size()-free_.size():0u;
+    if(additional>std::size_t(UINT32_MAX)-generations_.size())return false;
+    ReserveSlots(generations_.size()+additional);
+    for(std::size_t i=0;i<instances.size();++i)output[i]=AddValidated(instances[i]);
+    return true;
+}
+
+bool Scene::RemoveBatchV1(std::span<const EntityHandle> handles) {
+    if(handles.empty()||handles.size()>kStructureBatchLimitV1)return false;
+    for(std::size_t i=0;i<handles.size();++i){
+        if(!IsAlive(handles[i]))return false;
+        for(std::size_t j=0;j<i;++j)if(handles[i]==handles[j])return false;
+    }
+    free_.reserve(free_.size()+handles.size());
+    for(const auto handle:handles)Remove(handle); // no allocation after preflight
+    return true;
+}
+
+EntityHandle Scene::AddValidated(MeshInstance instance) {
     std::uint32_t index;
     if (free_.empty()) {
         if (generations_.size() >= UINT32_MAX) return {};
         index = static_cast<std::uint32_t>(generations_.size());
-        // Reserve the new per-slot array before growing the existing SoA
-        // storage; keep amortized geometric capacity growth.
-        if (transformRevisionsBySlot_.size() == transformRevisionsBySlot_.capacity()) {
-            const auto count=transformRevisionsBySlot_.size();
-            constexpr std::size_t limit=UINT32_MAX;
-            const auto growth=(std::min)(count/2u+1u,limit-count);
-            transformRevisionsBySlot_.reserve(count+growth);
+        // Reserve each structure-of-arrays column before changing any size.
+        // Partial allocation failure may change capacities, never slot counts.
+        const auto count=generations_.size();
+        if(worlds_.capacity()==count||meshes_.capacity()==count||generations_.capacity()==count||
+           occupied_.capacity()==count||blackMeshLodEnabled_.capacity()==count||transformRevisionsBySlot_.capacity()==count){
+            const auto growth=(std::min)(count/2u+1u,std::size_t(UINT32_MAX)-count);
+            ReserveSlots(count+growth);
         }
         worlds_.emplace_back();
         meshes_.emplace_back();
