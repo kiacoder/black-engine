@@ -127,10 +127,13 @@ Mat4 LookToRH(Vec3 eye, Vec3 direction, Vec3 up) noexcept {
     return result;
 }
 
-Mat4 PerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane, float farPlane) noexcept {
+bool TryPerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane,
+                         float farPlane, Mat4& output) noexcept {
+    if (!std::isfinite(verticalFovRadians) || !std::isfinite(aspect) ||
+        !std::isfinite(nearPlane) || !std::isfinite(farPlane) ||
+        !(verticalFovRadians > 0.0f && verticalFovRadians < 3.14159265358979323846f) ||
+        !(aspect > 0.0f) || !(nearPlane > 0.0f) || !(farPlane > nearPlane)) return false;
     Mat4 result{};
-    if (!(verticalFovRadians > 0.0f && verticalFovRadians < 3.14159265358979323846f) ||
-        !(aspect > 0.0f) || !(nearPlane > 0.0f) || !(farPlane > nearPlane)) return result;
     const float yScale = 1.0f / std::tan(verticalFovRadians * 0.5f);
     const float xScale = yScale / aspect;
     result.at(0, 0) = xScale;
@@ -138,6 +141,24 @@ Mat4 PerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane, f
     result.at(2, 2) = farPlane / (nearPlane - farPlane);
     result.at(2, 3) = -1.0f;
     result.at(3, 2) = (nearPlane * farPlane) / (nearPlane - farPlane);
+    // Keep normal-range arithmetic identical; recover representable depth
+    // coefficients when the intermediate product overflows or underflows.
+    if (!std::isfinite(result.at(3, 2)) || result.at(3, 2) == 0.0f) {
+        const double depth = (double(nearPlane) * farPlane) / (double(nearPlane) - farPlane);
+        if (!std::isfinite(depth) || std::abs(depth) > (std::numeric_limits<float>::max)()) return false;
+        result.at(3, 2) = static_cast<float>(depth);
+    }
+    if (!std::isfinite(xScale) || !std::isfinite(yScale) ||
+        !std::isfinite(result.at(2, 2)) ||
+        !(xScale > 0.0f) || !(yScale > 0.0f) ||
+        !(result.at(2, 2) < 0.0f) || !(result.at(3, 2) < 0.0f)) return false;
+    output = result;
+    return true;
+}
+
+Mat4 PerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane, float farPlane) noexcept {
+    Mat4 result{};
+    (void)TryPerspectiveFovRH(verticalFovRadians, aspect, nearPlane, farPlane, result);
     return result;
 }
 

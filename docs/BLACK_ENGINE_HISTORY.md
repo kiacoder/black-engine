@@ -367,3 +367,35 @@ qualification. No production allocation changes or physical GPU claim.
 Exact prior 09dfd9f all six hosted workflows pass, including GCC scene under
 both 74/74 and 29/29 gates. A3-SCENE-02 promoted to scoped verified. New batch
 remains locally verified pending hosted qualification.
+
+
+## Core audit repair batch 4 (2026-12-29)
+
+Exact Batch 3 commit fdd6a73 passed all nine hosted workflows, including
+Windows 89/89, Linux GCC and Clang native import/scene gates, 21/21
+sanitizer tests and 36/36 standalone 2D tests. CORE-01, CORE-03 and
+A3-STEP-01 are promoted to scoped verified.
+
+- BE-006: checked forward-Z projection leaves the previous matrix unchanged
+  on invalid parameters, rejects nonfinite/degenerate coefficients and handles
+  representable depth product overflow/underflow; valid conventional inputs
+  preserve arithmetic. Legacy zero sentinel remains documented. Native and
+  browser viewport updates use the checked path. Native math, strict GCC
+  and ASan/UBSan tests passed.
+- A5-F-33: remove two original full-mesh copies and move the unsplit candidate.
+  Successful stitching now makes four rather than six to eight full mesh copies;
+  ordinary coarse/fine and matching boundary cases preserve exact geometry,
+  materials, stream data and in-place aliasing behavior. Native LOD transition,
+  strict GCC and ASan/UBSan passed. This is a source-level copy count, not FPS.
+- A5-F-32: compute inverse-transpose joint cofactors and determinant once for
+  each palette matrix rather than each weighted vertex influence. Preserve
+  weighted arithmetic order and allow singular unused joints as before.
+  Ordinary 4/8-slot shear/reflection and large shared palette checks, including
+  65,536 vertices and 256 joints. 262,144 old basis evaluations versus 256 new
+  for that fixture. Strict GCC and ASan/UBSan passed. Isolated A/B on eight
+  animated frames compared 6,815,744 float values bit-exact; seven alternating
+  pairs had median 11.96 ms before versus 10.81 ms after (9.6% lower). This is
+  one CPU deformation fixture, not a whole-renderer timing claim.
+
+These repairs remain locally verified pending hosted qualification. No
+physical GPU performance or image fidelity claim is made for this batch.

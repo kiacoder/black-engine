@@ -1,4 +1,5 @@
 #include "black_mesh_lod_transition.h"
+#include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <vector>
@@ -180,6 +181,21 @@ black::MeshData BranchingBoundarySide(){
     m.indices={0,3,4, 0,4,1, 1,5,6, 1,6,2};
     return m;
 }
+bool SameMesh(const black::MeshData& a,const black::MeshData& b){
+    const auto sameVertex=[](const black::MeshVertex& left,const black::MeshVertex& right){
+        for(int i=0;i<3;++i)
+            if(left.position[i]!=right.position[i]||left.color[i]!=right.color[i]) return false;
+        return true;
+    };
+    return std::equal(a.vertices.begin(),a.vertices.end(),b.vertices.begin(),b.vertices.end(),sameVertex)&&
+           a.indices==b.indices&&a.normals==b.normals&&a.tangents==b.tangents&&a.texcoords0==b.texcoords0&&
+           a.jointIndices==b.jointIndices&&a.jointWeights==b.jointWeights&&
+           a.jointIndices1==b.jointIndices1&&a.jointWeights1==b.jointWeights1&&
+           a.triangleMaterialIds==b.triangleMaterialIds&&a.material==b.material&&
+           a.pbrMetallic==b.pbrMetallic&&a.pbrRoughness==b.pbrRoughness&&
+           a.jointInverseTransposeNormals==b.jointInverseTransposeNormals&&
+           a.dualQuaternionSkinning==b.dualQuaternionSkinning;
+}
 void AddStaticAttributes(black::MeshData& mesh,std::uint32_t materialBase){
     mesh.normals.resize(mesh.vertices.size(),{0.0f,0.0f,1.0f});
     mesh.tangents.resize(mesh.vertices.size(),{1.0f,0.0f,0.0f,1.0f});
@@ -306,12 +322,45 @@ int main(){
         }
     };
     addEight(eightCoarse);addEight(eightFine);
+    eightCoarse.material=std::make_shared<const black::horizon::MaterialAssetV1>();
+    eightCoarse.pbrMetallic=.2f;eightCoarse.pbrRoughness=.7f;
+    eightFine.material=std::make_shared<const black::horizon::MaterialAssetV1>();
+    eightFine.pbrMetallic=.5f;eightFine.pbrRoughness=.6f;
     // Equivalent weight moved across the primary/secondary boundary must
     // canonicalize by joint identity, not slot index.
     std::swap(eightFine.jointIndices[0][0],eightFine.jointIndices1[0][0]);
     std::swap(eightFine.jointWeights[0][0],eightFine.jointWeights1[0][0]);
     black::MeshData eightA,eightB;
+    const auto eightCoarseBefore=eightCoarse,eightFineBefore=eightFine;
     const auto eightResult=StitchLodBoundaries(eightCoarse,eightFine,eightA,eightB);
+    Check(SameMesh(eightCoarse,eightCoarseBefore)&&SameMesh(eightFine,eightFineBefore),
+          "stitch preserves both original meshes and all authored sidecars");
+    if(eightResult){
+        // In-place results are supported: no output can change an input before
+        // both sides have finished reading it.
+        auto inplaceA=eightCoarse,inplaceB=eightFine;
+        const auto inplace=StitchLodBoundaries(inplaceA,inplaceB,inplaceA,inplaceB);
+        Check(inplace&&inplace.tJunctionsBefore==eightResult.tJunctionsBefore&&
+              inplace.tJunctionsAfter==eightResult.tJunctionsAfter&&
+              inplace.insertedVerticesA==eightResult.insertedVerticesA&&
+              inplace.insertedVerticesB==eightResult.insertedVerticesB&&
+              inplace.sharedBoundaryEdges==eightResult.sharedBoundaryEdges&&
+              SameMesh(inplaceA,eightA)&&SameMesh(inplaceB,eightB),
+              "in-place stitch matches detached output including all material and skin sidecars");
+        // Two matching single-edge triangles with canonical eight-slot
+        // weights exercise the unsplit path independently of retriangulation.
+        auto matchedA=eightCoarse,matchedB=eightCoarse;
+        matchedB.vertices[2].position[0]=1.f;
+        matchedB.texcoords0[2][0]=1.f;
+        for(auto* mesh:{&matchedA,&matchedB})
+            mesh->jointWeights1.assign(mesh->vertices.size(),{.125f,.125f,.125f,.125f});
+        black::MeshData alreadyA,alreadyB;
+        const auto already=StitchLodBoundaries(matchedA,matchedB,alreadyA,alreadyB);
+        Check(already&&already.insertedVerticesA==0&&already.insertedVerticesB==0&&
+              already.tJunctionsBefore==0&&already.tJunctionsAfter==0&&
+              already.sharedBoundaryEdges==1&&SameMesh(alreadyA,matchedA)&&SameMesh(alreadyB,matchedB),
+              "already matched attributed seams preserve whole meshes without further splits");
+    }
     Check(eightResult&&eightResult.insertedVerticesA==1&&eightResult.tJunctionsAfter==0&&
           eightA.dualQuaternionSkinning&&eightB.dualQuaternionSkinning&&
           black::ValidateMeshAttributeStreams(eightA)&&black::ValidateMeshAttributeStreams(eightB),
@@ -657,6 +706,14 @@ int main(){
           "attribute mismatch is rejected");
     Check(unchangedA.indices==coarse.indices && unchangedB.indices==fine.indices,
           "failed stitch preserves both output meshes");
+
+    auto failedInPlaceA=attributedCoarse,failedInPlaceB=attributedFine;
+    failedInPlaceB.vertices[1].color[0]=0.f;
+    const auto failedBeforeA=failedInPlaceA,failedBeforeB=failedInPlaceB;
+    const auto inplaceRejected=StitchLodBoundaries(failedInPlaceA,failedInPlaceB,failedInPlaceA,failedInPlaceB);
+    Check(!inplaceRejected&&inplaceRejected.error==LodTransitionError::incompatibleBoundaryAttributes&&
+          SameMesh(failedInPlaceA,failedBeforeA)&&SameMesh(failedInPlaceB,failedBeforeB),
+          "failed aliased stitch preserves every input and output stream");
 
     auto invalidOptions=LodTransitionOptions{};
     invalidOptions.positionTolerance=0;

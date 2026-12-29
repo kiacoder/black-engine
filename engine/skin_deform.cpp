@@ -27,6 +27,25 @@ bool validPalette(const math::Mat4& m) {
     return std::all_of(m.values.begin(),m.values.end(),[](float v){return std::isfinite(v);})&&
         m.at(0,3)==0&&m.at(1,3)==0&&m.at(2,3)==0&&m.at(3,3)==1;
 }
+// USD classicLinear normals blend the individual inverse-transpose
+// transforms. Retain the cofactor and determinant separately so that the
+// weighted multiply/divide order stays identical to the vertex path.
+struct JointNormalBasis {
+    std::array<D3,3> cofactors{};
+    double determinant=0;
+    bool valid=false;
+};
+JointNormalBasis prepareJointNormalBasis(const math::Mat4& matrix) {
+    const auto& m=matrix.values;
+    const D3 x{m[0],m[1],m[2]},y{m[4],m[5],m[6]},z{m[8],m[9],m[10]};
+    JointNormalBasis basis;
+    basis.cofactors={cross(y,z),cross(z,x),cross(x,y)};
+    basis.determinant=dot(x,basis.cofactors[0]);
+    const double lengths=std::sqrt(dot(x,x)*dot(y,y)*dot(z,z));
+    basis.valid=std::isfinite(basis.determinant)&&lengths>0&&
+        std::abs(basis.determinant)>1e-12*lengths;
+    return basis;
+}
 using Q4=std::array<double,4>;
 Q4 qmul(const Q4& a,const Q4& b) {
     return {a[3]*b[0]+a[0]*b[3]+a[1]*b[2]-a[2]*b[1],
@@ -137,6 +156,12 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
             for(std::size_t j=0;j<palette.size();++j)
                 if(!RigidDualQuaternionV1(palette[j],dual[j]))return fail("DQS requires a proper rigid palette");
         }
+        std::vector<JointNormalBasis> jointNormalBases;
+        if(bindMesh.jointInverseTransposeNormals) {
+            jointNormalBases.reserve(palette.size());
+            for(const auto& matrix:palette)
+                jointNormalBases.push_back(prepareJointNormalBasis(matrix));
+        }
         MeshData result=bindMesh;
         for(std::size_t i=0;i<count;++i) {
             for(float color:bindMesh.vertices[i].color)
@@ -151,14 +176,14 @@ bool DeformSkinMeshWorldV1(const MeshData& bindMesh,
                     if(weights[k]==0) continue;
                     const auto& m=palette[joints[k]].values;
                     for(std::size_t j=0;j<16;++j) blend[j]+=double(weights[k])*m[j];
-                    if(bindMesh.jointInverseTransposeNormals&&!bindMesh.normals.empty()) {
-                        const D3 x{m[0],m[1],m[2]},y{m[4],m[5],m[6]},z{m[8],m[9],m[10]};
-                        const std::array<D3,3> cof{cross(y,z),cross(z,x),cross(x,y)};
-                        const double d=dot(x,cof[0]);
-                        const double lengths=std::sqrt(dot(x,x)*dot(y,y)*dot(z,z));
-                        if(!std::isfinite(d)||!(lengths>0)||std::abs(d)<=1e-12*lengths)return false;
+                    if(bindMesh.jointInverseTransposeNormals) {
+                        // Only nonzero influences require an invertible joint.
+                        // Unused singular joints remain legal, as before.
+                        const auto& basis=jointNormalBases[joints[k]];
+                        if(!basis.valid)return false;
                         for(unsigned row=0;row<3;++row)for(unsigned col=0;col<3;++col)
-                            normalRows[row][col]+=double(weights[k])*cof[row][col]/d;
+                            normalRows[row][col]+=
+                                double(weights[k])*basis.cofactors[row][col]/basis.determinant;
                     }
                 }
                 return true;

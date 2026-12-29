@@ -596,7 +596,8 @@ bool SplitOneSide(const MeshData& target,const MeshData& other,double positionTo
         }
     }
 
-    if(splits.empty()) { output=target; return true; }
+    // No split was requested, so candidate is still the exact target copy.
+    if(splits.empty()) { output=std::move(candidate); return true; }
     std::vector<std::uint32_t> newIndices;
     std::vector<std::uint32_t> newMaterialIds;
     newIndices.reserve(target.indices.size()+splits.size()*6);
@@ -745,10 +746,11 @@ LodTransitionResult StitchLodBoundaries(const MeshData& a,const MeshData& b,
                      <<",m="<<b.triangleMaterialIds.size()<<")\n";
         result.error=LodTransitionError::incompatibleBoundaryAttributes; return result;
     }
-    const auto originalA=a,originalB=b;
-    result.tJunctionsBefore=CountTJunctions(originalA,originalB,options.positionTolerance)+
-                            CountTJunctions(originalB,originalA,options.positionTolerance);
-    MeshData normalizedA=originalA,normalizedB=originalB;
+    // Inputs stay read-only until both candidate meshes are fully verified.
+    // Count directly from them, even when a caller aliases input and output.
+    result.tJunctionsBefore=CountTJunctions(a,b,options.positionTolerance)+
+                            CountTJunctions(b,a,options.positionTolerance);
+    MeshData normalizedA=a,normalizedB=b;
     if(!CanonicalizeNearBoundaryPairs(
            normalizedA,normalizedB,options.positionTolerance,options.colorTolerance,
            options.normalTolerance,options.tangentTolerance,options.texcoordTolerance,

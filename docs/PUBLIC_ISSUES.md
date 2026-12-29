@@ -4,7 +4,7 @@ Snapshot: **29 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 182 open/untriaged, 11 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 33 published verified.
+**228 registered**: 179 open/untriaged, 11 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 36 published verified.
 
 ## APP (17)
 
@@ -57,12 +57,12 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A3-OBJ-01 | medium | open | review | OBJ bounded file read consistency |
 | A3-PHYS-01 | medium | open | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
-| A3-STEP-01 | medium | local-verified | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
+| A3-STEP-01 | medium | fixed | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
 | A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
 | A5-F-29 | medium | open | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
-| A5-F-32 | medium | open | enhancement | CPU skinning recomputes palette cofactors for every vertex |
-| A5-F-33 | medium | open | enhancement | LOD transition copies both meshes four times per call |
+| A5-F-32 | medium | local-verified | enhancement | CPU skinning recomputes palette cofactors for every vertex |
+| A5-F-33 | medium | local-verified | enhancement | LOD transition copies both meshes four times per call |
 | A5-F-34 | medium | open | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
 | A5-F-35 | medium | open | enhancement | 2D scene recomputes every sprite's world transform each frame |
 | A5-F-36 | medium | open | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
@@ -80,11 +80,11 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A9-DEEP-010 | medium | open | bug | QueuePrefetch overwrites demand serials for neighboring pages |
 | A9-DEEP-030 | medium | open | enhancement | Environment inventory lists 123 variables, most without a typed contract |
 | A9-DEEP-035 | medium | open | review | Worker runtime path policy review |
-| BE-006 | medium | open | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
+| BE-006 | medium | local-verified | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
 | BE-009 | medium | open | review | CORE robustness and security review (BE-009) |
 | BE-038 | medium | open | bug | Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math |
 | BE-069 | medium | open | enhancement | Physics 2D experimental — box collision only, no production solver |
-| CORE-01 | medium | local-verified | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
+| CORE-01 | medium | fixed | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
 | CORE-02 | medium | open | bug | Some valid PNG files are rejected as corrupt |
 | CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
 | A10-ASSET-GLTF-01 | low | open | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
@@ -112,7 +112,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | BE-068 | low | open | enhancement | Scene Identity copy semantics silently renew — surprising |
 | CI-CPU-01 | low | fixed | review | Scene light packing fails strict GCC compilation |
 | CI-CPU-02 | low | fixed | review | BVG boundary/transport CPU contract fails strict GCC compilation |
-| CORE-03 | low | local-verified | bug | OBJ files with line continuations fail to import |
+| CORE-03 | low | fixed | bug | OBJ files with line continuations fail to import |
 
 ## DOC (14)
 

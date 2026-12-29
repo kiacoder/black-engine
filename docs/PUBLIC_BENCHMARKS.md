@@ -21,8 +21,10 @@
 | V5 unchanged save chunk reuse | 435/435 chunks | Latest measured full encode 6,646.14 ms and resave 7,593.28 ms; reuse did not make this run faster. Exact output preserved. Merged source, CPU with editor open; one run. |
 | D3D12 simple weather shader | 98.81% smaller | 4,972-byte compiled DXBC versus 416,956-byte universal weather shader; exact no-medium / isolated smooth constant-light subset, original 64 midpoint samples. Shader bytecode size, not a frame-time estimate. |
 | 2D sparse default broad phase | 0 / 2,188,800 visits | Adaptive versus all-pairs reference over 96 vertically spaced bodies, 120 ticks × four substeps; exact matching poses and empty contact sets. CPU work count, not a timing or dense-scene guarantee. |
-| Tracked source tree | 2,951 files / 125.83 MB | 125,826,732 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 573,365 | 336,003 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 696 files | 43,222 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| LOD boundary stitching mesh copies | 7 to 4 | Ordinary coarse/fine success path: seven to four complete mesh copies; already matching pair eight to four. Exact stream/material and aliasing checks. Source-level count, not timing. CPU source-level work count, Dec 29. |
+| CPU joint-normal skinning | 9.6% lower time | 65,536 vertices, 256 matrices, eight animated frames; seven alternating pairs median 11.96 ms before versus 10.81 ms after. 6,815,744 float values bit-exact. Workload-specific isolated deformation, not FPS. Strict GCC CPU microbenchmark, Dec 29. |
+| Tracked source tree | 2,951 files / 125.84 MB | 125,843,434 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
+| Physical text lines | 573,643 | 336,235 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
+| Markdown documentation | 696 files | 43,256 physical Markdown lines including tracked wiki. Exact publication Git tree. |
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).

@@ -104,21 +104,33 @@
       "scope": "Standalone CPU deterministic regression, Dec 29"
     },
     {
+      "label": "LOD boundary stitching mesh copies",
+      "value": "7 to 4",
+      "detail": "Ordinary coarse/fine success path: seven to four complete mesh copies; already matching pair eight to four. Exact stream/material and aliasing checks. Source-level count, not timing.",
+      "scope": "CPU source-level work count, Dec 29"
+    },
+    {
+      "label": "CPU joint-normal skinning",
+      "value": "9.6% lower time",
+      "detail": "65,536 vertices, 256 matrices, eight animated frames; seven alternating pairs median 11.96 ms before versus 10.81 ms after. 6,815,744 float values bit-exact. Workload-specific isolated deformation, not FPS.",
+      "scope": "Strict GCC CPU microbenchmark, Dec 29"
+    },
+    {
       "label": "Tracked source tree",
-      "value": "2,951 files / 125.83 MB",
-      "detail": "125,826,732 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
+      "value": "2,951 files / 125.84 MB",
+      "detail": "125,843,434 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
       "scope": "Exact publication Git tree"
     },
     {
       "label": "Physical text lines",
-      "value": "573,365",
-      "detail": "336,003 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC.",
+      "value": "573,643",
+      "detail": "336,235 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC.",
       "scope": "Exact source tree classification"
     },
     {
       "label": "Markdown documentation",
       "value": "696 files",
-      "detail": "43,222 physical Markdown lines including tracked wiki.",
+      "detail": "43,256 physical Markdown lines including tracked wiki.",
       "scope": "Exact publication Git tree"
     }
   ]

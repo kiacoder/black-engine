@@ -214,7 +214,8 @@ void UpdateProjection() {
         ? static_cast<float>(diagnostics.width) / static_cast<float>(diagnostics.height) : 1.0f;
     const bool planetary=black::EnvFlag("BLACK_ENGINE_H36B_PLANETARY_DEMO");
     const float farPlane=gProjectHorizonDemo?5000.f:(planetary?100000.f:100.f);
-    gRenderer->SetProjection(gViewportProjection=black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, farPlane));
+    if (black::math::TryPerspectiveFovRH(verticalFov, aspect, 0.1f, farPlane, gViewportProjection))
+        gRenderer->SetProjection(gViewportProjection);
 }
 
 void UpdateCameraView(HWND) {

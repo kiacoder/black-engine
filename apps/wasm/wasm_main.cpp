@@ -81,7 +81,9 @@ void UpdateProjection() {
     if (!gRenderer || !gHeight) return;
     constexpr float verticalFov = 1.0471975512f; // 60 degrees
     const float aspect = static_cast<float>(gWidth) / static_cast<float>(gHeight);
-    gRenderer->SetProjection(black::math::PerspectiveFovRH(verticalFov, aspect, 0.1f, 100.0f));
+    black::math::Mat4 projection{};
+    if (black::math::TryPerspectiveFovRH(verticalFov, aspect, 0.1f, 100.0f, projection))
+        gRenderer->SetProjection(projection);
 }
 
 bool CreateSampleScene() {

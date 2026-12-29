@@ -342,7 +342,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -374,7 +374,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "CPU skinning recomputes palette cofactors for every vertex",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
@@ -382,7 +382,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "LOD transition copies both meshes four times per call",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
@@ -526,7 +526,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "PerspectiveFovRH silently returns zero matrix on invalid input",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -558,7 +558,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Swapping a mesh can go unnoticed, so the old one stays on screen",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -782,7 +782,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "OBJ files with line continuations fail to import",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {

@@ -223,6 +223,33 @@ int main(int argc, char** argv) {
     const Mat4 wide = PerspectiveFovRH(pi / 2.0f, 2.0f, 1.0f, 10.0f);
     Check(Near(wide.at(0, 0), projection.at(0, 0) * 0.5f), "aspect ratio changes horizontal field mapping");
 
+    Mat4 checkedProjection = translate;
+    Check(TryPerspectiveFovRH(pi/2, 2, 1, 10, checkedProjection) &&
+          checkedProjection.values == wide.values, "checked projection matches legacy valid result exactly");
+    for (const auto& params : {std::array<float,4>{0,1,1,10}, {pi,1,1,10},
+                               {1,0,1,10}, {1,1,0,10}, {1,1,10,10},
+                               {1,1,10,1}}) {
+        Check(!TryPerspectiveFovRH(params[0],params[1],params[2],params[3],checkedProjection) &&
+              checkedProjection.values==wide.values, "invalid projection preserves previous matrix");
+    }
+    for (const float invalid : {std::numeric_limits<float>::infinity(),
+                                std::numeric_limits<float>::quiet_NaN()}) {
+        for (std::size_t component=0; component<4; ++component) {
+            std::array<float,4> params{1,1,1,10};
+            params[component]=invalid;
+            Check(!TryPerspectiveFovRH(params[0],params[1],params[2],params[3],checkedProjection) &&
+                  checkedProjection.values==wide.values, "nonfinite projection preserves previous matrix");
+        }
+    }
+    Check(PerspectiveFovRH(1,0,1,10).values==Mat4{}.values,
+          "legacy invalid projection still returns zero sentinel");
+    Check(TryPerspectiveFovRH(1,1,1.e20f,1.e21f,checkedProjection) &&
+          std::isfinite(checkedProjection.at(3,2)) && checkedProjection.at(3,2)<0,
+          "representable depth coefficient survives intermediate product overflow");
+    Check(TryPerspectiveFovRH(1,1,1.e-25f,1.e-24f,checkedProjection) &&
+          std::isfinite(checkedProjection.at(3,2)) && checkedProjection.at(3,2)<0,
+          "representable depth coefficient survives intermediate product underflow");
+
     // BE-007/008: the same pure extent policy drives allocation, graph,
     // viewport and packed shadow/lighting factors on all platforms.
     using namespace black::render;

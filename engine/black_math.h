@@ -56,6 +56,10 @@ bool TryLookToRH(Vec3 eye, Vec3 direction, Vec3 up, Mat4& output) noexcept;
 // Compatibility wrappers return identity for an invalid camera request.
 Mat4 LookAtRH(Vec3 eye, Vec3 target, Vec3 up) noexcept;
 Mat4 LookToRH(Vec3 eye, Vec3 direction, Vec3 up) noexcept;
+// Checked forward-Z projection. Invalid inputs or nonrepresentable coefficients
+// leave output unchanged. The compatibility wrapper returns a zero matrix on failure.
+bool TryPerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane,
+                         float farPlane, Mat4& output) noexcept;
 Mat4 PerspectiveFovRH(float verticalFovRadians, float aspect, float nearPlane, float farPlane) noexcept;
 
 } // namespace black::math
