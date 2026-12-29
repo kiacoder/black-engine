@@ -17,13 +17,24 @@
 // Test-only allocation countdown, scoped to this CPU test executable.
 // No actual memory exhaustion; exercise Scene's reservation transaction.
 namespace { thread_local int allocationsUntilFailure=-1; }
+// Keep the matched replacement allocation pair out of GCC inlining:
+// otherwise optimized std::allocator callers can misdiagnose malloc/free.
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
 void* operator new(std::size_t n) {
     if(allocationsUntilFailure==0){allocationsUntilFailure=-1;throw std::bad_alloc{};}
     if(allocationsUntilFailure>0)--allocationsUntilFailure;
     if(auto* p=std::malloc(n?n:1))return p;
     throw std::bad_alloc{};
 }
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
 void operator delete(void* p) noexcept {std::free(p);}
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
 void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 
 int main() {

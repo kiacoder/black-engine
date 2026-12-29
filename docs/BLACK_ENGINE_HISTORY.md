@@ -332,3 +332,15 @@ camera, arena and GI scene tests; camera and arena also passed hosted
 ASan/UBSan. Repository integrity and Pages passed. Those three scoped
 findings are now verified; unrelated scene-interchange qualification is tracked
 separately. The new batch's hosted qualification remains pending.
+
+## Core audit batch 2 CI follow-up (2026-12-29)
+
+Exact Batch 2 commit 9928b3e passed seven of eight hosted workflows, including
+scene interchange and 36/36 standalone CPU physics tests (rigid and contact
+gather included). A5-F-26 and A5-F-27 are qualified in their scoped CPU suite.
+The optimized GCC scene test failed at compile time when GCC inlined one side
+of a matched replacement allocation pair. Both replacement boundaries now
+remain out of GCC inlining; no compiler warnings, tests or gates are disabled.
+Reproduced with GCC 15.2 at -O3 -Werror, then passed the full optimized scene
+test and native MSVC scene CTest. A3-SCENE-02 remains pending hosted GCC
+qualification. No production allocation changes or physical GPU claim.

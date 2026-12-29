@@ -190,7 +190,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "2D rigid world: the default contact gather is O(n²) and the fast path is opt-in",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -198,7 +198,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "2D rigid world: create() fails silently, and the default capacity of 48 truncates scenes",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
