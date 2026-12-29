@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -126,7 +127,59 @@ int main() {
     }
     check(spanOracle, "1024 bounded varied-alignment allocations preserve every live byte across growth and reuse");
 
-    check(std::is_move_constructible_v<black::FrameArena>, "arena remains movable");
+    // Transfer a multi-block arena, preserving live allocations and counters;
+    // both moving from it and assigning over existing storage must leave the
+    // source empty and independently reusable.
+    black::FrameArena source(32);
+    auto* a = static_cast<std::uint8_t*>(source.AllocateBytes(24, 1));
+    auto* b = static_cast<std::uint8_t*>(source.AllocateBytes(80, 1));
+    check(a && b, "move fixture allocations succeed");
+    if (a) a[23] = 0x71;
+    if (b) b[79] = 0x82;
+    const auto sourceUsed = source.UsedBytes();
+    const auto sourceCapacity = source.CapacityBytes();
+    black::FrameArena moved(std::move(source));
+    check(moved.UsedBytes() == sourceUsed && moved.CapacityBytes() == sourceCapacity,
+          "move construction preserves arena counters");
+    check(source.UsedBytes() == 0 && source.CapacityBytes() == 0,
+          "move construction leaves source empty");
+    auto* sourceReuse = static_cast<std::uint8_t*>(source.AllocateBytes(16, 1));
+    check(sourceReuse && source.UsedBytes() == 16 && source.CapacityBytes() == 32,
+          "moved-from source reuses its original growth preference without stale counters");
+    if (sourceReuse) std::memset(sourceReuse, 0x93, 16);
+    check(a && b && a[23] == 0x71 && b[79] == 0x82,
+          "move construction preserves live allocation contents independently of source reuse");
+
+    black::FrameArena destination(256);
+    check(destination.AllocateBytes(128, 1) != nullptr,
+          "move assignment fixture has backing storage to replace");
+    destination = std::move(moved);
+    check(destination.UsedBytes() == sourceUsed && destination.CapacityBytes() == sourceCapacity,
+          "move assignment replaces rather than accumulates counters");
+    check(moved.UsedBytes() == 0 && moved.CapacityBytes() == 0,
+          "move assignment leaves source empty");
+    moved.Reset();
+    check(moved.AllocateBytes(8, 1) && moved.UsedBytes() == 8 && moved.CapacityBytes() == 32,
+          "move-assigned source supports reset and reuse");
+    check(a && b && a[23] == 0x71 && b[79] == 0x82,
+          "move assignment preserves live allocation contents");
+    auto& self = destination;
+    destination = std::move(self);
+    check(destination.UsedBytes() == sourceUsed && destination.CapacityBytes() == sourceCapacity
+              && a && b && a[23] == 0x71 && b[79] == 0x82,
+          "self move assignment preserves destination");
+    // The first block has 8 spare bytes, but a transferred cursor must
+    // not rewind to that block when the current block is already full.
+    check(destination.AllocateBytes(7, 1) && destination.UsedBytes() == sourceUsed + 7
+              && destination.CapacityBytes() > sourceCapacity,
+          "moved-to allocator continues from its transferred current block");
+    destination.Reset();
+    check(destination.UsedBytes() == 0 && destination.AllocateBytes(8, 1),
+          "moved-to allocator supports reset and reuse");
+
+    check(std::is_nothrow_move_constructible_v<black::FrameArena>
+              && std::is_nothrow_move_assignable_v<black::FrameArena>,
+          "arena moves remain noexcept");
     std::cout << (failures ? "FrameArena tests FAILED\n" : "FrameArena tests passed\n");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

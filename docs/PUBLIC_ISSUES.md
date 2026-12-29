@@ -4,7 +4,7 @@ Snapshot: **29 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 191 open/untriaged, 8 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 27 published verified.
+**228 registered**: 188 open/untriaged, 11 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 27 published verified.
 
 ## APP (17)
 
@@ -32,10 +32,10 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
-| A7-CPU-01 | critical | open | bug | GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work |
-| A3-ARENA-01 | high | open | bug | FrameArena default move leaves the source in an inconsistent state |
+| A7-CPU-01 | critical | local-verified | bug | GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work |
+| A3-ARENA-01 | high | local-verified | bug | FrameArena default move leaves the source in an inconsistent state |
 | A3-GLTF-01 | high | open | enhancement | glTF parser scalability and numeric index validation |
-| A3-MATH-01 | high | open | bug | Camera math validation for invalid numeric values |
+| A3-MATH-01 | high | local-verified | bug | Camera math validation for invalid numeric values |
 | A3-SCENE-02 | high | open | bug | Scene structural transaction exception safety |
 | A3-THREAD-01 | high | open | bug | Almost no synchronization — Renderer/Scene/RHI assume single thread with no enforcement |
 | A5-F-26 | high | open | enhancement | 2D rigid world: the default contact gather is O(n²) and the fast path is opt-in |

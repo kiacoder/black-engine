@@ -8,7 +8,13 @@ struct Camera {
     float yaw = 0.0f;
     float pitch = 0.0f;
 
+    // Directly authored fields remain public; check finite state before use.
+    bool IsValid() const noexcept;
+    // Invalid authored angles return the default forward direction.
     math::Vec3 Forward() const noexcept;
+    // Checked view rejects invalid/unrepresentable poses without touching output.
+    bool TryView(math::Mat4& output) const noexcept;
+    // Compatibility wrapper returns identity when TryView fails.
     math::Mat4 View() const noexcept;
     void Look(float yawDelta, float pitchDelta) noexcept;
     // Apply device-independent raw relative mouse counts while look is active.

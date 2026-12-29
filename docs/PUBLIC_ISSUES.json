@@ -142,7 +142,7 @@
       "area": "CORE",
       "severity": "critical",
       "title": "GiGeometryWorkerV1 move/lifetime contract may invalidate pending async work",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -150,7 +150,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "FrameArena default move leaves the source in an inconsistent state",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -166,7 +166,7 @@
       "area": "CORE",
       "severity": "high",
       "title": "Camera math validation for invalid numeric values",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {

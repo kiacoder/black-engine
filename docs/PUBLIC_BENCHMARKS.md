@@ -20,8 +20,8 @@
 | GPU-driven shared geometry | 10,485,760 triangles | 32,768 source triangles × 320 instances in bounded shared-static workload; not unique geometry or measured scene FPS. Earlier controlled renderer benchmark. |
 | V5 unchanged save chunk reuse | 435/435 chunks | Latest measured full encode 6,646.14 ms and resave 7,593.28 ms; reuse did not make this run faster. Exact output preserved. Merged source, CPU with editor open; one run. |
 | D3D12 simple weather shader | 98.81% smaller | 4,972-byte compiled DXBC versus 416,956-byte universal weather shader; exact no-medium / isolated smooth constant-light subset, original 64 midpoint samples. Shader bytecode size, not a frame-time estimate. |
-| Tracked source tree | 2,951 files / 125.79 MB | 125,791,550 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 572,757 | 335,468 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 696 files | 43,110 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| Tracked source tree | 2,951 files / 125.80 MB | 125,800,105 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
+| Physical text lines | 572,916 | 335,652 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
+| Markdown documentation | 696 files | 43,130 physical Markdown lines including tracked wiki. Exact publication Git tree. |
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).

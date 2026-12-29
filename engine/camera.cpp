@@ -5,16 +5,33 @@
 
 namespace black {
 
+namespace {
+bool Finite(math::Vec3 v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+} // namespace
+
+bool Camera::IsValid() const noexcept {
+    return Finite(position) && std::isfinite(yaw) && std::isfinite(pitch);
+}
+
 math::Vec3 Camera::Forward() const noexcept {
+    if (!std::isfinite(yaw) || !std::isfinite(pitch)) return {0.0f,0.0f,-1.0f};
     const float horizontal = std::cos(pitch);
     return {std::sin(yaw) * horizontal, std::sin(pitch), -std::cos(yaw) * horizontal};
 }
 
-math::Mat4 Camera::View() const noexcept {
-    const auto direction = Forward();
+bool Camera::TryView(math::Mat4& output) const noexcept {
+    if (!IsValid()) return false;
     // Direction-based view avoids eye + direction rounding back to eye at
     // large world coordinates.
-    return math::LookToRH(position, direction, {0.0f, 1.0f, 0.0f});
+    return math::TryLookToRH(position, Forward(), {0.0f, 1.0f, 0.0f}, output);
+}
+
+math::Mat4 Camera::View() const noexcept {
+    auto output = math::Identity();
+    (void)TryView(output);
+    return output;
 }
 
 void Camera::Look(float yawDelta, float pitchDelta) noexcept {
@@ -38,13 +55,27 @@ void Camera::LookRaw(int deltaX, int deltaY, float radiansPerCount) noexcept {
 
 void Camera::Move(float strafe, float vertical, float forward, float seconds) noexcept {
     constexpr float unitsPerSecond = 3.0f;
+    if (!IsValid() || !Finite({strafe,vertical,forward}) ||
+        !std::isfinite(seconds) || seconds <= 0.0f) return;
     const float length = std::sqrt(strafe * strafe + vertical * vertical + forward * forward);
-    if (length <= 0.0f || seconds <= 0.0f) return;
-    if (length > 1.0f) { strafe /= length; vertical /= length; forward /= length; }
+    if (length <= 0.0f) return;
+    if (!std::isfinite(length)) {
+        // Finite but very large inputs can overflow their float squared sum.
+        const double robust = std::hypot(double(strafe),double(vertical),double(forward));
+        strafe = float(strafe / robust);
+        vertical = float(vertical / robust);
+        forward = float(forward / robust);
+    } else if (length > 1.0f) {
+        strafe /= length; vertical /= length; forward /= length;
+    }
     const float distance = unitsPerSecond * seconds;
-    position.x += (std::cos(yaw) * strafe + std::sin(yaw) * forward) * distance;
-    position.y += vertical * distance;
-    position.z += (std::sin(yaw) * strafe - std::cos(yaw) * forward) * distance;
+    if (!std::isfinite(distance)) return;
+    const math::Vec3 next{
+        position.x + (std::cos(yaw) * strafe + std::sin(yaw) * forward) * distance,
+        position.y + vertical * distance,
+        position.z + (std::sin(yaw) * strafe - std::cos(yaw) * forward) * distance};
+    // Reject overflow transactionally; never accept only part of a movement.
+    if (Finite(next)) position = next;
 }
 
 } // namespace black

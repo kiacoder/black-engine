@@ -7,6 +7,7 @@
 #include <new>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace black {
@@ -23,8 +24,21 @@ public:
 
     FrameArena(const FrameArena&) = delete;
     FrameArena& operator=(const FrameArena&) = delete;
-    FrameArena(FrameArena&&) noexcept = default;
-    FrameArena& operator=(FrameArena&&) noexcept = default;
+    // Moving transfers all backing blocks and their live allocations. The
+    // source becomes an empty arena with its original growth preference.
+    FrameArena(FrameArena&& other) noexcept {
+        *this = std::move(other);
+    }
+    FrameArena& operator=(FrameArena&& other) noexcept {
+        if (this == &other) return *this;
+        blocks_.clear();
+        blocks_.swap(other.blocks_);
+        initialBlockCapacity_ = other.initialBlockCapacity_;
+        currentBlock_ = std::exchange(other.currentBlock_, 0);
+        usedBytes_ = std::exchange(other.usedBytes_, 0);
+        capacityBytes_ = std::exchange(other.capacityBytes_, 0);
+        return *this;
+    }
 
     void Reset() noexcept {
         for (auto& block : blocks_) block.used = 0;

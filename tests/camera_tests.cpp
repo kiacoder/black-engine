@@ -47,6 +47,70 @@ int main() {
     check(std::isfinite(huge.yaw)&&std::abs(std::abs(huge.yaw)-3.14159265f)<1e-4f,
         "extreme raw count bounded without integer overflow");
     check(std::isfinite(huge.pitch)&&huge.pitch>1.5f&&huge.pitch<1.57f,"extreme pitch remains clamped");
+    // A bad event must leave every component and the orientation unchanged,
+    // and a later valid event must still work.
+    black::Camera guarded;
+    guarded.Look(0.25f,0.4f);
+    const auto initial=guarded;
+    const auto unchanged=[&] {
+        return guarded.position.x==initial.position.x &&
+            guarded.position.y==initial.position.y && guarded.position.z==initial.position.z &&
+            guarded.yaw==initial.yaw && guarded.pitch==initial.pitch;
+    };
+    for(float invalid:{std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity()}) {
+        guarded.Move(invalid,1,1,1); check(unchanged(),"invalid strafe rejected");
+        guarded.Move(1,invalid,1,1); check(unchanged(),"invalid vertical rejected");
+        guarded.Move(1,1,invalid,1); check(unchanged(),"invalid forward rejected");
+        guarded.Move(1,1,1,invalid); check(unchanged(),"invalid seconds rejected");
+        guarded.Look(invalid,1); check(unchanged(),"invalid yaw delta rejected");
+        guarded.Look(1,invalid); check(unchanged(),"invalid pitch delta rejected");
+    }
+    guarded.Move(1,1,1,0); check(unchanged(),"zero seconds ignored");
+    guarded.Move(1,1,1,-1); check(unchanged(),"negative seconds ignored");
+    const float maxFloat=std::numeric_limits<float>::max();
+    guarded.Move(1,1,1,maxFloat); check(unchanged(),"overflowing distance rejected");
+    guarded.Move(0,0,1,1);
+    check(guarded.IsValid()&&!unchanged(),"valid movement still works after invalid events");
+    black::Camera largeMovement;
+    largeMovement.Move(maxFloat,0,maxFloat,1);
+    check(largeMovement.IsValid()&&near(largeMovement.position.x,std::sqrt(4.5f))&&
+          near(largeMovement.position.z,4-std::sqrt(4.5f)),"large finite diagonal normalizes safely");
+    black::Camera overflow;
+    overflow.position={maxFloat,0,0};
+    overflow.Move(1,1,0,maxFloat/4.0f);
+    check(overflow.position.x==maxFloat&&overflow.position.y==0&&overflow.position.z==0,
+          "position overflow rejects whole movement");
+    const auto sentinel=black::math::Identity();
+    for(float invalid:{std::numeric_limits<float>::quiet_NaN(),
+                      std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity()}) {
+        for(int component=0;component<5;++component) {
+            black::Camera invalidPose;
+            switch(component) {
+                case 0: invalidPose.position.x=invalid; break;
+                case 1: invalidPose.position.y=invalid; break;
+                case 2: invalidPose.position.z=invalid; break;
+                case 3: invalidPose.yaw=invalid; break;
+                case 4: invalidPose.pitch=invalid; break;
+            }
+            auto output=sentinel;
+            output.at(3,0)=42;
+            const auto prior=output;
+            check(!invalidPose.IsValid()&&!invalidPose.TryView(output)&&output.values==prior.values,
+                  "checked view rejects nonfinite authored pose transactionally");
+            check(invalidPose.View().values==sentinel.values,"legacy view fails closed");
+            const auto direction=invalidPose.Forward();
+            check(std::isfinite(direction.x)&&std::isfinite(direction.y)&&std::isfinite(direction.z),
+                  "invalid authored fields never produce nonfinite forward");
+            if(component>=3) {
+                invalidPose.Move(1,1,1,1);
+                check(invalidPose.position.x==0&&invalidPose.position.y==0&&invalidPose.position.z==4,
+                      "invalid authored orientation cannot poison position");
+                invalidPose.Look(0,0);
+                check(invalidPose.IsValid(),"valid Look recovers authored invalid angles");
+            }
+        }
+    }
     black::Camera turned;
     turned.Look(1.5707963268f, 0.0f);
     forward = turned.Forward();
@@ -55,6 +119,9 @@ int main() {
     far.position={1073741824.0f,1073741824.0f,1073741824.0f};
     far.yaw=1.5707963268f;
     const auto farView=far.View();
+    auto checkedView=black::math::Mat4{};
+    check(far.IsValid()&&far.TryView(checkedView)&&checkedView.values==farView.values,
+          "checked and compatibility views agree for valid pose");
     check(near(farView.at(0,2),-1.0f), "direction-based camera view preserves rotation at large world coordinates");
     const auto farEye=black::math::TransformPoint(far.position,farView);
     check(near(farEye.x,0)&&near(farEye.y,0)&&near(farEye.z,0), "large-coordinate eye maps to view origin");

@@ -71,6 +71,13 @@ class GiGeometryWorkerV1 {
     GiGeometryCacheV1 cache_;
     std::future<GiGeometryWorkerResultV1> pending_;
 public:
+    // The async task captures this; keep the cache at a stable address.
+    // pending_ is destroyed first and joins the task before cache_ is destroyed.
+    GiGeometryWorkerV1()=default;
+    GiGeometryWorkerV1(const GiGeometryWorkerV1&)=delete;
+    GiGeometryWorkerV1& operator=(const GiGeometryWorkerV1&)=delete;
+    GiGeometryWorkerV1(GiGeometryWorkerV1&&)=delete;
+    GiGeometryWorkerV1& operator=(GiGeometryWorkerV1&&)=delete;
     bool Busy()const noexcept{return pending_.valid();}
     bool EnablePrecomputed(bool enabled) noexcept{if(Busy())return false;cache_.EnablePrecomputed(enabled);return true;}
     bool Initialize(const Scene&,const GiSceneExtractDescV1&,

@@ -3,8 +3,14 @@
 #include <iostream>
 #include <thread>
 #include <chrono>
+#include <type_traits>
 using namespace black;
 using namespace black::horizon;
+static_assert(std::is_default_constructible_v<GiGeometryWorkerV1>);
+static_assert(!std::is_copy_constructible_v<GiGeometryWorkerV1>);
+static_assert(!std::is_copy_assignable_v<GiGeometryWorkerV1>);
+static_assert(!std::is_move_constructible_v<GiGeometryWorkerV1>);
+static_assert(!std::is_move_assignable_v<GiGeometryWorkerV1>);
 int main(){
     unsigned errors=0;auto check=[&](bool v,const char* label){if(!v){++errors;std::cerr<<"FAIL "<<label<<"\n";}};
     auto mesh=std::make_shared<MeshData>();
