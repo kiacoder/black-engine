@@ -56,6 +56,49 @@ and CPU-only Windows CTest passed.
 Native and portable build targets and explicit CPU, sanitizer and architecture
 CI gates include the test; hosted evidence must be verified separately.
 
+## Native output checkpoint: WASAPI V1
+
+Windows 10/11 shared-mode endpoint playback is available through the
+`black_echo_wasapi` library. The synchronous `PlayWasapiV1` function is
+intended for the mixer-owner thread; it admits finite streams up to ten
+minutes and uses Windows-managed PCM conversion, event-driven buffering,
+bounded waits, matched buffer acquisition/release, and COM lifetime management.
+It reports exact mixed and submitted frames, buffer size, mix format, event
+counts, empty-padding observations, HRESULT and stage-specific errors.
+An error during playback does not pretend to roll back already mixed/submitted
+frames. No endpoint volume, mute or persistent session settings are modified.
+
+Both native and CPU-only Windows builds passed 2/2 CTests (211 mixer and
+9 WASAPI contract checks). The audio device smoke is
+explicitly opt-in, not a requirement on hosted machines without a sound device:
+
+```powershell
+cmake --build build --config Release --target black_echo_wasapi_tests
+ctest --test-dir build -C Release -R "^black_echo(_wasapi_contract)?$" --output-on-failure --no-tests=error
+.\build\Release\black_echo_wasapi_tests.exe --device
+.\build\Release\black_echo_wasapi_tests.exe --device-44100
+```
+
+Actual Windows shared endpoint proof on 29 December 2026:
+
+| Source sample rate | Endpoint mix rate | Mixed/submitted frames | Queue drained |
+| --- | --- | --- | --- |
+| 48,000 Hz | 48,000 Hz stereo | 24,000 / 24,000 | Yes |
+| 44,100 Hz | 48,000 Hz stereo | 22,050 / 22,050 | Yes |
+
+Both short faded diagnostic tones completed with HRESULT 0. The first
+observed zero padding once while streaming; the second saw none. This is
+not an underrun count, acoustic capture, measured latency or subjective
+quality guarantee. No-device is an explicit skip, not a pass. Contract tests
+exercise invalid requests without opening an endpoint; Windows CI builds and
+runs the contract without sound playback. Microsoft's
+[shared-mode rendering guidance](https://learn.microsoft.com/en-us/windows/win32/coreaudio/rendering-a-stream)
+and [event-driven initialization rules](https://learn.microsoft.com/en-us/windows/win32/api/audioclient/nf-audioclient-iaudioclient-initialize)
+describe the platform API used.
+
 ## Status
 
-Only scoped tested features may move from planned to implemented. Spatial sound, HRTF, device playback, reverberation, acoustic reflection and GPU propagation require their own milestones.
+Finite Windows endpoint output is implemented, but continuous device-owner
+scheduling, hotplug/recovery, decoding/streaming, real-time parameter control,
+Linux/browser device output, positional audio, HRTF, reverberation, acoustic
+reflection and GPU propagation remain separate milestones.

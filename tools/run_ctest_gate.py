@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 # Reviewed required CPU coverage; additions/removals are deliberate review changes.
 SUITES = {
     "windows-cpu": (
-        "black_echo", "black_math", "black_math_bounds", "geometry_cache", "character_cook",
+        "black_echo", "black_echo_wasapi_contract", "black_math", "black_math_bounds", "geometry_cache", "character_cook",
         "character_editor_session", "frame_graph", "black_mesh_lod_selection", "black_horizon_shadow_pages",
         "black_horizon_weather_foundation", "rhi_d3d12_shard_invalid", "rhi_vulkan_shard_invalid", "crash_diagnostics",
         "black_horizon_gi_reference", "asset_parser_negative", "gltf_import", "gltf_motion_import",

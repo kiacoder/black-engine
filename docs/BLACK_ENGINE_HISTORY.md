@@ -415,3 +415,19 @@ with leak detection, and both native and CPU-only Windows CMake builds/CTest pas
 qualify device playback, latency, concurrent control, real-time scheduling,
 hardware or acoustic fidelity. Added explicit Windows, portable CPU,
 sanitizer and architecture CI gate membership. [Roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
+
+## Black Echo Windows audio output (2026-12-29)
+
+Shared-mode event-driven WASAPI renderer with a finite owner-thread playback
+contract, fixed scratch, bounded waits, explicit HRESULT/stage/queue telemetry.
+First compile exposed a Win32 CreateEvent macro collision with an enum value;
+renamed the value and rebuilt rather than suppressing diagnostics. Native
+and CPU-only Windows builds passed 2/2 CTests (211 mixer and 9 WASAPI
+contract checks), then actual shared
+endpoint submission and drain passed at 48 kHz (24,000 frames) and 44.1 kHz
+(22,050 frames, endpoint mix 48 kHz stereo). One empty-padding observation in
+the first run is not an underrun measurement. No acoustic capture, latency
+measurement, continuous game audio service, HRTF, or environmental acoustics
+claim. Device test is opt-in; the hosted Windows gate includes the no-device
+contract (91 tests). See [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).

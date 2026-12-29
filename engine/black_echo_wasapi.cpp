@@ -1,0 +1,209 @@
+#include "black_echo_wasapi.h"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstring>
+#include <windows.h>
+#include <audioclient.h>
+#include <mmdeviceapi.h>
+#include <wrl/client.h>
+#include <mmreg.h>
+
+namespace black::echo {
+namespace {
+using Microsoft::WRL::ComPtr;
+using Clock = std::chrono::steady_clock;
+
+struct ComApartment {
+    HRESULT status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+    ~ComApartment() { if (SUCCEEDED(status)) CoUninitialize(); }
+};
+
+struct EventHandle {
+    HANDLE value = nullptr;
+    ~EventHandle() { if (value) CloseHandle(value); }
+};
+
+struct ActiveStream {
+    IAudioClient* client;
+    bool started = false;
+    ~ActiveStream() { if (started) (void)client->Stop(); }
+};
+} // namespace
+
+const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept {
+    switch (stage) {
+        case WasapiStageV1::Complete: return "complete";
+        case WasapiStageV1::InvalidRequest: return "invalid request";
+        case WasapiStageV1::ComInitialization: return "COM initialization";
+        case WasapiStageV1::DeviceEnumerator: return "device enumerator";
+        case WasapiStageV1::Endpoint: return "default render endpoint";
+        case WasapiStageV1::ActivateClient: return "activate audio client";
+        case WasapiStageV1::EventCreation: return "create event";
+        case WasapiStageV1::InitializeStream: return "initialize shared stream";
+        case WasapiStageV1::ConfigureEvent: return "configure event";
+        case WasapiStageV1::BufferSize: return "buffer size";
+        case WasapiStageV1::RenderService: return "render service";
+        case WasapiStageV1::Padding: return "get padding";
+        case WasapiStageV1::AcquireBuffer: return "acquire buffer";
+        case WasapiStageV1::Mix: return "mix PCM";
+        case WasapiStageV1::ReleaseBuffer: return "release buffer";
+        case WasapiStageV1::Start: return "start stream";
+        case WasapiStageV1::Wait: return "wait for audio event";
+        case WasapiStageV1::Deadline: return "playback deadline";
+        case WasapiStageV1::Stop: return "stop stream";
+    }
+    return "unknown";
+}
+
+WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept {
+    WasapiPlaybackV1 result;
+    result.sampleRate = mixer.SampleRate();
+    const auto fail = [&](WasapiStageV1 stage, HRESULT hr) noexcept {
+        result.stage = stage;
+        result.result = static_cast<std::int32_t>(hr);
+        return result;
+    };
+    if (mixer.Capacity() == 0 || result.sampleRate < kMinSampleRateV1 ||
+        result.sampleRate > kMaxSampleRateV1 || frameCount == 0 ||
+        frameCount > std::uint64_t(result.sampleRate) * kMaxWasapiPlaybackSecondsV1)
+        return fail(WasapiStageV1::InvalidRequest, E_INVALIDARG);
+
+    // Event outlives the initialized client; COM outlives every interface.
+    ComApartment apartment;
+    if (FAILED(apartment.status)) return fail(WasapiStageV1::ComInitialization, apartment.status);
+    EventHandle event;
+    ComPtr<IMMDeviceEnumerator> enumerator;
+    HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_INPROC_SERVER,
+                                  IID_PPV_ARGS(enumerator.GetAddressOf()));
+    if (FAILED(hr)) return fail(WasapiStageV1::DeviceEnumerator, hr);
+    ComPtr<IMMDevice> endpoint;
+    hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, endpoint.GetAddressOf());
+    if (FAILED(hr)) {
+        result.endpointUnavailable = hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        return fail(WasapiStageV1::Endpoint, hr);
+    }
+    ComPtr<IAudioClient> client;
+    hr = endpoint->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr,
+                            reinterpret_cast<void**>(client.GetAddressOf()));
+    if (FAILED(hr)) return fail(WasapiStageV1::ActivateClient, hr);
+    event.value = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!event.value) return fail(WasapiStageV1::EventCreation, HRESULT_FROM_WIN32(GetLastError()));
+
+    WAVEFORMATEX* mixFormat = nullptr;
+    if (SUCCEEDED(client->GetMixFormat(&mixFormat)) && mixFormat) {
+        result.endpointMixRate = mixFormat->nSamplesPerSec;
+        result.endpointMixChannels = mixFormat->nChannels;
+    }
+    CoTaskMemFree(mixFormat);
+    WAVEFORMATEX format{};
+    format.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+    format.nChannels = 2;
+    format.nSamplesPerSec = result.sampleRate;
+    format.wBitsPerSample = 32;
+    format.nBlockAlign = 8;
+    format.nAvgBytesPerSec = result.sampleRate * format.nBlockAlign;
+    constexpr DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
+        AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY |
+        AUDCLNT_STREAMFLAGS_NOPERSIST;
+    hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, &format, nullptr);
+    if (FAILED(hr)) return fail(WasapiStageV1::InitializeStream, hr);
+    hr = client->SetEventHandle(event.value);
+    if (FAILED(hr)) return fail(WasapiStageV1::ConfigureEvent, hr);
+    UINT32 bufferFrames = 0;
+    hr = client->GetBufferSize(&bufferFrames);
+    if (FAILED(hr)) return fail(WasapiStageV1::BufferSize, hr);
+    if (bufferFrames == 0 || bufferFrames > result.sampleRate)
+        return fail(WasapiStageV1::BufferSize, E_UNEXPECTED);
+    result.endpointBufferFrames = bufferFrames;
+    REFERENCE_TIME latency = 0;
+    if (SUCCEEDED(client->GetStreamLatency(&latency)) && latency > 0)
+        result.streamLatency100ns = static_cast<std::uint64_t>(latency);
+    ComPtr<IAudioRenderClient> renderer;
+    hr = client->GetService(IID_PPV_ARGS(renderer.GetAddressOf()));
+    if (FAILED(hr)) return fail(WasapiStageV1::RenderService, hr);
+
+    // Bounded scratch storage, independent of endpoint buffer size. Keep each
+    // GetBuffer/ReleaseBuffer pair on this same owner thread.
+    std::array<float, kMaxBlockFramesV1 * 2> scratch{};
+    const auto submit = [&](UINT32 frames) noexcept -> bool {
+        BYTE* destination = nullptr;
+        HRESULT status = renderer->GetBuffer(frames, &destination);
+        if (FAILED(status)) { (void)fail(WasapiStageV1::AcquireBuffer, status); return false; }
+        if (!destination) {
+            (void)renderer->ReleaseBuffer(0, 0);
+            (void)fail(WasapiStageV1::AcquireBuffer, E_UNEXPECTED);
+            return false;
+        }
+        UINT32 offset = 0;
+        while (offset < frames) {
+            const auto part = std::min<std::size_t>(frames - offset, kMaxBlockFramesV1);
+            const auto samples = std::span<float>(scratch.data(), part * 2);
+            if (!mixer.Render(samples)) {
+                (void)renderer->ReleaseBuffer(0, 0);
+                (void)fail(WasapiStageV1::Mix, E_FAIL);
+                return false;
+            }
+            result.mixedFrames += part;
+            std::memcpy(destination + std::size_t(offset) * format.nBlockAlign,
+                        samples.data(), samples.size_bytes());
+            offset += static_cast<UINT32>(part);
+        }
+        status = renderer->ReleaseBuffer(frames, 0);
+        if (FAILED(status)) { (void)fail(WasapiStageV1::ReleaseBuffer, status); return false; }
+        result.submittedFrames += frames;
+        ++result.packets;
+        return true;
+    };
+    const auto nextFrames = [&](UINT32 available) noexcept {
+        return static_cast<UINT32>(std::min<std::uint64_t>(
+            available, frameCount - result.submittedFrames));
+    };
+    if (!submit(nextFrames(bufferFrames))) return result;
+
+    ActiveStream stream{client.Get()};
+    hr = client->Start();
+    if (FAILED(hr)) return fail(WasapiStageV1::Start, hr);
+    stream.started = true;
+    const auto durationMs = (frameCount * 1000 + result.sampleRate - 1) / result.sampleRate;
+    const auto deadline = Clock::now() + std::chrono::milliseconds(durationMs + 5000);
+    for (;;) {
+        const auto now = Clock::now();
+        if (now >= deadline)
+            return fail(WasapiStageV1::Deadline, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        UINT32 padding = 0;
+        hr = client->GetCurrentPadding(&padding);
+        if (FAILED(hr)) return fail(WasapiStageV1::Padding, hr);
+        if (padding > bufferFrames) return fail(WasapiStageV1::Padding, E_UNEXPECTED);
+        if (result.submittedFrames == frameCount && padding == 0) {
+            result.drained = true;
+            break;
+        }
+        const UINT32 frames = nextFrames(bufferFrames - padding);
+        if (frames != 0) {
+            if (padding == 0) ++result.emptyPaddingWhileStreaming;
+            if (!submit(frames)) return result;
+        }
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline - Clock::now());
+        if (remaining.count() <= 0)
+            return fail(WasapiStageV1::Deadline, HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        const auto waitMs = static_cast<DWORD>(std::min<std::int64_t>(remaining.count(), 1000));
+        const DWORD wait = WaitForSingleObject(event.value, waitMs);
+        if (wait == WAIT_OBJECT_0) { ++result.events; continue; }
+        if (wait == WAIT_TIMEOUT) {
+            // Poll the padding once more; a drain may finish without another
+            // signal. The absolute deadline still bounds every iteration.
+            continue;
+        }
+        return fail(WasapiStageV1::Wait, wait == WAIT_FAILED ?
+                    HRESULT_FROM_WIN32(GetLastError()) : E_UNEXPECTED);
+    }
+    hr = client->Stop();
+    if (FAILED(hr)) return fail(WasapiStageV1::Stop, hr);
+    stream.started = false;
+    result.stage = WasapiStageV1::Complete;
+    result.result = 0;
+    return result;
+}
+} // namespace black::echo
