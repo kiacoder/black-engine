@@ -354,12 +354,12 @@ static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
     if(!scene.SetWeatherV1(weather,registry))return false;
     Renderer renderer;
     renderer.SetVsync(false);
-    renderer.SetVerificationReadbackEnabled(!warp);
+    renderer.SetVerificationReadbackEnabled(true);
     if(warp){
         renderer.SetGpuHint("warp");
         _putenv_s("BLACK_ENGINE_D3D12_OFFLINE_SHADERS","1");
     }
-    // Hosted software adapters execute the full HDR shader on the CPU.
+    // Hosted software adapters execute the native HDR weather pass on the CPU.
     // Preserve aspect ratio, nine analytic rays and all edit cases while
     // reducing shaded pixels 25-fold; do not relax the fence deadline.
     const std::uint32_t w=warp?64u:320u,h=warp?48u:240u;
@@ -372,25 +372,13 @@ static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
     renderer.SetView(camera.View());
     renderer.SetProjection(math::PerspectiveFovRH(fov,float(w)/h,.1f,100.f));
     if(!renderer.SetWeatherTimeSecondsV1(0.f))return false;
-    if(warp){
-        // The normal renderer submits asynchronously; synchronous verification
-        // of the first-ever universal weather draw can time out during software
-        // pipeline startup. Warm that exact pipeline with one real submission
-        // before enabling synchronous readback. This is an unmeasured setup
-        // step, not a pass: EVERY subsequent edit must still render and return
-        // the expected pixels within the unchanged production wait deadline.
-        if(!renderer.Render(scene)){
-            std::cerr<<"Cloud edit WARP warmup submit: "<<renderer.LastError()<<"\n";
-            return false;
-        }
-        std::cout<<"Cloud edit WARP warmup submitted; allowing 20 seconds for cold software pipeline startup\n";
-        std::this_thread::sleep_for(std::chrono::seconds(20));
-        renderer.SetVerificationReadbackEnabled(true);
-    }
     int center=0;
     const auto verify=[&](const char* label,const CloudLayerV1& expectedCloud){
         for(int i=0;i<4;++i)if(!renderer.Render(scene)){
             std::cerr<<label<<" Cloud edit render frame="<<i<<": "<<renderer.LastError()<<"\n";return false;
+        }
+        if(api==rhi::Api::Direct3D&&!renderer.Diagnostics().weatherSimpleSpecializationActive){
+            std::cerr<<label<<" expected exact simple weather specialization\n";return false;
         }
         std::vector<std::uint8_t> pixels;
         if(!renderer.LastVerificationFramePixels(pixels)||pixels.size()!=std::uint64_t(w)*h*4)return false;
@@ -451,7 +439,33 @@ static bool VerifyCloudEdits(HWND hwnd,black::rhi::Api api,bool warp) {
        scene.SetCloudPlacementV1(1,original.placement,registry)||
        !scene.SetCloudPlacementV1(0,original.placement,registry)||
        scene.WeatherRevision()!=revision||!verify("rollback_noop",original)||std::abs(center-baseline)>2)return false;
-    return scene.SetCloudLayerV1(0,disabled,registry)&&verify("disabled_again",disabled)&&std::abs(center-sky)<=2;
+    if(!scene.SetCloudLayerV1(0,disabled,registry)||!verify("disabled_again",disabled)||std::abs(center-sky)>2)return false;
+    // Same live renderer: ensure the specialized shader still clips against
+    // real opaque depth, not just the analytic sky fixture.
+    auto mesh=std::make_shared<MeshData>();
+    mesh->vertices={{{0,.9f,0},{1,.25f,.0625f}},{{.9f,-.8f,0},{1,.25f,.0625f}},
+                    {{-.9f,-.8f,0},{1,.25f,.0625f}}};
+    mesh->indices={0,1,2};
+    if(!scene.Add(MeshInstance{mesh}))return false;
+    const auto drawPixels=[&](std::vector<std::uint8_t>& pixels){
+        for(int i=0;i<4;++i)if(!renderer.Render(scene)){
+            std::cerr<<"Cloud edit depth render: "<<renderer.LastError()<<"\n";return false;
+        }
+        return renderer.LastVerificationFramePixels(pixels)&&pixels.size()==std::uint64_t(w)*h*4;
+    };
+    std::vector<std::uint8_t> clean,occluded;
+    if(!drawPixels(clean))return false;
+    auto wide=original;wide.densityParameters={12,9,7,.8f,.18f};
+    if(!scene.SetCloudLayerV1(0,wide,registry)||!drawPixels(occluded))return false;
+    const auto foreground=(std::uint64_t(h/2)*w+w/2)*4;
+    const auto background=(std::uint64_t(h/4)*w+w/4)*4;
+    for(int ch=0;ch<3;++ch)
+        if(std::abs(int(clean[foreground+ch])-int(occluded[foreground+ch]))>1)return false;
+    if(int(occluded[background])<=int(clean[background])+5)return false;
+    std::cout<<"Cloud edit occlusion centerR="<<int(clean[foreground])<<"/"
+             <<int(occluded[foreground])<<" skyR="<<int(clean[background])<<"/"
+             <<int(occluded[background])<<"\n";
+    return true;
 }
 
 // H3.6B-012: actual cloud ray marching compared to exact analytic

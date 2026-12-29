@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "a958f754a9c2c18854188e5ea93b4b9526985465",
-      "bytes": 826691,
-      "reason": "Reviewed exact merged renderer blob: existing cloud and mesh refit improvements plus editor viewport modes, hidden entities, depth-aware selection, caster identity correction and shadow command reuse. Native merged build and bounded WARP verification passed. Storage budget unchanged."
+      "oid": "3764845605e5bfa805cf4adfcd052781e5c76f79",
+      "bytes": 827658,
+      "reason": "Reviewed exact renderer blob: production D3D12 simple weather specialization, guarded by validated packed scene state; complex weather retains existing paths. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
@@ -71,9 +71,9 @@
     },
     {
       "path": "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
-      "oid": "23774ea3be562092812201d7612ff1c963395f26",
-      "bytes": 1364744,
-      "reason": "Existing generated shader source or offline binary payload required by supported renderer build paths."
+      "oid": "3845ad43c733a380d8a8cfdcac8b8822a4fe6106",
+      "bytes": 1550400,
+      "reason": "Reviewed exact synchronized generated DXBC archive: 127 validated source identities; simple weather 4972 bytes, previous bytecode reused only for exact matching source tuples. Storage caps unchanged."
     },
     {
       "path": "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz",
@@ -443,7 +443,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": ["8903c47076992adf98fdd5bb979fe07a272cbf6a", 7269],
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["23774ea3be562092812201d7612ff1c963395f26", 1364744],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["3845ad43c733a380d8a8cfdcac8b8822a4fe6106", 1550400],
     "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
     "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],

@@ -36,3 +36,30 @@ Actual opaque triangle occludes cloud: foreground center R=204/204 with cloud of
 ## Next
 
 H3.6B-013: independent cloud sunlight/scattering provider with depth-dependent self-transmittance and an independent CPU oracle; world-time control, physically bounded shape noise and visual showcase thereafter. Joint overlapping fog/cloud extinction and ordered source integration, multiple cloud layers, translucent coverage, natural cloud forms, shadows, temporal sampling, performance and native teardown reliability remain open. Existing H3.6A sky prototype/default path preserved. No terrain workaround, commit, push, reset or clean.
+
+
+## December 29, 2026 — direct D3D12 simple weather transport
+
+The hosted WARP cloud-edit gate previously timed out on the first disabled-cloud
+frame, despite a 20-second asynchronous warm-up. The universal HLSL pixel shader
+contains local procedural, solar, joint-fog and planetary transport. Disabled
+weather and isolated smooth constant/no-op-light clouds now select a smaller
+production shader from the validated weather uniform state (independent of
+software-adapter or test flags). It preserves the same HDR format, alpha,
+camera-relative bounds, ray/depth clipping, 64 midpoint integration and
+Beer–Lambert composite. Nonzero fog, cached/noisy density, sunlight and planetary
+transport retain their original paths; Vulkan retains its existing universal
+shader. The D3D12 fence deadline is unchanged.
+
+Compiled simple shader: 4,972 DXBC bytes versus 416,956 bytes for the universal
+shader (98.81% less bytecode for this subset, not a frame-time estimate). The
+offline bytecode archive is synchronized for all 127 source identities. The
+cloud-edit gate keeps the original nine analytic rays and all edit/rollback
+cases, starts with synchronous readback on the first frame, and adds a real
+opaque-depth occlusion check. The four focused CPU weather suites passed.
+Local native Release build: verified WARP adapter, twelve edit states and 324
+analytic RGB comparisons passed; opaque foreground red 204/204, adjacent sky
+23/108. All five WARP CTests passed (cloud edit 2.11 s; suite 17.12 s).
+The local executable compiled the new shader from source; the refreshed
+offline archive passed its separate integrity/source check. Hosted CI must
+still confirm the exact publication; no physical GPU or full-frame FPS claim.

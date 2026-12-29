@@ -114,6 +114,7 @@ struct RendererDiagnostics {
     bool nativeHorizonProfile=false;
     unsigned weatherActiveFogLayers=0;
     bool weatherPlanetarySpecializationActive = false;
+    bool weatherSimpleSpecializationActive=false;
     bool weatherPlanetaryExperimentalActive=false;
     std::uint32_t weatherPlanetaryExperimentalBuilds=0;
     std::uint64_t weatherPlanetaryExperimentalBuildNs=0;

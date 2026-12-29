@@ -677,6 +677,76 @@ float4 PSMain(PixelInput input) : SV_TARGET {
 }
 )BH";
 
+// Exact isolated constant-light ellipsoid/no-medium specialization.
+// D3D12 software and hardware drivers need not JIT the unrelated planetary,
+// joint media, procedural noise and solar transport paths for these frames.
+inline constexpr char kWeatherSimpleHlsl[] = R"BH(
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
+Texture2D<float4> sceneHdr : register(t3);
+Texture2D<float> sceneDepth : register(t7);
+Texture2D<float4> cloudDensityAtlas : register(t8);
+SamplerState cloudDensitySampler : register(s8);
+cbuffer WeatherParams : register(b5) {
+    float4 fogDistance;       // density/m, near, far, start
+    float4 fogSource;         // RGB source, sky integration horizon in meters
+    float4 cameraForwardTan;  // unit forward XYZ, tan(vertical half FOV)
+    float4 cameraRightAspect; // unit right XYZ, aspect width/height
+    float4 cameraUpSky;       // unit up XYZ, opaque coverage threshold
+    float4 fogHeight;         // falloff/m, camera Y relative to fog datum, reserved
+    float4 fogSun;            // direct irradiance / (4 pi), HG anisotropy
+    float4 fogSunDirection;   // normalized direction toward light
+    float4 fogLayers[96];     // 32 layers: optical, relative min/datum, relative max/bounded
+    float4 cloudCenterActive;
+    float4 cloudInvRadiiPeak;
+    float4 cloudMinExtinction;
+    float4 cloudMax;
+    float4 cloudSource; // RGB ambient or constant source; w selects sunlight
+    float4 cloudSun; // RGB irradiance / 4pi, HG g
+    float4 cloudSunDirectionAlbedo;
+    float4 cloudDetail; // x: procedural lobe blend
+};
+bool clipFogAxis(float direction,float lo,float hi,inout float start,inout float end) {
+    if(abs(direction)<1.0e-12) return lo<=0.0 && hi>=0.0;
+    float a=lo/direction,b=hi/direction;
+    start=max(start,min(a,b));
+    end=min(end,max(a,b));
+    return end>start;
+}
+float4 PSMain(PixelInput input) : SV_TARGET {
+    uint w,h;
+    sceneHdr.GetDimensions(w,h);
+    float2 uv=input.position.xy/float2(w,h);
+    int2 pixel=clamp(int2(uv*float2(w,h)),int2(0,0),int2(w-1,h-1));
+    float4 sceneSample=sceneHdr.Load(int3(pixel,0));
+    // No participating fog or cloud: retain the universal output alpha.
+    if(cloudCenterActive.w==0.0)return float4(sceneSample.rgb,1);
+    float2 ndc=float2(2*uv.x-1,1-2*uv.y);
+    float3 forward=cameraForwardTan.xyz;
+    float3 ray=normalize(forward +
+        cameraRightAspect.xyz*(ndc.x*cameraForwardTan.w*cameraRightAspect.w) +
+        cameraUpSky.xyz*(ndc.y*cameraForwardTan.w));
+    float projection=max(dot(ray,forward),0.00001);
+    float z=sceneDepth.Load(int3(pixel,0));
+    float n=fogDistance.y,f=fogDistance.z;
+    float axial=n*f/max(f-z*(f-n),0.00001);
+    float path=sceneSample.a<cameraUpSky.w ? fogSource.w : min(axial/projection,fogSource.w);
+    float start=0.0,end=path;
+    if(any(cloudMinExtinction.xyz>cloudMax.xyz))return float4(sceneSample.rgb,1);
+    if(!clipFogAxis(ray.x,cloudMinExtinction.x,cloudMax.x,start,end))return float4(sceneSample.rgb,1);
+    if(!clipFogAxis(ray.y,cloudMinExtinction.y,cloudMax.y,start,end))return float4(sceneSample.rgb,1);
+    if(!clipFogAxis(ray.z,cloudMinExtinction.z,cloudMax.z,start,end))return float4(sceneSample.rgb,1);
+    float ds=(end-start)/64.0;
+    float sum=0.0;
+    [loop] for(int i=0;i<64;++i) {
+        float3 q=(ray*(start+(float(i)+0.5)*ds)-cloudCenterActive.xyz)*cloudInvRadiiPeak.xyz;
+        float e=max(0.0,1.0-dot(q,q));
+        sum+=e*e;
+    }
+    float T=exp(-min(100.0,sum*ds*cloudInvRadiiPeak.w*cloudMinExtinction.w));
+    return float4(T*sceneSample.rgb+(1.0-T)*cloudSource.rgb,1);
+}
+)BH";
+
 inline constexpr char kWeatherPerPixelGlsl[] = R"BH(#version 450
 layout(location=0) in vec3 fragColor;
 layout(location=0) out vec4 outColor;

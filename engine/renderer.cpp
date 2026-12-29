@@ -616,6 +616,9 @@ struct Renderer::Impl {
     rhi::TextureHandle weatherHdrDepth_{};
     rhi::ShaderHandle weatherPixelShader_{};
     rhi::PipelineHandle weatherPipeline_{};
+    rhi::ShaderHandle weatherSimpleShader_{};
+    rhi::PipelineHandle weatherSimplePipeline_{};
+    bool weatherSimpleActive_=false;
     rhi::ShaderHandle planetaryReferenceShader_{};
     rhi::PipelineHandle planetaryReferencePipeline_{};
     rhi::ShaderHandle planetaryExperimentalShader_{};
@@ -2040,13 +2043,21 @@ void main() {
         selectedPipeline=device->CreatePipeline(desc);
         return selectedPipeline?true:Fail("Aerial perspective pipeline: "+device->LastError());
     }
-    bool EnsureWeatherPipeline(bool specialized,bool experimental=false) {
-        auto& pipelineHandle=specialized?(experimental?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherPipeline_;
-        auto& shaderHandle=specialized?(experimental?planetaryExperimentalShader_:planetaryReferenceShader_):weatherPixelShader_;
+    // Exact subset of the universal transport, selected from validated packed
+    // scene state, not the adapter identity or verification mode.
+    bool UseSimpleWeather() const noexcept {
+        const auto& p=planetaryPendingPacked_;
+        return device->ShaderLanguage()=="hlsl"&&p[23]==0.f&&
+            (p[419]==0.f||((p[419]==1.f||p[419]==2.f)&&p[435]==0.f&&
+                p[444]==0.f&&p[445]==0.f&&p[446]==0.f));
+    }
+    bool EnsureWeatherPipeline(bool specialized,bool experimental=false,bool simple=false) {
+        auto& pipelineHandle=simple?weatherSimplePipeline_:specialized?(experimental?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherPipeline_;
+        auto& shaderHandle=simple?weatherSimpleShader_:specialized?(experimental?planetaryExperimentalShader_:planetaryReferenceShader_):weatherPixelShader_;
         if(pipelineHandle)return true;
         const auto start=std::chrono::steady_clock::now();
         const bool hlsl=device->ShaderLanguage()=="hlsl";
-        const char* source=specialized?
+        const char* source=simple?horizon::shaders::kWeatherSimpleHlsl:specialized?
             (experimental?(hlsl?horizon::shaders::kPlanetaryReferenceHlsl:horizon::shaders::kPlanetaryReferenceGlsl):
                 (hlsl?horizon::shaders::kPlanetaryCleanHlsl:horizon::shaders::kPlanetaryCleanGlsl)):
             (hlsl?horizon::shaders::kWeatherPerPixelHlsl:horizon::shaders::kWeatherPerPixelGlsl);
@@ -2065,7 +2076,7 @@ void main() {
         const auto elapsed=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-start).count();
         if(specialized){if(experimental){++planetaryExperimentalBuilds_;planetaryExperimentalBuildNs_=elapsed;}
             else{++planetaryPipelineBuilds_;planetaryPipelineBuildNs_=elapsed;}}
-        else{++universalWeatherPipelineBuilds_;universalWeatherPipelineBuildNs_=elapsed;}
+        else if(!simple){++universalWeatherPipelineBuilds_;universalWeatherPipelineBuildNs_=elapsed;}
         return true;
     }
 
@@ -9579,7 +9590,9 @@ void main() {
         if(!PrepareSolarGpu())return false;
         solarGpuPrepareNs_=std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now()-solarPrepareStart).count();
         if(!PrepareSolarMotion())return false;
-        if(weatherHdrEnabled_&&!aerialPerspectiveActive_&&!solarGpuActive_&&!EnsureWeatherPipeline(planetarySpecializationActive_,planetaryExperimentalActive_))return false;
+        weatherSimpleActive_=weatherHdrEnabled_&&!aerialPerspectiveActive_&&!solarGpuActive_&&UseSimpleWeather();
+        if(weatherHdrEnabled_&&!aerialPerspectiveActive_&&!solarGpuActive_&&
+           !EnsureWeatherPipeline(planetarySpecializationActive_,planetaryExperimentalActive_,weatherSimpleActive_))return false;
         renderedWeatherRevision_=scene.WeatherRevision();
         if (traceFailRec) std::cerr << "RTRACE scene-sync done" << std::endl;
         if (traceFailRec) std::cerr << "RTRACE UpdateBlackMeshLod begin" << std::endl;
@@ -11767,7 +11780,7 @@ void main() {
                        commandList,weatherHdrColor_,weatherHdrDepth_,black))
                     return Fail("H3.6B weather render pass: "+device->LastError());
                 device->SetViewport(commandList,width,height);
-                device->SetPipeline(commandList,(aerialCacheBuild_||aerialCacheHit_)?aerialCachePipeline_:aerialPlanetaryActive_?(solarGpuActive_?(jointReplayProbeSelected_?aerialPlanetaryReplayProbeSolarPipeline_:jointOpaqueSolarSelected_?aerialPlanetaryOpaqueSolarPipeline_:jointEmptySolarSelected_?aerialPlanetaryEmptySolarPipeline_:(jointGradientSolarSelected_?aerialPlanetaryGradientSolarPipeline_:(jointCoherentSolarSelected_?aerialPlanetaryCoherentSolarPipeline_:(jointSparseSolarSelected_?aerialPlanetarySparseSolarPipeline_:aerialPlanetarySolarPipeline_)))):aerialPlanetaryPipeline_):aerialFogActive_?aerialFogPipeline_:aerialPerspectiveActive_?aerialPerspectivePipeline_:solarMotionActive_?solarMotionGraphics_:solarGpuActive_?(solarBatchedEnabled_?solarBatchedGraphics_:solarEmptyKey_?solarEmptyGraphics_:(solarTerminateEnabled_?solarTerminateGraphics_:(solarCoherentEnabled_?solarCoherentGraphics_:(solarSharedEnabled_?solarSharedGraphics_:solarGpuGraphics_)))):(planetarySpecializationActive_?(planetaryExperimentalActive_?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherPipeline_));
+                device->SetPipeline(commandList,(aerialCacheBuild_||aerialCacheHit_)?aerialCachePipeline_:aerialPlanetaryActive_?(solarGpuActive_?(jointReplayProbeSelected_?aerialPlanetaryReplayProbeSolarPipeline_:jointOpaqueSolarSelected_?aerialPlanetaryOpaqueSolarPipeline_:jointEmptySolarSelected_?aerialPlanetaryEmptySolarPipeline_:(jointGradientSolarSelected_?aerialPlanetaryGradientSolarPipeline_:(jointCoherentSolarSelected_?aerialPlanetaryCoherentSolarPipeline_:(jointSparseSolarSelected_?aerialPlanetarySparseSolarPipeline_:aerialPlanetarySolarPipeline_)))):aerialPlanetaryPipeline_):aerialFogActive_?aerialFogPipeline_:aerialPerspectiveActive_?aerialPerspectivePipeline_:solarMotionActive_?solarMotionGraphics_:solarGpuActive_?(solarBatchedEnabled_?solarBatchedGraphics_:solarEmptyKey_?solarEmptyGraphics_:(solarTerminateEnabled_?solarTerminateGraphics_:(solarCoherentEnabled_?solarCoherentGraphics_:(solarSharedEnabled_?solarSharedGraphics_:solarGpuGraphics_)))):(planetarySpecializationActive_?(planetaryExperimentalActive_?planetaryExperimentalPipeline_:planetaryReferencePipeline_):weatherSimpleActive_?weatherSimplePipeline_:weatherPipeline_));
                 const auto identity=math::Identity();
                 device->SetPushConstants(commandList,identity.values.data(),64);
                 if(!device->BindGraphicsTexture2DV1(commandList,3,frameColor) ||
@@ -13461,6 +13474,7 @@ RendererDiagnostics Renderer::Diagnostics() const {
     diagnostics.nativeHorizonProfile=impl_->nativeHorizonProfile_;
     diagnostics.weatherActiveFogLayers=impl_->weatherHdrEnabled_?static_cast<unsigned>(impl_->planetaryPendingPacked_[23]):0u;
     diagnostics.weatherPlanetarySpecializationActive=impl_->planetarySpecializationActive_;
+    diagnostics.weatherSimpleSpecializationActive=impl_->weatherSimpleActive_;
     diagnostics.weatherPlanetaryExperimentalActive=impl_->planetaryExperimentalActive_;
     diagnostics.weatherPlanetaryExperimentalBuilds=impl_->planetaryExperimentalBuilds_;
     diagnostics.weatherPlanetaryExperimentalBuildNs=impl_->planetaryExperimentalBuildNs_;
