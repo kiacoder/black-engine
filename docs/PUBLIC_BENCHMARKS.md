@@ -1,6 +1,6 @@
 # Public benchmark evidence
 
-**30 December 2026** — controlled measurements and scope. No whole-frame FPS, general storage ratio, physical-GPU qualification or production-readiness claim follows from a microbenchmark. The published playable archive predates the current source editor. The latest full Horizon CPU run was performed with the native editor open; ratios compare paths within that same run and earlier faster absolute times are historical.
+**31 December 2026** — controlled measurements and scope. No whole-frame FPS, general storage ratio, physical-GPU qualification or production-readiness claim follows from a microbenchmark. The published playable archive predates the current source editor. The latest full Horizon CPU run was performed with the native editor open; ratios compare paths within that same run and earlier faster absolute times are historical.
 
 | Experiment | Measured result | Evidence and scope |
 | --- | --- | --- |
@@ -27,6 +27,7 @@
 | 2D static world-transform cache | 24.63 to 6.06 ms | 20 static frames of 4,096 sprites, 64 ancestors each, seven alternating pairs; exact prepared frame data. Warm CPU collection only, not FPS or changing-scene performance. [Evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md). |
 | 2D ordered draw preparation | 27.53 to 1.30 ms | 20 queues of 16,384 draws; shuffled 24.88 to 15.92 ms. Seven alternating pairs, full-field fingerprints matched. Isolated CPU preparation, not FPS. [Evidence](BLACK_ENGINE_CORE_DRAW_QUEUE_2026-12-30.md). |
 | 2D CPU reference raster | 7.05 to 6.02 ms | Eight 256×256 frames, untextured median; nearest 25.28 to 22.49 ms and linear 47.11 to 44.83 ms. 21 images byte-exact, seven alternating pairs. Not production FPS. [Evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md). |
+| Repeated glTF static primitive import | 811.80 to 13.37 ms | 64 instances, three 256x256 maps, seven alternating pairs, 352,387,840 geometry/texture bytes exact and 64 to one material assets. Isolated CPU import, not general load or renderer FPS. [Evidence](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md). |
 | Tracked source tree | 2,968 files / 125.99 MB | 125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact 02bc48e Git tree. |
 | Physical text lines | 585,738 | 346,998 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact 02bc48e source tree classification. |
 | Markdown documentation | 702 files | 44,587 physical Markdown lines including tracked wiki. Exact 02bc48e Git tree. |

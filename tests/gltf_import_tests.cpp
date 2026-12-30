@@ -960,6 +960,67 @@ int main() {
           sentinel.vertices[0].position[0]==42.0f,
           "nested duplicate glTF keys rejected transactionally");
 
+    // Repeated textured nodes share immutable PBR data, not transformed mesh
+    // storage. Compare every decoded texel and authored sampler/factor to the
+    // independently decoded single-mesh path and retain instance winding.
+    const auto repeatedPath=temp/"repeated-textured.glb";
+    const std::string repeatedNodes=R"JSON("nodes":[{"mesh":0},{"mesh":0,"translation":[0,0,7]},{"mesh":0,"scale":[-1,1,1]}],"scenes":[{"nodes":[0,1,2]}],"scene":0,)JSON";
+    const auto repeatedJson=addRootMember(MakeJson(),repeatedNodes);
+    check(WriteFixture(repeatedPath,MakeGlb(repeatedJson)),"repeated textured GLB fixture");
+    black::MeshData singleMaterial;
+    const auto singleResult=black::ImportGlbMeshV1(repeatedPath.wstring(),singleMaterial,error);
+    std::vector<black::ImportedStaticPart> repeatedParts;
+    check(singleResult&&black::ImportGltfStaticParts(repeatedPath.wstring(),repeatedParts,error)&&
+          repeatedParts.size()==3,"textured instances and single mesh decoded");
+    if(singleResult&&singleMaterial.material&&repeatedParts.size()==3) {
+        const auto& reference=*singleMaterial.material;
+        const auto shared=repeatedParts[0].mesh.material;
+        check(shared&&shared==repeatedParts[1].mesh.material&&shared==repeatedParts[2].mesh.material,
+              "exact repeated source primitive shares immutable material");
+        if(shared) {
+            check(shared->baseColor.rgba==reference.baseColor.rgba&&
+                  shared->metallicRoughness.rgba==reference.metallicRoughness.rgba&&
+                  shared->emissive.rgba==reference.emissive.rgba&&
+                  shared->baseColorFactor==reference.baseColorFactor&&
+                  shared->metallicFactor==reference.metallicFactor&&
+                  shared->roughnessFactor==reference.roughnessFactor&&
+                  shared->emissiveFactor==reference.emissiveFactor&&
+                  shared->wrapU==reference.wrapU&&shared->wrapV==reference.wrapV&&
+                  shared->metallicRoughnessWrapU==reference.metallicRoughnessWrapU&&
+                  shared->metallicRoughnessWrapV==reference.metallicRoughnessWrapV&&
+                  shared->emissiveWrapU==reference.emissiveWrapU&&
+                  shared->emissiveWrapV==reference.emissiveWrapV&&
+                  shared->alphaMode==reference.alphaMode&&shared->alphaCutoff==reference.alphaCutoff&&
+                  shared->doubleSided==reference.doubleSided,
+                  "cached PBR image bytes, factors and sampler metadata equal single decode");
+        }
+        check(repeatedParts[0].mesh.indices==singleMaterial.indices&&
+              repeatedParts[1].mesh.indices==singleMaterial.indices&&
+              repeatedParts[2].mesh.indices==std::vector<std::uint32_t>{0,2,1}&&
+              repeatedParts[0].mesh.vertices[0].position[2]==0.f&&
+              repeatedParts[1].mesh.vertices[0].position[2]==7.f&&
+              repeatedParts[2].mesh.vertices[0].position[0]==.75f&&
+              repeatedParts[0].mesh.triangleMaterialIds==singleMaterial.triangleMaterialIds&&
+              repeatedParts[1].mesh.triangleMaterialIds==singleMaterial.triangleMaterialIds&&
+              repeatedParts[2].mesh.triangleMaterialIds==singleMaterial.triangleMaterialIds,
+              "cache preserves separate transforms, winding and triangle material ids");
+        auto invalidRepeated=repeatedJson;
+        invalidRepeated.replace(invalidRepeated.find("[-1,1,1]"),8,"[0,1,1]");
+        check(WriteFixture(repeatedPath,MakeGlb(invalidRepeated))&&
+              !black::ImportGltfStaticParts(repeatedPath.wstring(),repeatedParts,error)&&
+              repeatedParts.size()==3&&repeatedParts[0].mesh.material==shared,
+              "late failed cached instance preserves previous complete output");
+        auto changedRepeated=repeatedJson;
+        changedRepeated.replace(changedRepeated.find("[0.5,0.25,1.0,1.0]"),std::string("[0.5,0.25,1.0,1.0]").size(),"[0.2,0.25,1.0,1.0]");
+        check(WriteFixture(repeatedPath,MakeGlb(changedRepeated))&&
+              black::ImportGltfStaticParts(repeatedPath.wstring(),repeatedParts,error)&&
+              repeatedParts.size()==3&&repeatedParts[0].mesh.material!=shared&&
+              repeatedParts[0].mesh.material->baseColorFactor[0]==.2f&&
+              repeatedParts[0].mesh.material==repeatedParts[2].mesh.material&&
+              shared->baseColorFactor[0]==.5f,
+              "cache lifetime is one import with independently owned old assets");
+    }
+
     auto sceneJson=MakeJson();
     const auto meshBegin=sceneJson.find("\"meshes\":");
     const auto materialBegin=sceneJson.find("\"materials\":",meshBegin);

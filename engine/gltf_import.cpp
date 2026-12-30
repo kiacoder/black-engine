@@ -19,6 +19,7 @@
 #include <memory>
 #include <string_view>
 #include <utility>
+#include <unordered_map>
 #include <vector>
 
 namespace black {
@@ -1153,7 +1154,8 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
     const std::vector<BufferView>& views,const std::vector<Accessor>& accessors,
     const BufferBytes& bin,const std::filesystem::path& directory,
     bool allowNonIndexed,std::size_t vertexLimit,std::size_t indexLimit,
-    MeshData& output,std::string& error,std::size_t skinJointCount=0,bool morphLane=false) {
+    MeshData& output,std::string& error,std::size_t skinJointCount=0,bool morphLane=false,
+    std::shared_ptr<const horizon::MaterialAssetV1> cachedStaticMaterial={}) {
     if(const auto* modeValue=primitive.Find("mode")) {
         std::uint32_t mode=0;
         if(!AsUnsigned(modeValue,mode) || mode!=4u)
@@ -1426,6 +1428,29 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
             candidate.indices[i]=static_cast<std::uint32_t>(i);
     }
 
+    // Static scene instances of the exact same source primitive can reuse
+    // immutable material data. Geometry and UV validation above still runs
+    // for every instance, as does the caller's logical texture-byte budget.
+    const auto publish=[&](const std::shared_ptr<const horizon::MaterialAssetV1>& asset,
+                           GlbImportResult result) {
+        candidate.material=asset;
+        candidate.pbrMetallic=asset->metallicFactor;
+        candidate.pbrRoughness=(std::max)(asset->roughnessFactor,0.045f);
+        if(!ValidateMeshAttributeStreams(candidate))
+            return Fail(GlbImportError::inconsistentAttributes,0,
+                        "ImportGlbMeshV1: imported MeshData failed validation",error);
+        output=std::move(candidate);
+        error.clear();
+        return result;
+    };
+    if(cachedStaticMaterial) {
+        // Only the static-parts caller supplies this after a successful decode
+        // of this exact primitive; its return type does not expose encoded images.
+        if(primitive.Find("material"))
+            candidate.triangleMaterialIds.assign(candidate.indices.size()/3u,0u);
+        return publish(cachedStaticMaterial,{});
+    }
+
     GlbImportResult success;
     auto material=std::make_shared<horizon::MaterialAssetV1>();
     material->bakedVertexOcclusionV1=!bakedAo.empty();
@@ -1565,15 +1590,7 @@ GlbImportResult DecodePrimitive(const JsonValue& root,const JsonValue& primitive
 
     if(!horizon::ValidateMaterialAssetV1(*material))
         return Fail(GlbImportError::malformedJson,0,"ImportGlbMeshV1: authored PBR factors are outside glTF ranges",error);
-    candidate.material=std::const_pointer_cast<const horizon::MaterialAssetV1>(material);
-    candidate.pbrMetallic=material->metallicFactor;
-    candidate.pbrRoughness=(std::max)(material->roughnessFactor,0.045f);
-    if(!ValidateMeshAttributeStreams(candidate))
-        return Fail(GlbImportError::inconsistentAttributes,0,"ImportGlbMeshV1: imported MeshData failed validation",error);
-
-    output=std::move(candidate);
-    error.clear();
-    return success;
+    return publish(material,std::move(success));
 }
 
 GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
@@ -1588,6 +1605,9 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
         return Fail(GlbImportError::unsupportedFeature,0,
                     "Static glTF import does not support animations",error);
     std::vector<ImportedStaticPart> candidate;
+    // Local to this import; at most one entry per decoded source primitive,
+    // bounded by kMaxParts. No cross-file or mutable material cache.
+    std::unordered_map<const JsonValue*,std::shared_ptr<const horizon::MaterialAssetV1>> materialsByPrimitive;
     auto addMesh=[&](std::size_t meshIndex,const Affine& world,std::string prefix) {
         const auto fail=[&](GlbImportError code,const char* message) {
             return Fail(code,0,message,error);
@@ -1611,8 +1631,10 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
                 return fail(GlbImportError::invalidReference,"Invalid glTF primitive");
             ImportedStaticPart part;
             part.name=prefix+"/prim_"+std::to_string(i);
+            const auto cached=materialsByPrimitive.find(&primitive);
             const auto decoded=DecodePrimitive(root,primitive,views,accessors,bin,directory,
-                true,verticesLeft,indicesLeft,part.mesh,error);
+                true,verticesLeft,indicesLeft,part.mesh,error,0,false,
+                cached==materialsByPrimitive.end()?nullptr:cached->second);
             if(!decoded) return decoded;
             if(part.mesh.material) {
                 const auto& m=*part.mesh.material;
@@ -1626,6 +1648,7 @@ GlbImportResult DecodeStaticScene(const JsonValue& root,const JsonValue& meshes,
                 return fail(GlbImportError::inconsistentAttributes,"Singular or unrepresentable glTF world transform");
             verticesLeft-=part.mesh.vertices.size();
             indicesLeft-=part.mesh.indices.size();
+            materialsByPrimitive.try_emplace(&primitive,part.mesh.material);
             candidate.push_back(std::move(part));
         }
         return GlbImportResult{};

@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-30",
+  "asOf": "2026-12-31",
   "findings": [
     {
       "id": "A7-CPU-03",
@@ -414,7 +414,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "glTF static scene import re-decodes shared textures per node instance",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {

@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - repeated glTF static primitive material cache
+
+Immutable per-import material reuse eliminates repeated texture decoding for instances of the same primitive, with per-instance geometry, transforms and logical budgets unchanged. Five Windows and five GCC tests, scoped ASan/UBSan passed. 64 repeated textured instances, median 811.796 to 13.3737 ms, seven byte-identical A/B pairs. [Evidence and limits](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - 2D reference raster inner loop
 
 Validated row and texel accesses avoid redundant bounds checks, edge invariants are hoisted, and blend arithmetic retains validation at the public entry point. 21 A/B images byte-identical, 512 seeded triangle parity assertions. Isolated CPU rendering median untextured 7.04774 to 6.01573 ms, nearest 25.28 to 22.4899 ms, linear 47.1124 to 44.8280 ms. [Local evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); hosted qualification pending.
