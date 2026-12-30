@@ -16,3 +16,7 @@ Baseline queue header from c9dcc03 versus current implementation, GCC 15.2 -O3, 
 | Shuffled | 24.8777 ms | 15.9199 ms |
 
 The order and full-field fingerprints matched for every measured frame (monotonic 14132479108204614701; shuffled 15249400647750705760). Exact structural parity is independently covered by the regression; fingerprint parity is not a mathematical proof of all possible inputs. Isolated CPU preparation only, not whole-frame FPS or GPU timing. The ordered speedup depends on input order and one-shot ownership; unsorted still incurs the sorting cost. Other local builds were running. Hosted qualification pending.
+
+## Hosted qualification
+
+Exact pushed source 34ed2c68719c1e9358764f69edee51db6652d2f2 included 27d5bae unchanged. All eight hosted workflows passed: repository integrity 52834869089, WASM 52834869330, CPU parser sanitizers 52834868932, Windows 52834868931, scene interchange 52834868950, Pages 52834869082, Linux 52834868916 and standalone physics 52834869291. A5-F-38 is published verified for the scoped preparation path.

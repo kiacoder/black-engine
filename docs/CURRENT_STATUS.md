@@ -2,9 +2,13 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - 2D reference raster inner loop
+
+Validated row and texel accesses avoid redundant bounds checks, edge invariants are hoisted, and blend arithmetic retains validation at the public entry point. 21 A/B images byte-identical, 512 seeded triangle parity assertions. Isolated CPU rendering median untextured 7.04774 to 6.01573 ms, nearest 25.28 to 22.4899 ms, linear 47.1124 to 44.8280 ms. [Local evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); hosted qualification pending.
+
 ## 30 December 2026 - 2D draw queue preparation
 
-Temporary scene, tile and overlay queues now transfer draws rather than copy; monotonic inputs skip sorting, while unsorted queues retain stable painter ordering. Isolated CPU preparation median for 20 lists of 16,384 draws: ordered 27.5268 to 1.29642 ms, shuffled 24.8777 to 15.9199 ms, matching fingerprints. [Local evidence](BLACK_ENGINE_CORE_DRAW_QUEUE_2026-12-30.md); hosted qualification pending. No whole-frame FPS claim.
+Temporary scene, tile and overlay queues now transfer draws rather than copy; monotonic inputs skip sorting, while unsorted queues retain stable painter ordering. Isolated CPU preparation median for 20 lists of 16,384 draws: ordered 27.5268 to 1.29642 ms, shuffled 24.8777 to 15.9199 ms, matching fingerprints. [Queue evidence](BLACK_ENGINE_CORE_DRAW_QUEUE_2026-12-30.md); exact 34ed2c6 passed all eight hosted workflows. No whole-frame FPS claim.
 
 ## 30 December 2026 - 2D world-transform cache
 

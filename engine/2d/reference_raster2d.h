@@ -10,6 +10,9 @@ namespace black::two_d {
 class ReferenceImage2D {
     std::uint32_t width_,height_;
     std::vector<std::uint32_t> pixels_;
+    // Only the validated raster entry point may access clipped rows directly.
+    friend void raster_triangle_2d(ReferenceImage2D&,Vec2,Vec2,Vec2,std::uint32_t,
+                                   Blend2D,OptionalClip2D,const Texture2D*,Filter2D,Vec2,Vec2,Vec2);
     static std::size_t checked_size(std::uint32_t w,std::uint32_t h) {
         if (!w || !h || w>4096 || h>4096) throw std::invalid_argument("invalid reference image extent");
         return std::size_t(w)*h;
@@ -42,8 +45,9 @@ public:
     }
     const std::vector<std::uint32_t>& pixels() const noexcept { return pixels_; }
 };
-inline std::uint32_t blend_pixel_2d(std::uint32_t src,std::uint32_t dst,Blend2D mode) {
-    if (!valid_blend_2d(mode)) throw std::invalid_argument("invalid blend mode");
+namespace detail {
+// Internal arithmetic for an already-validated blend mode.
+inline std::uint32_t blend_pixel_validated_2d(std::uint32_t src,std::uint32_t dst,Blend2D mode) noexcept {
     if (mode==Blend2D::opaque) return src;
     const auto channel=[](std::uint32_t c,unsigned shift){return (c>>shift)&255u;};
     const auto a=channel(src,24),da=channel(dst,24);
@@ -57,6 +61,11 @@ inline std::uint32_t blend_pixel_2d(std::uint32_t src,std::uint32_t dst,Blend2D 
         out|=value<<shift;
     }
     return out;
+}
+} // namespace detail
+inline std::uint32_t blend_pixel_2d(std::uint32_t src,std::uint32_t dst,Blend2D mode) {
+    if (!valid_blend_2d(mode)) throw std::invalid_argument("invalid blend mode");
+    return detail::blend_pixel_validated_2d(src,dst,mode);
 }
 inline double edge_2d(Vec2 a,Vec2 b,double x,double y) noexcept {
     return (double(b.x)-a.x)*(y-a.y)-(double(b.y)-a.y)*(x-a.x);
@@ -101,27 +110,36 @@ inline void raster_triangle_2d(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,
     if (area<0) { std::swap(b,c); std::swap(ub,uc); }
     const auto box=detail::raster_bounds_2d(image,a,b,c,clip);
     const auto inside=[](double e,bool inclusive){return e>0 || (e==0 && inclusive);};
-    for (auto y=box.top;y<box.bottom;++y)
+    const bool ab=top_left_2d(a,b),bc=top_left_2d(b,c),ca=top_left_2d(c,a);
+    const double inv=texture?1.0/std::abs(area):0.0;
+    // Valid image extent and clamped half-open bounds prove every row and
+    // column below is inside the pixel allocation. Public pixel() stays checked.
+    for (auto y=box.top;y<box.bottom;++y) {
+        auto* row=image.pixels_.data()+std::size_t(y)*image.width_;
+        const double py=double(y)+0.5;
         for (auto x=box.left;x<box.right;++x) {
-            const double px=double(x)+0.5,py=double(y)+0.5;
-            if (inside(edge_2d(a,b,px,py),top_left_2d(a,b)) &&
-                inside(edge_2d(b,c,px,py),top_left_2d(b,c)) &&
-                inside(edge_2d(c,a,px,py),top_left_2d(c,a))) {
-                auto& d=image.pixel(x,y);
+            const double px=double(x)+0.5;
+            const double eab=edge_2d(a,b,px,py);
+            if (!inside(eab,ab)) continue;
+            const double ebc=edge_2d(b,c,px,py);
+            if (!inside(ebc,bc)) continue;
+            const double eca=edge_2d(c,a,px,py);
+            if (inside(eca,ca)) {
+                auto& d=row[x];
                 auto src=rgba;
                 if (texture) {
-                    const double inv=1.0/std::abs(area);
-                    const double wa=edge_2d(b,c,px,py)*inv;
-                    const double wb=edge_2d(c,a,px,py)*inv;
-                    const double wc=edge_2d(a,b,px,py)*inv;
+                    const double wa=ebc*inv;
+                    const double wb=eca*inv;
+                    const double wc=eab*inv;
                     const Vec2 uv{
                         float(std::clamp(wa*ua.x+wb*ub.x+wc*uc.x,0.0,1.0)),
                         float(std::clamp(wa*ua.y+wb*ub.y+wc*uc.y,0.0,1.0))};
                     src=tint_pixel_2d(sample_texture_2d(*texture,uv,filter),rgba);
                 }
-                d=blend_pixel_2d(src,d,blend);
+                d=detail::blend_pixel_validated_2d(src,d,blend);
             }
         }
+    }
 }
 struct ReferenceRenderBudget2D {
     std::size_t max_draws=65536;

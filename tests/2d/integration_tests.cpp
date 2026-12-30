@@ -1,6 +1,7 @@
 #include "scene_sprites2d.h"
 #include "reference_raster2d.h"
 #include <iostream>
+#include <random>
 #include <stdexcept>
 using namespace black::two_d;
 static int checks=0;
@@ -10,6 +11,33 @@ static void check(bool ok,const char* msg) {
 template<class F> static void rejects(F f,const char* msg) {
     bool rejected=false; try { f(); } catch(const std::invalid_argument&) { rejected=true; }
     check(rejected,msg);
+}
+// Independently retain the original checked pixel loop and repeated edge
+// arithmetic to compare the optimized, validated raster entry point.
+static void old_triangle(ReferenceImage2D& image,Vec2 a,Vec2 b,Vec2 c,std::uint32_t rgba,
+                         Blend2D blend,OptionalClip2D clip,const Texture2D* texture,
+                         Filter2D filter,Vec2 ua,Vec2 ub,Vec2 uc) {
+    const auto area=edge_2d(a,b,c.x,c.y);
+    if(area==0) return;
+    if(area<0) {std::swap(b,c);std::swap(ub,uc);}
+    const auto box=detail::raster_bounds_2d(image,a,b,c,clip);
+    const auto inside=[](double e,bool inclusive){return e>0||(e==0&&inclusive);};
+    for(auto y=box.top;y<box.bottom;++y)for(auto x=box.left;x<box.right;++x) {
+        const double px=double(x)+.5,py=double(y)+.5;
+        if(inside(edge_2d(a,b,px,py),top_left_2d(a,b))&&
+           inside(edge_2d(b,c,px,py),top_left_2d(b,c))&&inside(edge_2d(c,a,px,py),top_left_2d(c,a))) {
+            auto src=rgba;
+            if(texture) {
+                const double inv=1.0/std::abs(area);
+                const double wa=edge_2d(b,c,px,py)*inv,wb=edge_2d(c,a,px,py)*inv,wc=edge_2d(a,b,px,py)*inv;
+                const Vec2 uv{float(std::clamp(wa*ua.x+wb*ub.x+wc*uc.x,0.0,1.0)),
+                              float(std::clamp(wa*ua.y+wb*ub.y+wc*uc.y,0.0,1.0))};
+                src=tint_pixel_2d(sample_texture_2d(*texture,uv,filter),rgba);
+            }
+            auto& dst=image.pixel(x,y);
+            dst=blend_pixel_2d(src,dst,blend);
+        }
+    }
 }
 int main() try {
     constexpr std::uint32_t red=0xff0000ffu,blue=0xffff0000u,green=0xff00ff00u;
@@ -77,6 +105,33 @@ int main() try {
     invalid.batches.clear();
     rejects([&]{render_reference_2d(untouched,invalid);},"missing batches");
     rejects([]{ReferenceImage2D bad(0,1);},"invalid extent");
+    // Accumulating randomized overdraw tests both windings, clipping, all
+    // blend/filter combinations, edge ties and texture interpolation.
+    std::mt19937 rng(61230);
+    const auto random_coord=[&] {return float(int(rng()%321)-96)/8.0f;};
+    const auto random_uv=[&] {return float(int(rng()%65)-16)/32.0f;};
+    std::vector<std::uint32_t> texels(21);
+    for(auto& texel:texels) texel=static_cast<std::uint32_t>(rng());
+    const Texture2D non_square(7,3,std::move(texels));
+    ReferenceImage2D baseline(32,24,0x80402010u),optimized(32,24,0x80402010u);
+    for(int i=0;i<512;++i){
+        const Vec2 a{random_coord(),random_coord()},b{random_coord(),random_coord()};
+        const Vec2 third=i%17==0?b:Vec2{random_coord(),random_coord()};
+        const auto color=static_cast<std::uint32_t>(rng());
+        const auto mode=static_cast<Blend2D>(i%3);
+        const auto filter=i%2?Filter2D::linear:Filter2D::nearest;
+        const Texture2D* tex=i%4?&non_square:nullptr;
+        const OptionalClip2D clip=i%5==0?OptionalClip2D{ClipRect2D{-4,1,19,17}}:
+                                 i%5==1?OptionalClip2D{ClipRect2D{7,6,7,16}}:std::nullopt;
+        const Vec2 ua{random_uv(),random_uv()},ub{random_uv(),random_uv()},uc{random_uv(),random_uv()};
+        old_triangle(baseline,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
+        raster_triangle_2d(optimized,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
+        check(optimized.pixels()==baseline.pixels(),"randomized exact checked-raster parity");
+    }
+    const auto before=optimized.pixels();
+    rejects([&]{raster_triangle_2d(optimized,{0,0},{3,0},{0,3},0,
+                                   static_cast<Blend2D>(99));},"invalid direct triangle mode rejected");
+    check(optimized.pixels()==before,"invalid direct triangle leaves pixels intact");
     std::cout<<"PASS: "<<checks<<" checks\n";
     return 0;
 } catch(const std::exception& e) {

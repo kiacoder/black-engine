@@ -6,6 +6,8 @@ namespace black::two_d {
 class Texture2D {
     std::uint32_t width_,height_;
     std::vector<std::uint32_t> pixels_;
+    // The checked sampler clamps all indices before reading owned texels.
+    friend std::uint32_t sample_texture_2d(const Texture2D&,Vec2,Filter2D);
 public:
     Texture2D(std::uint32_t w,std::uint32_t h,std::vector<std::uint32_t> pixels):
         width_(w),height_(h),pixels_(std::move(pixels)) {
@@ -55,16 +57,19 @@ inline std::uint32_t sample_texture_2d(const Texture2D& texture,Vec2 uv,Filter2D
     const auto clamp_index=[](double n,std::uint32_t size) {
         return static_cast<std::uint32_t>(std::clamp(n,0.0,double(size-1)));
     };
+    const auto texel=[&](std::uint32_t x,std::uint32_t y) noexcept {
+        return texture.pixels_[std::size_t(y)*texture.width_+x];
+    };
     if (filter==Filter2D::nearest)
-        return texture.pixel(clamp_index(std::floor(u*texture.width()),texture.width()),
-                             clamp_index(std::floor(v*texture.height()),texture.height()));
+        return texel(clamp_index(std::floor(u*texture.width()),texture.width()),
+                     clamp_index(std::floor(v*texture.height()),texture.height()));
     if (filter!=Filter2D::linear) throw std::invalid_argument("unsupported texture filter");
     const double x=u*texture.width()-0.5,y=v*texture.height()-0.5;
     const double lx=std::floor(x),ly=std::floor(y),fx=x-lx,fy=y-ly;
     const auto x0=clamp_index(lx,texture.width()),x1=clamp_index(lx+1,texture.width());
     const auto y0=clamp_index(ly,texture.height()),y1=clamp_index(ly+1,texture.height());
-    const auto a=texture.pixel(x0,y0),b=texture.pixel(x1,y0);
-    const auto c=texture.pixel(x0,y1),d=texture.pixel(x1,y1);
+    const auto a=texel(x0,y0),b=texel(x1,y0);
+    const auto c=texel(x0,y1),d=texel(x1,y1);
     std::uint32_t result=0;
     for (unsigned shift=0;shift<32;shift+=8) {
         const auto ch=[shift](std::uint32_t p){return double((p>>shift)&255u);};

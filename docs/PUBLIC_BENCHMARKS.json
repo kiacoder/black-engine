@@ -134,6 +134,12 @@
       "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
     },
     {
+      "label": "2D CPU reference raster",
+      "value": "7.05 to 6.02 ms",
+      "detail": "Eight 256x256 frames: untextured median 7.04774 to 6.01573 ms, nearest 25.28 to 22.4899, linear 47.1124 to 44.8280; 21 images byte-exact. Seven alternating pairs, not production FPS.",
+      "scope": "Local GCC 15.2 CPU microbenchmark, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
