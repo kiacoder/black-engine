@@ -66,7 +66,7 @@ jobs:
       BENCH_FRAMES: ${{ github.event.inputs.frames || 120 }}
     steps:
       - name: Check out candidate revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.candidate_sha }}
@@ -79,7 +79,7 @@ jobs:
         run: python candidate/tests/test_native_ab.py
 
       - name: Check out baseline revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha || github.event.inputs.baseline_sha }}
@@ -128,7 +128,7 @@ jobs:
 
       - name: Fetch pinned Vulkan headers
         if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: KhronosGroup/Vulkan-Headers
           ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
@@ -152,7 +152,7 @@ jobs:
         shell: pwsh
         run: |
           # Overlay the harness on both sides. The build step applies only the
-          # diagnostics-counter patch to the baseline, never the renderer
+          # diagnostics-counter patch only when needed, never the renderer
           # optimization, keeping the new measured path fields compilable.
           $workspace = $env:GITHUB_WORKSPACE
           $baselineDir = Join-Path $workspace 'baseline'
@@ -180,10 +180,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
           $buildLog = Join-Path $evidenceDir 'build-ci.log'
           $diagnosticsPatch = Join-Path $candidateDir 'tools/benchmark/native_ab_diagnostics.patch'
-          # Git for Windows may check out this patch with CRLF; source files are LF.
-          git -C $baselineDir apply --check --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
-          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
-          git -C $baselineDir apply --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog -Append
+          # New baselines already contain the counters. Patch only a genuinely
+          # old baseline; reject a partial contract instead of masking a failure.
+          python (Join-Path $candidateDir 'tools/benchmark/prepare_native_ab_baseline.py') --baseline $baselineDir --patch $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
             throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
@@ -298,7 +297,7 @@ jobs:
 
       - name: Retain native A/B evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-renderer-ab-${{ matrix.backend }}-${{ github.run_attempt }}
           path: native-ab/**

@@ -1,5 +1,13 @@
 # Building Black Engine on different operating systems
 
+## CI dependency integration (2026-12-30)
+
+The five dependency PRs #2, #3, #4, #12 and #13 were integrated together against current main, retaining their pinned official Actions release commits. The old #2/#3 D3D12 benchmark failure was the diagnostics patch being reapplied to an already instrumented baseline; #4's historical BVG Windows job could not find Visual Studio 17 2022 on windows-2025. The current BVG workflow uses windows-2025-vs2026 and Visual Studio 18 2026.
+
+The [baseline preparation helper](../tools/benchmark/prepare_native_ab_baseline.py) validates all four diagnostic markers, leaves a fully instrumented baseline byte-identical, applies the existing diagnostics-only patch to a genuine legacy baseline, and refuses partial or duplicate instrumentation. Local qualification: 11/11 paired-evidence and preparation tests, exact no-op on the current renderer, successful patch on pre-diagnostics revision 864c20e, all 43 action pin occurrences verified against their five official release tags, and YAML parsing. Hosted checks and real Pages deployment are separate gates; neither a local test nor software WARP is physical GPU proof.
+
+Dependabot version updates are grouped into one weekly GitHub Actions PR with an open PR limit of one, retaining update checks rather than disabling them. Engine runtime and benchmark performance conclusions are unchanged.
+
 ## Historical source qualification (2026-12-25)
 
 Native source [f8fb86a](https://github.com/kiacoder/black-engine/commit/f8fb86afa3c197a488843c3e8e46faa9ade8b6d8) passed all five applicable hosted workflows (10/10 jobs), with the preceding 73c9780 browser build workflow 7/7. Actual F2 editor, D3D12/Vulkan framebuffer, normal/high-contrast Windows UIA and NVDA results are documented in the [audit retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md). For current source build use the existing native build tree; package instructions below refer to their earlier declared release identities. Skipped hardware steps remain unqualified.
