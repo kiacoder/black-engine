@@ -2,6 +2,7 @@
 #include "scene_sprites2d.h"
 #include "reference_raster2d.h"
 #include <iostream>
+#include <limits>
 using namespace black::two_d;
 static int checks=0;
 static void check(bool ok,const char* msg){++checks;if(!ok)throw std::runtime_error(msg);}
@@ -79,5 +80,57 @@ int main() try {
         manual.submit(projected,comp.material,4,0,clip);
     }
     check(same(manual.prepare(),sprites.collect(rotated).prepared),"scene projection parity");
+    // A successful frame stays usable when a later checked collection fails.
+    Scene2D frame_scene;SceneSprites2D frame_sprites(frame_scene);
+    const auto one=frame_scene.create(),two=frame_scene.create(Affine2::trs({2,1},0));
+    SpriteComponent2D card;card.sprite.size={4,4};card.sprite.rgba=0xff112233u;
+    card.material.blend=Blend2D::opaque;
+    frame_sprites.set(one,card);card.sprite.rgba=0xffaabbccu;frame_sprites.set(two,card);
+    const Camera2D frame_camera{{0,0},{16,16},1,0};
+    SpriteCollection2D output;
+    using Status=SceneCollectStatus2D;
+    static_assert(noexcept(frame_sprites.try_collect(frame_camera,output)));
+    check(frame_sprites.try_collect(frame_camera,output,1,{2,2,2})==Status::success,
+          "checked exact budget success");
+    const auto prior=frame_sprites.collect(frame_camera,1,{2,2,2});
+    check(prior.visible==2&&prior.prepared.draws.size()==2&&same(prior.prepared,output.prepared),
+          "checked and legacy prepared frame parity");
+    const auto* draw_address=output.prepared.draws.data();
+    const auto* batch_address=output.prepared.batches.data();
+    ReferenceImage2D original(16,16);render_reference_2d(original,prior.prepared);
+    const auto unchanged=[&] {
+        check(output.prepared.draws.data()==draw_address&&output.prepared.batches.data()==batch_address&&
+              same(prior.prepared,output.prepared),"failed collection preserves full frame buffers");
+        check(output.visible==prior.visible&&output.culled==prior.culled&&
+              output.disabled==prior.disabled&&output.stale==prior.stale&&
+              output.transform_visits==prior.transform_visits,"failed collection preserves counters");
+        ReferenceImage2D retained(16,16);render_reference_2d(retained,output.prepared);
+        check(retained.pixels()==original.pixels(),"retained frame still renders exactly");
+    };
+    frame_scene.set_local(one,Affine2::trs({3,2},0));
+    check(frame_sprites.try_collect(frame_camera,output,1,{1,2,2})==Status::entry_budget,
+          "entry budget status");unchanged();
+    check(frame_sprites.try_collect(frame_camera,output,1,{2,1,2})==Status::draw_budget,
+          "late draw budget status");unchanged();
+    check(frame_sprites.try_collect(frame_camera,output,1,{2,2,1})==Status::transform_budget,
+          "late transform budget status");unchanged();
+    auto bad_camera=frame_camera;bad_camera.zoom=0;
+    check(frame_sprites.try_collect(bad_camera,output)==Status::invalid_input,
+          "invalid camera status");unchanged();
+    check(frame_sprites.try_collect(frame_camera,output,0)==Status::invalid_input,
+          "invalid batch status");unchanged();
+    Scene2D overflowing;SceneSprites2D bad_transform(overflowing);
+    const auto huge=std::numeric_limits<float>::max();
+    const auto parent=overflowing.create(Affine2::trs({huge,0},0));
+    const auto child=overflowing.create(Affine2::trs({huge,0},0));
+    overflowing.set_parent(child,parent);bad_transform.set(child,card);
+    check(bad_transform.try_collect(frame_camera,output)==Status::numeric_limit,
+          "overflowing world transform status");unchanged();
+    check(frame_sprites.try_collect(frame_camera,output,1,{2,2,2})==Status::success&&
+          same(output.prepared,frame_sprites.collect(frame_camera,1,{2,2,2}).prepared)&&
+          !same(output.prepared,prior.prepared),"successful retry publishes changed frame");
+    check(frame_sprites.try_collect(far,output,1,{2,0,2})==Status::success&&
+          output.prepared.draws.empty()&&output.prepared.batches.empty()&&output.visible==0&&
+          output.culled==2&&output.transform_visits==2,"empty success replaces old output");
     std::cout<<"PASS: "<<checks<<" checks\n";return 0;
 } catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}

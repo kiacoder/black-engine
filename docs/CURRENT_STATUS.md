@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - recoverable 2D scene collection
+
+Scene sprite consumers can opt into transactional `try_collect` with explicit budget/failure statuses instead of exceptions. The last complete frame remains unchanged through six tested failure paths, and a successful retry replaces it. Native Windows and GCC 8/8 each, 42 focused checks including ASan/UBSan. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md); hosted qualification pending. Legacy throwing API unchanged.
+
 ## 30 December 2026 - 2D entity recycling and rollback
 
 The scene allocator now reuses the lowest available entity slot without a full scan. Eight Windows and eight GCC tests passed; 3,427 hardening checks, with isolated 20,000-entity append median 49.681 to 0.885890 ms and 4,000-hole reuse median 9.71731 to 0.053051 ms. These are creation-only CPU measurements, not frame-rate claims. [Local allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md); hosted checks pending. The suspected 2D rollback defect was not reproduced; exact 2ab18bb passed all seven hosted workflows with the stronger regression, so the record is reconciled as historical/disputed.

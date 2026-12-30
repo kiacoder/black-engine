@@ -4,13 +4,15 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 168 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 56 published verified.
+**228 registered**: 167 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 56 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
 [GitHub issue #17](https://github.com/kiacoder/black-engine/issues/17): scoped GPU SDR display adjustment verified by original software WARP 10/10, corrected integrity and descendant Windows 92/92; original integrity failure and cancelled Windows run retained. [Display evidence](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md).
 
 A3-PHYS-01: existing transactional physics tick verified against a stronger rollback regression on Windows and Ubuntu GCC. A prior successful collision's contact view and all body fields survive two consecutive budget failures; a subsequent successful step publishes fresh contacts. Both the original 8fd4976 implementation and later a0ce6ea already publish by swapping scratch state only on success. No runtime repair was necessary and no partial-state defect was reproduced. Exact 2ab18bb passed all seven hosted workflows, including standalone physics. This candidate is reconciled as historical/disputed rather than counted as a newly fixed runtime bug. [Regression](../tests/2d/physics_tests.cpp).
+
+A5-F-34: checked scene sprite collection reports typed rejection without changing the last completed frame, counters or buffer addresses. The legacy throwing API remains; opting in lets callers retain the previous frame rather than drop it. Local Windows/GCC and ASan/UBSan tests pass; hosted checks pending. [Collection evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md).
 
 A5-F-41: the 2D scene allocator now uses a minimum-index heap; existing ID reuse, generation retirement and child detachment semantics are preserved. Locally qualified, pending hosted checks. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md).
 
@@ -75,7 +77,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
 | A5-F-32 | medium | fixed | enhancement | CPU skinning recomputes palette cofactors for every vertex |
 | A5-F-33 | medium | fixed | enhancement | LOD transition copies both meshes four times per call |
-| A5-F-34 | medium | open | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
+| A5-F-34 | medium | local-verified | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
 | A5-F-35 | medium | open | enhancement | 2D scene recomputes every sprite's world transform each frame |
 | A5-F-36 | medium | open | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
 | A6-F-37 | medium | open | enhancement | glTF static scene import re-decodes shared textures per node instance |

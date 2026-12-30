@@ -2,6 +2,9 @@
 #include "scene2d.h"
 #include "visibility2d.h"
 #include "render_queue2d.h"
+#include <new>
+#include <type_traits>
+#include <utility>
 
 namespace black::two_d {
 struct SpriteComponent2D {
@@ -20,6 +23,10 @@ struct SpriteCollection2D {
     Prepared2D prepared;
     std::size_t visible=0,culled=0,disabled=0,stale=0;
     std::size_t transform_visits=0;
+};
+enum class SceneCollectStatus2D {
+    success, entry_budget, draw_budget, transform_budget,
+    invalid_input, numeric_limit, resource_failure, unexpected_failure
 };
 // A store is bound to one Scene2D for its lifetime. Scene must outlive it.
 class SceneSprites2D {
@@ -49,30 +56,66 @@ public:
         std::erase_if(entries_,[&](const auto& entry){return !scene_.alive(entry.entity);});
         return old-entries_.size();
     }
-    SpriteCollection2D collect(const Camera2D& camera,std::size_t max_batch=16384,SceneCollectBudget2D budget={}) const {
+private:
+    SceneCollectStatus2D collect_impl(const Camera2D& camera,std::size_t max_batch,
+                                     SceneCollectBudget2D budget,SpriteCollection2D& result) const {
         const auto view=camera.world_to_screen();
         if(!max_batch||max_batch>16384) throw std::invalid_argument("invalid collection batch size");
-        if(entries_.size()>budget.max_entries) throw std::length_error("scene entry budget exceeded");
+        if(entries_.size()>budget.max_entries) return SceneCollectStatus2D::entry_budget;
         RenderQueue2D queue;
-        SpriteCollection2D result;
         auto remaining=budget.max_transform_visits;
         for (const auto& entry:entries_) {
             if (!scene_.alive(entry.entity)) { ++result.stale; continue; }
             const auto& c=entry.component;
             if (!c.enabled) { ++result.disabled; continue; }
             auto sprite=c.sprite;
-            sprite.transform=scene_.world_bounded(entry.entity,remaining)*sprite.transform;
+            try {
+                sprite.transform=scene_.world_bounded(entry.entity,remaining)*sprite.transform;
+            } catch(const std::length_error&) {
+                return SceneCollectStatus2D::transform_budget;
+            }
             if (!detail::sprite_visible_projected(sprite_vertices(sprite),view,camera.viewport,c.clip)) {
                 ++result.culled; continue;
             }
-            if(queue.size()>=budget.max_draws) throw std::length_error("scene draw budget exceeded");
+            if(queue.size()>=budget.max_draws) return SceneCollectStatus2D::draw_budget;
             sprite.transform=view*sprite.transform;
             queue.submit(sprite,c.material,c.layer,c.order,c.clip);
             ++result.visible;
         }
         result.transform_visits=budget.max_transform_visits-remaining;
         result.prepared=queue.prepare(max_batch);
-        return result;
+        return SceneCollectStatus2D::success;
+    }
+public:
+    // Compatibility entry point: retain the strict throwing budget contract.
+    SpriteCollection2D collect(const Camera2D& camera,std::size_t max_batch=16384,
+                               SceneCollectBudget2D budget={}) const {
+        SpriteCollection2D result;
+        switch(collect_impl(camera,max_batch,budget,result)) {
+        case SceneCollectStatus2D::success: return result;
+        case SceneCollectStatus2D::entry_budget: throw std::length_error("scene entry budget exceeded");
+        case SceneCollectStatus2D::draw_budget: throw std::length_error("scene draw budget exceeded");
+        case SceneCollectStatus2D::transform_budget: throw std::length_error("scene transform budget exceeded");
+        default: throw std::logic_error("unexpected scene collection status");
+        }
+    }
+    // Checked entry point for render loops: never publish a partial collection.
+    // A failed request leaves the last complete prepared frame and counters
+    // untouched, allowing the caller to retry or keep presenting that frame.
+    [[nodiscard]] SceneCollectStatus2D try_collect(const Camera2D& camera,SpriteCollection2D& output,
+                                                   std::size_t max_batch=16384,
+                                                   SceneCollectBudget2D budget={}) const noexcept {
+        static_assert(std::is_nothrow_move_assignable_v<SpriteCollection2D>);
+        try {
+            SpriteCollection2D candidate;
+            const auto status=collect_impl(camera,max_batch,budget,candidate);
+            if(status==SceneCollectStatus2D::success) output=std::move(candidate);
+            return status;
+        } catch(const std::invalid_argument&) { return SceneCollectStatus2D::invalid_input; }
+          catch(const std::overflow_error&) { return SceneCollectStatus2D::numeric_limit; }
+          catch(const std::bad_alloc&) { return SceneCollectStatus2D::resource_failure; }
+          catch(const std::length_error&) { return SceneCollectStatus2D::resource_failure; }
+          catch(...) { return SceneCollectStatus2D::unexpected_failure; }
     }
 };
 } // namespace black::two_d

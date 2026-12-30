@@ -390,7 +390,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "2D scene collection throws when the draw budget is hit, dropping the whole frame",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
