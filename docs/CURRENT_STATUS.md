@@ -8,7 +8,7 @@ Explicit guard added before first/last sample access; both existing loaders alre
 
 ## 31 December 2026 - frame graph declaration name index
 
-Adaptive exact name indexes improve large resource/pass registration while preserving small-graph linear checks, stable handle order and copy/move/clear semantics. Final Windows CPU-only, strict GCC and ASan/UBSan passed. Eight graphs with 4,096 resources and 4,096 passes each: median 163.681 to 5.91329 ms, seven alternating pairs. [Evidence and limits](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); hosted qualification pending.
+Adaptive exact name indexes improve large resource/pass registration while preserving small-graph linear checks, stable handle order and copy/move/clear semantics. Final Windows CPU-only, strict GCC and ASan/UBSan passed. Eight graphs with 4,096 resources and 4,096 passes each: median 163.681 to 5.91329 ms, seven alternating pairs. [Evidence and limits](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); exact 2cd370b hosted qualification 8/8 passed.
 
 ## 31 December 2026 - repeated glTF static primitive material cache
 

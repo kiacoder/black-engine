@@ -16,4 +16,8 @@ GCC 15.2 -O3, old header and source extracted from d2de0a5 versus final source, 
 | 128 | 500 | 14.6115 ms | 11.3196 ms |
 | 4,096 | 8 | 163.681 ms | 5.91329 ms |
 
-Large registration is 27.68x faster in this controlled fixture; small graph is effectively near parity. Not a compile time, production frame-rate or GPU claim. First candidate timing was separately superseded after avoiding duplicate index construction on the threshold and narrowing only after successful append; all final tests and timings above were repeated. Hosted qualification pending.
+Large registration is 27.68x faster in this controlled fixture; small graph is effectively near parity. Not a compile time, production frame-rate or GPU claim. First candidate timing was separately superseded after avoiding duplicate index construction on the threshold and narrowing only after successful append; all final tests and timings above were repeated. Hosted qualification completed (see below).
+
+## Hosted qualification
+
+Exact published main 2cd370b1fd2aad9e76683c0da2c511580d85742a: all eight push workflows succeeded, checked 2026-12-31 02:25 Tehran. Repository integrity 52852367853; Pages 52852367836; standalone CPU physics 52852367850; WASM 52852367941; Linux CPU research 52852367985; CPU parser sanitizers 52852367766; Windows CPU smoke 52852367756; scene interchange SDK/cache 52852367772. No physical GPU qualification is implied.

@@ -4,7 +4,7 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 161 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 62 published verified.
+**228 registered**: 161 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 63 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -20,7 +20,7 @@ A5-F-38: monotonic draw queues bypass sorting and temporary scene/tile/overlay q
 
 A4-F-09: the eager and streaming loaders already require at least one validated frame; the sample APIs now also explicitly reject empty sample vectors. Current reachable crash not reproduced. Lifecycle regression passed Windows and fresh GCC; [defensive audit evidence](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); hosted qualification pending.
 
-A9-DEEP-014: adaptive exact frame-graph name indexes avoid quadratic large declaration scans, retain small-graph linear checks and stable handles, and preserve independent copy/move/clear behavior. Seven alternating CPU pairs: 4,096 names per namespace, 163.681 to 5.91329 ms median. [Registration evidence](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); hosted qualification pending.
+A9-DEEP-014: adaptive exact frame-graph name indexes avoid quadratic large declaration scans, retain small-graph linear checks and stable handles, and preserve independent copy/move/clear behavior. Seven alternating CPU pairs: 4,096 names per namespace, 163.681 to 5.91329 ms median. [Registration evidence](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); exact 2cd370b hosted qualification 8/8 passed.
 
 A6-F-37: static instances of the exact same glTF source primitive now share immutable decoded material assets while preserving per-instance transforms, validation and logical resource budgets. Seven alternating CPU pairs: 811.796 to 13.3737 ms median and 352,387,840 compared bytes exact. [Import evidence](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); exact d2de0a5 hosted qualification 8/8 passed.
 
@@ -128,7 +128,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A9-DEEP-007 | low | open | enhancement | MappedBsxAsset::Open eagerly validates all vertex/index/attribute content |
 | A9-DEEP-008 | low | open | enhancement | Streaming ScheduleWanted breaks on the first saturated page |
 | A9-DEEP-009 | low | open | bug | Virtual-geometry PrefetchPages partially queues before returning failure |
-| A9-DEEP-014 | low | local-verified | enhancement | FrameGraph duplicate-name checks are linear scans |
+| A9-DEEP-014 | low | fixed | enhancement | FrameGraph duplicate-name checks are linear scans |
 | A9-DEEP-031 | low | open | bug | FBX and OBJ texture budgets exceed the per-image material limit |
 | A9-DEEP-032 | low | open | enhancement | FBX and OBJ dependency path policies are inconsistent |
 | A9-DEEP-033 | low | open | review | Black-Lab worker environment isolation review |

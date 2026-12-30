@@ -702,7 +702,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "FrameGraph duplicate-name checks are linear scans",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
