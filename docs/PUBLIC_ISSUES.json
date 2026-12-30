@@ -358,7 +358,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "OBJ importer rejects valid files whose faces differ in normal or UV presence",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -502,7 +502,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "QueuePrefetch overwrites demand serials for neighboring pages",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -566,7 +566,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Some valid PNG files are rejected as corrupt",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -606,7 +606,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "PNG structural errors are reported as checksum mismatches",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {

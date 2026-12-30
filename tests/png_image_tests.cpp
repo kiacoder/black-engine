@@ -274,6 +274,15 @@ f6 da 42 84 b5 cc 52 a6 32 08 57 d4 2d 78 d8 6f
     check(result && decoded.rgba==dynamicExpected,
           "dynamic-Huffman DEFLATE block decodes exactly");
 
+    // RFC 1951 literal-only dynamic block with a single zero-bit distance
+    // code. Independent zlib decoding yields filter 0 followed by 1,2.
+    const auto literalOnly=Hex("780105800104000000400e00000000000000000000000000000000000000000000000000000000000000c20600070004");
+    const auto literalPng=MakePng(2u,1u,0u,literalOnly);
+    result=black::DecodePngRgba8V1(literalPng,decoded,error);
+    check(result && error.empty() && decoded.width==2u && decoded.height==1u &&
+          decoded.rgba==std::vector<std::uint8_t>({1,1,1,255,2,2,2,255}),
+          "literal-only dynamic block without distance symbols decodes exactly");
+
     // Indexed color + tRNS alpha.
     const std::vector<std::uint8_t> indexedRaw{0u,0u,1u}; // filter0, indexes
     const auto indexedZlib=ZlibStored(indexedRaw);
@@ -295,6 +304,33 @@ f6 da 42 84 b5 cc 52 a6 32 08 57 d4 2d 78 d8 6f
           sentinel.width==7 && sentinel.height==9 &&
           sentinel.rgba==std::vector<std::uint8_t>({1,2,3,4}),
           "CRC failure preserves destination transactionally");
+
+    // Rebuild chunk CRCs so failures are specifically in the zlib structure
+    // or its Adler trailer rather than in the PNG container.
+    auto badAdler=stored;
+    badAdler.back()^=1u;
+    result=black::DecodePngRgba8V1(MakePng(5u,5u,6u,badAdler),sentinel,error);
+    check(!result && result.error==black::PngDecodeError::checksumMismatch &&
+          sentinel.width==7 && sentinel.height==9 &&
+          sentinel.rgba==std::vector<std::uint8_t>({1,2,3,4}),
+          "Adler failure remains checksumMismatch and preserves destination");
+    const auto expectMalformed=[&](const std::vector<std::uint8_t>& stream,const char* label) {
+        result=black::DecodePngRgba8V1(MakePng(5u,5u,6u,stream),sentinel,error);
+        check(!result && result.error==black::PngDecodeError::malformed &&
+              sentinel.width==7 && sentinel.height==9 &&
+              sentinel.rgba==std::vector<std::uint8_t>({1,2,3,4}),label);
+    };
+    auto badHeader=stored;
+    badHeader[1]^=1u;
+    expectMalformed(badHeader,"invalid zlib header is malformed, not checksumMismatch");
+    auto badBlock=stored;
+    badBlock[2]=7u; // reserved DEFLATE block type
+    expectMalformed(badBlock,"invalid block type is malformed, not checksumMismatch");
+    auto truncated=stored;
+    truncated.pop_back();
+    expectMalformed(truncated,"truncated zlib stream is malformed, not checksumMismatch");
+    auto wrongLength=ZlibStored(std::span<const std::uint8_t>(filtered).first(filtered.size()-1u));
+    expectMalformed(wrongLength,"wrong decoded length is malformed, not checksumMismatch");
 
     const auto interlaced=MakePng(5u,5u,6u,stored,{}, {},1u);
     result=black::DecodePngRgba8V1(interlaced,sentinel,error);

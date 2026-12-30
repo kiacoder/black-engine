@@ -254,8 +254,12 @@ bool BuildDynamicTrees(BitReader& bits,Huffman& literals,Huffman& distances) {
     std::array<std::uint8_t,32> distLengths{};
     for(std::uint32_t i=0;i<hlit;++i) litLengths[i]=combined[i];
     for(std::uint32_t i=0;i<hdist;++i) distLengths[i]=combined[hlit+i];
-    if(!litLengths[256u]) return false;
-    return literals.Build(litLengths) && distances.Build(distLengths);
+    if(!litLengths[256u] || !literals.Build(litLengths)) return false;
+    // RFC 1951 section 3.2.7 permits a single zero-bit distance code
+    // for a literal-only block. Leave the distance decoder empty: any
+    // length/distance symbol still fails its exact Decode lookup.
+    if(hdist==1u && distLengths[0]==0u) return true;
+    return distances.Build(distLengths);
 }
 
 bool InflateCompressedBlock(BitReader& bits,const Huffman& literals,
@@ -346,22 +350,23 @@ bool InflateDeflate(std::span<const std::uint8_t> compressed,
     return true;
 }
 
-bool InflateZlib(std::span<const std::uint8_t> zlib,
-                 std::vector<std::uint8_t>& output,
-                 std::size_t expectedBytes) {
-    if(zlib.size()<6u) return false;
+PngDecodeError InflateZlib(std::span<const std::uint8_t> zlib,
+                           std::vector<std::uint8_t>& output,
+                           std::size_t expectedBytes) {
+    if(zlib.size()<6u) return PngDecodeError::malformed;
     const std::uint8_t cmf=zlib[0],flg=zlib[1];
     if((cmf&0x0fu)!=8u || (cmf>>4u)>7u ||
        ((static_cast<std::uint32_t>(cmf)<<8u)|flg)%31u ||
        (flg&0x20u))
-        return false;
+        return PngDecodeError::malformed;
     const std::uint32_t expectedAdler=ReadBe32(zlib.data()+zlib.size()-4u);
     std::vector<std::uint8_t> candidate;
-    if(!InflateDeflate(zlib.subspan(2u,zlib.size()-6u),candidate,expectedBytes) ||
-       Adler32(candidate)!=expectedAdler)
-        return false;
+    if(!InflateDeflate(zlib.subspan(2u,zlib.size()-6u),candidate,expectedBytes))
+        return PngDecodeError::malformed;
+    if(Adler32(candidate)!=expectedAdler)
+        return PngDecodeError::checksumMismatch;
     output=std::move(candidate);
-    return true;
+    return PngDecodeError::none;
 }
 
 std::uint8_t Paeth(std::uint8_t a,std::uint8_t b,std::uint8_t c) noexcept {
@@ -514,10 +519,13 @@ PngDecodeResult DecodePngRgba8V1(
             return Fail(PngDecodeError::malformed,0,"DecodePngRgba8V1: decoded image exceeds bounded size",error);
 
         std::vector<std::uint8_t> filtered;
-        if(!InflateZlib(idat,filtered,decodedBytes)) {
-            // InflateZlib includes wrapper/DEFLATE and Adler validation. At
-            // this API level malformed deflate and bad Adler both fail closed.
-            return Fail(PngDecodeError::checksumMismatch,0,"DecodePngRgba8V1: invalid zlib/DEFLATE stream or Adler32",error);
+        const auto inflateError=InflateZlib(idat,filtered,decodedBytes);
+        if(inflateError!=PngDecodeError::none) {
+            return Fail(inflateError,0,
+                        inflateError==PngDecodeError::checksumMismatch
+                            ? "DecodePngRgba8V1: zlib Adler32 mismatch"
+                            : "DecodePngRgba8V1: invalid zlib/DEFLATE structure or decoded size",
+                        error);
         }
 
         std::vector<std::uint8_t> raw(rowBytes*height);

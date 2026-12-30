@@ -33,8 +33,10 @@ struct PngDecodeResult {
 // H1.0C.2 first-party bounded PNG decoder for glTF base-color ingress.
 // Supported now: non-interlaced PNG, 8-bit grayscale/RGB/indexed/gray-alpha/
 // RGBA, all five PNG scanline filters, PLTE/tRNS transparency, zlib wrapper,
-// and DEFLATE stored/fixed/dynamic Huffman blocks. CRC32 and Adler32 are
-// validated. Unknown ancillary chunks are skipped; unknown critical chunks,
+// and DEFLATE stored/fixed/dynamic Huffman blocks (including literal-only
+// blocks). CRC32 and Adler32 are validated; structural zlib/DEFLATE failures
+// are malformed, while actual CRC/Adler mismatches are checksumMismatch.
+// Unknown ancillary chunks are skipped; unknown critical chunks,
 // preset dictionaries, other bit depths/color modes and Adam7 fail closed.
 //
 // Output is tightly packed RGBA8 in PNG row order (top-left origin). The
