@@ -859,6 +859,24 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
                 add_test(NAME renderer_sun_clipmap_${api}
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
                         $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke clipmap)
+                add_test(NAME renderer_sun_shadow_curved_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke curved)
+                add_test(NAME renderer_sun_clipmap_curved_${api}
+                    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                        $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke curved clipmap)
+                set_tests_properties(renderer_sun_shadow_curved_${api} renderer_sun_clipmap_curved_${api}
+                    PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE LABELS "native_graphics")
+                foreach(family RANGE 1 3)
+                    add_test(NAME renderer_sun_shadow_curved_family${family}_${api}
+                        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                            $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke curved family=${family})
+                    add_test(NAME renderer_sun_clipmap_curved_family${family}_${api}
+                        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadows.py
+                            $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke curved clipmap family=${family})
+                    set_tests_properties(renderer_sun_shadow_curved_family${family}_${api} renderer_sun_clipmap_curved_family${family}_${api}
+                        PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE LABELS "native_graphics")
+                endforeach()
                 add_test(NAME renderer_sun_shadow_cache_${api}
                     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_sun_shadow_cache.py
                         $<TARGET_FILE:renderer_sun_shadow_benchmark> ${api} smoke)
@@ -1180,6 +1198,20 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_gpu_lod_atlas_no_validation_vulkan COMMAND renderer_gpu_lod_atlas_tests)
         set_tests_properties(renderer_gpu_lod_atlas_no_validation_vulkan PROPERTIES
             ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan;BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION=1")
+        add_test(NAME renderer_gpu_lod_terrain_preflight COMMAND renderer_gpu_lod_atlas_tests --legacy-terrain-preflight-only)
+        set_tests_properties(renderer_gpu_lod_terrain_preflight PROPERTIES TIMEOUT 60 LABELS "cpu")
+        foreach(api d3d12 vulkan)
+            add_test(NAME renderer_native_terrain_parity_${api}
+                COMMAND renderer_gpu_lod_atlas_tests --native-terrain-parity)
+            add_test(NAME renderer_native_alpha_terrain_parity_${api}
+                COMMAND renderer_gpu_lod_atlas_tests --native-alpha-terrain-parity)
+            add_test(NAME renderer_legacy_terrain_atlas_parity_${api}
+                COMMAND renderer_gpu_lod_atlas_tests --legacy-terrain-atlas-parity)
+            set_tests_properties(renderer_native_terrain_parity_${api}
+                renderer_native_alpha_terrain_parity_${api} renderer_legacy_terrain_atlas_parity_${api}
+                PROPERTIES TIMEOUT 180 RUN_SERIAL TRUE LABELS "native_graphics"
+                ENVIRONMENT "BLACK_ENGINE_BACKEND=${api};BLACK_ENGINE_TERRAIN_PARITY_DUMP=")
+        endforeach()
     endif()
 
     add_executable(retirement_tests tests/retirement_tests.cpp)

@@ -482,6 +482,9 @@ public:
     Tier CapabilityTier() const noexcept override { return Tier::Crown; }
     std::string AdapterName() const override { return adapterName_; }
     bool IsVerifiedSoftwareAdapterV1() const noexcept override { return verifiedSoftwareAdapter_; }
+    std::uint32_t RasterSubpixelPrecisionBitsV1() const noexcept override {
+        return D3D12_SUBPIXEL_FRACTIONAL_BIT_COUNT;
+    }
     std::string_view ShaderLanguage() const noexcept override { return "hlsl"; }
     std::string LastError() const override { return lastError_; }
     bool SupportsBufferUpdates() const noexcept override { return true; }

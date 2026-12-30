@@ -969,6 +969,7 @@ struct Renderer::Impl {
     std::uint32_t directDrawCalls_ = 0;
     std::uint32_t classicBoundsCulled_=0;
     std::uint32_t blackHorizonLitDrawCalls_ = 0;
+    std::array<std::uint32_t,4> horizonMaterialFamilyDrawsV1_{};
     bool pbrWorkSkipActive_=false;
     std::uint32_t pbrWorkSkipDraws_=0;
     unsigned localLightMode_=0,localLightPreparedMode_=0,sunShadowMode_=0,sunShadowDraws_=0;
@@ -3999,6 +4000,9 @@ void main() {
         if(!std::isfinite(inversePx)||!std::isfinite(inversePy))
             return Fail("Shadow inverse projection is nonfinite");
         std::array<float,128> params{};
+        const auto rasterPrecisionBits=device->RasterSubpixelPrecisionBitsV1();
+        const float rasterHalfStep=rasterPrecisionBits>0&&rasterPrecisionBits<=24
+            ?std::ldexp(.5f,-int(rasterPrecisionBits)):0.f;
         if(sunClipmap_){
 
             if(!sunClipmapPlanHit_){
@@ -4014,6 +4018,7 @@ void main() {
             params[100]=inversePx;params[101]=inversePy;
             params[102]=projection.at(2,2);params[103]=projection.at(3,2);
             params[104]=viewportFactors[0];params[105]=viewportFactors[1];
+            params[106]=rasterHalfStep; // Existing reserved clipmap viewport component.
             for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[108+4*j+i]=inv.at(i,j);
         }else{
         params[0]=inversePx;params[1]=inversePy;
@@ -4022,6 +4027,7 @@ void main() {
         params[7]=float(kSunShadowSize);
         for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[8+4*j+i]=viewToShadow.at(i,j);
         for(unsigned j=0;j<3;++j)for(unsigned i=0;i<4;++i)params[20+4*j+i]=sunShadowMatrix_.at(i,j);
+        params[32]=rasterHalfStep; // Trailing float4, within original 256-byte classic allocation.
         }
         const auto bytes=sunClipmap_?sizeof(params):sizeof(float)*64;
         if(!sunShadowUniform_||std::memcmp(params.data(),sunShadowParams_.data(),bytes)!=0){
@@ -9378,7 +9384,7 @@ void main() {
                       << " renderedRev=" << renderedSceneRevision << std::endl;
         directDrawCalls_ = 0;
         classicBoundsCulled_=0;
-        blackHorizonLitDrawCalls_ = 0;pbrWorkSkipDraws_=0;localLightDraws_=0;localLightBuilds_=0;
+        blackHorizonLitDrawCalls_ = 0;horizonMaterialFamilyDrawsV1_.fill(0);pbrWorkSkipDraws_=0;localLightDraws_=0;localLightBuilds_=0;
         localLightAllocations_=localLightUploadRanges_=localLightTransforms_=0;localLightUploadBytes_=localLightPrepareNs_=0;
         instancedDrawCalls_ = 0;
         gpuIndirectDrawCalls_ = 0;
@@ -11479,6 +11485,7 @@ void main() {
                 if (emissiveNormalMappedDraw) {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
+                        ++horizonMaterialFamilyDrawsV1_[3];
                         ++blackHorizonLitDrawCalls_;
                         if(pbrWorkSkipActive_)++pbrWorkSkipDraws_;
                         if(localLightMode_&&localLightCount_)++localLightDraws_;
@@ -11525,6 +11532,7 @@ void main() {
                 } else if (emissiveDraw) {
                     horizon::GpuNormalMatrixV1 gpuNormal{};
                     if (horizon::PackNormalMatrixV1(batch.world,gpuNormal)) {
+                        ++horizonMaterialFamilyDrawsV1_[2];
                         ++blackHorizonLitDrawCalls_;
                         if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList,emissivePipeline);
@@ -11565,6 +11573,7 @@ void main() {
                 } else if (normalMappedDraw) {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
+                        ++horizonMaterialFamilyDrawsV1_[1];
                         ++blackHorizonLitDrawCalls_;
                         if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList,normalMappedPipeline);
@@ -11607,6 +11616,7 @@ void main() {
                 } else if (texturedDraw) {
                     horizon::GpuNormalMatrixV1 gpuNormal{};
                     if (horizon::PackNormalMatrixV1(batch.world, gpuNormal)) {
+                        ++horizonMaterialFamilyDrawsV1_[0];
                         ++blackHorizonLitDrawCalls_;
                         if(localLightMode_&&localLightCount_)++localLightDraws_;
                         device->SetPipeline(commandList, texturedPipeline);
@@ -12587,6 +12597,7 @@ void main() {
         frameDiagnostics_.directDrawCalls = directDrawCalls_;
         frameDiagnostics_.blackHorizonClassicEnabled = blackHorizonClassicEnabled;
         frameDiagnostics_.blackHorizonLitDrawCalls = blackHorizonLitDrawCalls_;
+        frameDiagnostics_.horizonMaterialFamilyDrawsV1=horizonMaterialFamilyDrawsV1_;
         frameDiagnostics_.pbrWorkSkipDraws=pbrWorkSkipDraws_;
         frameDiagnostics_.localLightDraws=localLightDraws_;
         frameDiagnostics_.localLightGridBuilds=localLightBuilds_;
@@ -12597,6 +12608,7 @@ void main() {
         frameDiagnostics_.editorShadowBufferReusesV1=editorShadowBufferReuses_;
         frameDiagnostics_.sunShadowSubmittedTriangles=sunShadowSubmittedTriangles_;
         frameDiagnostics_.sunShadowMode=sunShadowMode_;
+        frameDiagnostics_.sunShadowRasterSubpixelBitsV1=device->RasterSubpixelPrecisionBitsV1();
         frameDiagnostics_.sunClipmapEnabled=sunClipmap_;
         frameDiagnostics_.sunClipmapPagesDrawn=sunClipmapPagesDrawn_;
         const auto& diagnosticPlan=sunClipmapCache_?sunClipmapCommittedPlan_:sunClipmapPlan_;

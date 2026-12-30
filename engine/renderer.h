@@ -126,9 +126,11 @@ struct RendererDiagnostics {
     std::uint64_t weatherCacheBakeDiscardCount = 0;
     bool blackHorizonClassicEnabled = false;
     std::uint32_t blackHorizonLitDrawCalls = 0;
+    std::array<std::uint32_t,4> horizonMaterialFamilyDrawsV1{}; // textured, normal, emissive, extended PBR
     std::uint32_t pbrWorkSkipDraws=0;
     std::uint32_t localLightDraws=0,localLightGridBuilds=0,localLightCount=0;
     std::uint32_t sunShadowDraws=0,sunShadowMode=0;
+    std::uint32_t sunShadowRasterSubpixelBitsV1=0;
     std::uint64_t editorShadowMatrixWritesV1=0,editorShadowMatrixReusesV1=0,editorShadowBufferReusesV1=0;
     // Submitted indexed triangles, including repeats across shadow pages.
     std::uint64_t sunShadowSubmittedTriangles=0;

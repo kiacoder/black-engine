@@ -490,11 +490,11 @@
     "engine/shaders/black_horizon_gi_fast_receiver_sources.h": "438719c1be10cc72b3c7373888f42520e30912fd1a0a13448b448188ed095d69",
     "engine/shaders/black_horizon_gi_fast_transport.comp": "ab843f52a1c2bae0dc2a11b31f776706257aafc4dd62efd7ed140c74a981710d",
     "engine/shaders/black_horizon_gi_fast_transport_comp.spv": "0ed8638b3dfeb88ef2f67c2319646940f93430915511ef8678ab1c9fa264ed6c",
-    "engine/shaders/black_horizon_gi_floor_live_sources.h": "9323241c143ee00d3df0b59c5246ae2ea8b44242f2ccce001d719d2623ab9615",
-    "engine/shaders/black_horizon_gi_floor_normal.frag": "3cfebfe32041cd9ba99d8407518252d45675848452c5040f1773488d536f5648",
-    "engine/shaders/black_horizon_gi_floor_normal_frag.spv": "fa899b86f60931af1d34d0592bfafbd429807e0063e297d971efc9944677f4fe",
-    "engine/shaders/black_horizon_gi_floor_pbr.frag": "a60c9026a0bd07bf2cfe951e4c52dabd4ed1925a66b24f7b93e710367ac51483",
-    "engine/shaders/black_horizon_gi_floor_pbr_frag.spv": "f9accbff32ea60bddd6218fc310551f1213bf19636a0a1a2f578051ada335305",
+    "engine/shaders/black_horizon_gi_floor_live_sources.h": "5d3f12a75ffbef0f5cf1d69172ca373734707a1df23a60e99513f939a5754c9d",
+    "engine/shaders/black_horizon_gi_floor_normal.frag": "2fb85aaa4fdd45ecb18776f57bf4f005c1ae27b99bf546a78a3034f36f3ec797",
+    "engine/shaders/black_horizon_gi_floor_normal_frag.spv": "fa7983315174bc0d6c37bc2291847fd826820370615b67d8f23c1c389b7ae301",
+    "engine/shaders/black_horizon_gi_floor_pbr.frag": "c2a1f8b6a2e3ef6a39cd8dcd416001f12bd58702e286e27c7529c7d4afe421c9",
+    "engine/shaders/black_horizon_gi_floor_pbr_frag.spv": "4d7293a1aa170e7d6b85f39316495fa7b805007683cd55da412651703fcc5576",
     "engine/shaders/black_horizon_gi_hybrid.comp": "b1e143f12c801210ca81fc4056429949772700c5b75f8c49059e562a74fd6ef0",
     "engine/shaders/black_horizon_gi_hybrid_comp.spv": "49a6c9f01ce2c556de58c6b0a2c5233f30f2b08addf4ccaa8c3c9e8ec769a077",
     "engine/shaders/black_horizon_gi_hybrid_sources.h": "5b03f69a7b9c086586ec9fa9da174281e735308e04685406785beb71ddf58a95",
@@ -510,15 +510,15 @@
     "engine/shaders/black_horizon_gi_receiver.comp": "15241c2515b48514b5f736064b20221103b454888421249cf23e779408bdcd36",
     "engine/shaders/black_horizon_gi_receiver_comp.spv": "0607c1dd7dbb102a42a1214bea16b4132c04f4aeacdbe7325d2c2ad47fea910b",
     "engine/shaders/black_horizon_gi_receiver_sources.h": "09b4390105047eac2ea875dd59c74217f2e7678c5435381b43beb76aa715a01b",
-    "engine/shaders/black_horizon_gi_room_emissive.frag": "52375cddd2e71174d77e1a60a7403c7b8a45ca9156573cf9f991a78c3098f3c5",
-    "engine/shaders/black_horizon_gi_room_emissive_frag.spv": "c168def14a375091a6d0bac3989d0199465d56a98a70f8702fa7c8edb48261d7",
-    "engine/shaders/black_horizon_gi_room_live_sources.h": "014113efffa77331f4be8a08715a760d6646cea1c3ad3e4b365dbdf86a553d88",
-    "engine/shaders/black_horizon_gi_room_normal.frag": "af4ac0932b9e853ca78a7380cf1e05831e29d1994f2ce0b8a3f1e66d575f9a8b",
-    "engine/shaders/black_horizon_gi_room_normal_frag.spv": "196856905ce0c99776b2875373f07e64c2c3df84a875dabd470aef378dc05936",
-    "engine/shaders/black_horizon_gi_room_pbr.frag": "dde77f6d6aeb837a593d211a363f29cd580d4014966499bcf687f54c724d83af",
-    "engine/shaders/black_horizon_gi_room_pbr_frag.spv": "d1dd95ca1cd1d69ec2d048895b9c365a8f419e77708df277afd639b29df70ed1",
-    "engine/shaders/black_horizon_gi_room_textured.frag": "4b3535cb8e678a0d29ffd9a5774c35432d3fddf8118dfb6558833c47b1ca2bc8",
-    "engine/shaders/black_horizon_gi_room_textured_frag.spv": "673d6603c195f6bb71dd13ce52ba83f9cc94d0394291c325254103013683ee38",
+    "engine/shaders/black_horizon_gi_room_emissive.frag": "9add19cee5a00a8296d02cb85894ac6e6f3ef923f44986cf0a967d4eb68caad9",
+    "engine/shaders/black_horizon_gi_room_emissive_frag.spv": "239e1304269db7675ca0016a60d879193be5c5b14b5bfef6d358541eb9266fe3",
+    "engine/shaders/black_horizon_gi_room_live_sources.h": "ab4d3111e964d9bca27c65254a05b302ca1047458c224e3be48e0ddb1a5613f6",
+    "engine/shaders/black_horizon_gi_room_normal.frag": "8172e389d917115c9696e5a9b4f6bb7f2567b13c48848fffd35a4a210bd5867e",
+    "engine/shaders/black_horizon_gi_room_normal_frag.spv": "c310da93e64bac9f804988c912b608807a61830967e97d98e4f2c1ba954a2612",
+    "engine/shaders/black_horizon_gi_room_pbr.frag": "01fdb0207036f1bd3fe0dc9a695cfcef6ae9d7f552fbc9d43af38fd66e51ef08",
+    "engine/shaders/black_horizon_gi_room_pbr_frag.spv": "f8853ca6f4827c9adb520483e0d4bdd6839f489c60037f87d68a46d784790b7d",
+    "engine/shaders/black_horizon_gi_room_textured.frag": "23287e396f30e2e1472ce671cafade1136e2e9d58af98ff46cb523ebec143c6c",
+    "engine/shaders/black_horizon_gi_room_textured_frag.spv": "25a183c51073402fa2897f9074f8c65131d9af71536c9c60a3cec2b3957f25f6",
     "engine/shaders/black_horizon_gi_surface.frag": "4a4dd24aa340dfb859ece01a0ea46dc4f5ba10476edafc3ceea76c887c2344e5",
     "engine/shaders/black_horizon_gi_surface_frag.spv": "972fd2e52e9a854bf3453198788a9a838896b361692648745722e87a44f8dbb3",
     "engine/shaders/black_horizon_gi_surface_sources.h": "e54b57c1602bc9c028d6cd09f27c773f03f509b3a4eb35f45926b272d6ecdf33",
@@ -551,55 +551,55 @@
     "engine/shaders/black_horizon_gi_visibility_selective_comp.spv": "34eba33489451c36eb32f4f4196d323597967a00369c5e9c3df057029591aa0f",
     "engine/shaders/black_horizon_gi_visibility_selective_sources.h": "477f8b587679a173a413c240868d0e97ddd4b89db407ee9b9040efa991d6b345",
     "engine/shaders/black_horizon_gi_visibility_sources.h": "6505feccc4b4c7d0f182a85c66baf002748efc24d5ab7d9cbf95f7668934e02d",
-    "engine/shaders/black_horizon_gi_world_emissive.frag": "ea819bc4923fe80f7843a4d328e4939491ced8b89e323b75d91ef3c0487c4616",
-    "engine/shaders/black_horizon_gi_world_emissive_candidates.frag": "117a2bb2379fee725c0db65660c15ad21dd784e8f0f2c0c5f73947b98a7fd68f",
-    "engine/shaders/black_horizon_gi_world_emissive_candidates_frag.spv": "d780e3ce6daa3d3e83872608ecc3a494fe4b205393c732191d2740e38f6a456f",
-    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection.frag": "856bd87569a915fdee894297421a2597d045a0221cc44520f0ba505f3f9242a9",
-    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection_frag.spv": "3930fd0a9d80c26a1c61bc7a7e263aea24d0dd789b2181cb20f32700dc3d9449",
-    "engine/shaders/black_horizon_gi_world_emissive_frag.spv": "2bf10afd0c388139f4268bc0380564f4c914e62b621e033d4fa831fd0f6a89cd",
-    "engine/shaders/black_horizon_gi_world_emissive_no_reflection.frag": "d91a921ee63f572be586a3a33ccf604c6f239246ba5c537cad48306e931f555a",
-    "engine/shaders/black_horizon_gi_world_emissive_no_reflection_frag.spv": "daa79e5f50b5b654be46a9aecd6ae477c1ff40ff924afe01de343642c0cb7eea",
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra.frag": "97b61f5fa77f9748c6ce1b0347e5932537a98bf033538749e66e82d10e80fc9f",
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra_frag.spv": "6785d4c45f26f604250a94841fd7ec5d3a3099572e4401da821292c93711648c",
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection.frag": "06efea518ecf57038ba984043d1f9bb44a9ebfb1d78b1fdd2011d73a89468cd0",
-    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.spv": "7d2e861a0dcb817bc916d065ead9d3e151bd69ca9b6d628f8c64ec642e9ffb26",
-    "engine/shaders/black_horizon_gi_world_normal.frag": "a644a25aad3507cb1b65bd9d9410801318d6bca1c3c460bbbd4b91d0c7a57e1a",
-    "engine/shaders/black_horizon_gi_world_normal_candidates.frag": "909c3c6b02b015896bd0de357405d55c4d9fb404ca84bfbcb3ed859c91922f4c",
-    "engine/shaders/black_horizon_gi_world_normal_candidates_frag.spv": "283e5680a855296dfbfa0a21e4c194d06878907a05994b62edc1bbed3f6f3628",
-    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection.frag": "594d503e457b5643f42e72f52006640764b28d67eed081470e56b48c3c7de815",
-    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection_frag.spv": "ea23211a743f0d39626e619fbc7d477603745539ea77e59696fbf3b6fd9902af",
-    "engine/shaders/black_horizon_gi_world_normal_frag.spv": "5c91fa4b5dc6ee9efb09889e659d286d6e25fea00b383b503305b2dc3cfdd291",
-    "engine/shaders/black_horizon_gi_world_normal_no_reflection.frag": "d9fefb4e013e8f72e775216b4d9a0622d5c570d7dfdab4817074da05c838d889",
-    "engine/shaders/black_horizon_gi_world_normal_no_reflection_frag.spv": "3545b00022e77ff881c873105a7c926c78b1a43710f51ece8244ca265053deda",
-    "engine/shaders/black_horizon_gi_world_normal_penumbra.frag": "051e568ea92974b799f8b0d94028f4cbd798d3e8865482ddeac11bb4c9cd36f5",
-    "engine/shaders/black_horizon_gi_world_normal_penumbra_frag.spv": "4d326b9ddfe5b1c9a91b97048bcfea83b6ad7ec21e72c679ccc8fc0b4665dbf7",
-    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection.frag": "678c47e95f74a5cc2a4aeb9ae748056b0afc67b2fb98aeb088e7acfece4884a6",
-    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection_frag.spv": "4d92b41781ed13b5395b49eccfbd2da36570d797c592b31c06e8690461c16f16",
-    "engine/shaders/black_horizon_gi_world_pbr.frag": "6a66b4e831022ac646f010a2e1026d3c78e2cca142b58fb6e22915e68dc1ae44",
-    "engine/shaders/black_horizon_gi_world_pbr_candidates.frag": "005e575a99f06aecabe366a529eeb8813b945e2f1c54ad0f19a03bf07445f5e9",
-    "engine/shaders/black_horizon_gi_world_pbr_candidates_frag.spv": "f7a3e9f221a0962ed438bab569ec350b176083beca6096bb07ecdc7f825c2a88",
-    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection.frag": "e453069751247085fafcf14c19374cab53083927e3425ecc548c1bdf03f591bf",
-    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection_frag.spv": "81e946e486dde52b8a9228ebc06e817ca1aa5145ee5a6156c5665c15969f8f08",
-    "engine/shaders/black_horizon_gi_world_pbr_frag.spv": "6c79dbeac2701592fcdbe3c0a18a4b38e72351b80493b912e25beb9a2cdb9773",
-    "engine/shaders/black_horizon_gi_world_pbr_no_reflection.frag": "994b7d23fe486dfe40fe3325bfb4c31698417fd9dd4c49fcfc6f79cb011eec23",
-    "engine/shaders/black_horizon_gi_world_pbr_no_reflection_frag.spv": "6159c76498e2dfdaca44a2040afb439f9b315a314dd9783d255b3aa332e4d935",
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra.frag": "47d1dca1d2d575b87190b03b84a7141d70539d0646b52476ab29b0b39bd17eff",
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra_frag.spv": "22a386bee4ed5a7c9ec76df873dd29e8d755815ea143306b2fe6d894c0ce2472",
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection.frag": "4044e2c647072aa1d9098049ce217c5d96e0e2a7d7971857258fa4a66c714a58",
-    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.spv": "6374da993529ea092ffb53eedc417b8e416fc80a2a8a8454a938e2d4363e29ef",
-    "engine/shaders/black_horizon_gi_world_sources.h": "499ef52e249e3f8c7ef30fc816a378201063857e78b58eccfb8504d0f24f09b0",
-    "engine/shaders/black_horizon_gi_world_textured.frag": "2b485342c64cd032da2168f1e2c1cce52800f6a7b6882c90c2e3c8e0eef2ff92",
-    "engine/shaders/black_horizon_gi_world_textured_candidates.frag": "cb9c2c1c323f483bf4cf82084c98eb5ce0d7dd5acd05c6b27f9ed4aac806f8a9",
-    "engine/shaders/black_horizon_gi_world_textured_candidates_frag.spv": "371b8f19efb163e3dd89718b5fa22c44801e5a65789826abaacdd954442df49b",
-    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection.frag": "a72006abc779456424b4247f817e60d562b9ff83590b82dab1ba89693a1826c0",
-    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection_frag.spv": "5d0888b2b6d875ae4dcfed89d643708c896bf3a9fa6a4b2ef40960857a2c6243",
-    "engine/shaders/black_horizon_gi_world_textured_frag.spv": "17a80128e5b29f300d120a397954fe6514d4fde7864590b99aabd18b31036a3d",
-    "engine/shaders/black_horizon_gi_world_textured_no_reflection.frag": "6a7416c3177c8074fdc67f4095f8c6afa2dceb7e4551d071fab8f7afdbe57b62",
-    "engine/shaders/black_horizon_gi_world_textured_no_reflection_frag.spv": "b889c1bf3a55971e73724bba8ed649c066d52cc599f30fcb75003678d16e936b",
-    "engine/shaders/black_horizon_gi_world_textured_penumbra.frag": "8c8be97480375897e13d002764783e413d6659469eb2e1a2ab672e1de63dc907",
-    "engine/shaders/black_horizon_gi_world_textured_penumbra_frag.spv": "ef4d736f942cc78fbfeab7a07035e77e3c864a1253a83516d7d6ab9f3395f660",
-    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection.frag": "2dcbb341e4cf8df7dc40d1bce0cc40a2444907bdfd926a01818d0451185b7d8e",
-    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection_frag.spv": "d545245653f8404b1757eb97cf448986483802f965a31276841d4c661e27dba2",
+    "engine/shaders/black_horizon_gi_world_emissive.frag": "517d58da4323ce65fe970f6284ccfaebf9e469490b948655252b2bd5746aaa51",
+    "engine/shaders/black_horizon_gi_world_emissive_candidates.frag": "b9f24d88f59183459c2ffe51cc342931a56eb3ff93e2829594b8b56bbcbe393c",
+    "engine/shaders/black_horizon_gi_world_emissive_candidates_frag.spv": "36f2abadfedf3244dcbc604e033e66d9e83f68507849a4bdf7913c76db41f780",
+    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection.frag": "822cbe82a6bd0df1d8309ac748d6ebad92be04ede7de2839225d2e7cf3e8807c",
+    "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection_frag.spv": "519ec179a4d8a3260b8e56c5d7eaa92f59ad9538c0be26dba4dc5a0e2c4ff304",
+    "engine/shaders/black_horizon_gi_world_emissive_frag.spv": "5c4e72da886601c09cfa8e504a30128c6899f9ce737bb205b15c04e490fe462d",
+    "engine/shaders/black_horizon_gi_world_emissive_no_reflection.frag": "0f4db8b459cdfed4cc8c9b887fc91fd00ffb57b3b1069cedde6016f09919b01d",
+    "engine/shaders/black_horizon_gi_world_emissive_no_reflection_frag.spv": "bc4509fafd50afc0d8edbe386b628e00df4ec50e0463698ea652d14d2be9d4e8",
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra.frag": "ca8f6f401cfc21f76a5a90c7abe87cd8445d1e3394021a70f02a64bef9a45666",
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra_frag.spv": "f6838c8ad06ed9d2e4b1f243c35b530cda4f2448c9d87f69c4281e2858f6626d",
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection.frag": "abdc8664191811a33de6667959d5ef6677b1bacbff0e791f148b873bd14070f0",
+    "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.spv": "ecfe3e6cc81db6a5c3fc947021be156b8c6b08427ac92b0ed91568f5a86a0719",
+    "engine/shaders/black_horizon_gi_world_normal.frag": "48ede3d0738197f98b2db5b1e2202025656593cba4c47dd0bb7d6ecdb5cffcad",
+    "engine/shaders/black_horizon_gi_world_normal_candidates.frag": "93164d2c91702d60573a1d3f4cfc50ec5071aece08b6550690feaa1badb3af4a",
+    "engine/shaders/black_horizon_gi_world_normal_candidates_frag.spv": "aa7dd1fdfbd98e004c1ee052d22aca332ccb0687b1d03797a6642edc2ff77c37",
+    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection.frag": "ef2058ecd28d956d0534b485ce1f14af6f238cc915b1fcc14fefec61349cf4d0",
+    "engine/shaders/black_horizon_gi_world_normal_candidates_reflection_frag.spv": "39300aefdf83763c480e6a3abafdfc292e75c899c7ebe862408f9afd4a291771",
+    "engine/shaders/black_horizon_gi_world_normal_frag.spv": "4384c76ad3f132206e5ff2d192f8e74f00752712de6e6b7d8ee3ac6bcf314456",
+    "engine/shaders/black_horizon_gi_world_normal_no_reflection.frag": "f3eeeb332a67b30408e63da9ebe742328d67d8ab904962bb253cbf36f046fb38",
+    "engine/shaders/black_horizon_gi_world_normal_no_reflection_frag.spv": "498d2a7f8584d903eddf8790f6d5e7fed39e359290d7a97018a665d1507c0546",
+    "engine/shaders/black_horizon_gi_world_normal_penumbra.frag": "806f1e6200b59a148b75c0cc0f438906cc8395bae6a12df5a10cdf28450cc5a2",
+    "engine/shaders/black_horizon_gi_world_normal_penumbra_frag.spv": "7a73f2486dba7ce46c67ad9b1edea18b29823a3f1661d37f33e6cefd3211ac26",
+    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection.frag": "8bfbcf7844a47f4969e0d9a0926c3ce774a8d3e4f85fbea3b52f5d35798215da",
+    "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection_frag.spv": "7b571af73fed78d5121c72a62b94bbd0436129934b0b734121457a75fcc1b1f3",
+    "engine/shaders/black_horizon_gi_world_pbr.frag": "9dbf23f2690410fde273497be26dbf3326d04db7bfad34267e989b21ff6fb685",
+    "engine/shaders/black_horizon_gi_world_pbr_candidates.frag": "93da3661fcc19ee3093ada2262cd0ac955373e10d9fa47ff23788d5ff1f7a892",
+    "engine/shaders/black_horizon_gi_world_pbr_candidates_frag.spv": "605c6a55aba3393de21cff040cf805eee86bf36537e7b61149568408774fbd6c",
+    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection.frag": "be58ff0e20cbd016af12abac307ca544b670d661b4aff4fcf2dcecc7d98fd662",
+    "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection_frag.spv": "2152728bae96cb26a62d5a727822da5947be8cd7b515ba1d8f532d74c43823c6",
+    "engine/shaders/black_horizon_gi_world_pbr_frag.spv": "8dd3fddfa87622ea787a793b85e1c2a335c65b5eaa0b31cf9facbbf53f621ad8",
+    "engine/shaders/black_horizon_gi_world_pbr_no_reflection.frag": "5dc3a8c92205b58bc905100af3f70931f2f9a74e0f93e76146f5b731caa4e7a3",
+    "engine/shaders/black_horizon_gi_world_pbr_no_reflection_frag.spv": "2621ebf63af0e506f1fdac240a5a7fc8b4f4310349dc2282fe153aae83eff47d",
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra.frag": "87ca4afe185ad893fff7aa149f730a263c10ea0c918fe4464d07157cfdfece43",
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra_frag.spv": "5c8a4f58259d1fe9fce8ac367cff1e00dba21fd0e835465952204b39f452f255",
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection.frag": "a4d8e3c4079cfd4d1b98e1bb9753c83cd715d92b3b80d057c8e2cd9bde2a4ad6",
+    "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.spv": "534ee640253d525d30b50584000342ae09179b727c4d6bd41b56be5fb1a01689",
+    "engine/shaders/black_horizon_gi_world_sources.h": "4cf0d78b170b31f9c162612a5a28cb8854310f7ca3bcfde02df93d0b6d6b1f9f",
+    "engine/shaders/black_horizon_gi_world_textured.frag": "205b7a6729d9609b872a12da66d40065f5fd17f5f3b967ddb122845d40892409",
+    "engine/shaders/black_horizon_gi_world_textured_candidates.frag": "3c247fdfba735426cbec4e2fda7aa4d6210b4ccbbd79c54ff558eacc17886603",
+    "engine/shaders/black_horizon_gi_world_textured_candidates_frag.spv": "95bb910981745ebe2cb98adf9c1375ef5531f602bfbe67c67c1d70b57cda6171",
+    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection.frag": "7f0ec961184f594285ce8752eaa60fb02ec7b43cc2548fb3ee825d1754759062",
+    "engine/shaders/black_horizon_gi_world_textured_candidates_reflection_frag.spv": "6004e0f46ed32121e549043cee4a3086c6def284fca6a08e240f658398fc9188",
+    "engine/shaders/black_horizon_gi_world_textured_frag.spv": "2d0eb37eca0d504a199bea2934d6087b1c6977690988ac0e3dc47563dfdc13a7",
+    "engine/shaders/black_horizon_gi_world_textured_no_reflection.frag": "3cc24016270219d5aa6bc8e1bbf8b20b05131148646625fd252982375ba85b7c",
+    "engine/shaders/black_horizon_gi_world_textured_no_reflection_frag.spv": "a5c2c3128c9004caea98a4831dd3d97df9b8d728d6877cbfee9536992c4865ec",
+    "engine/shaders/black_horizon_gi_world_textured_penumbra.frag": "9f29f65a509c81e3e67ce0ebbf978f0c41bd5b156c99145b577cf069652c06e3",
+    "engine/shaders/black_horizon_gi_world_textured_penumbra_frag.spv": "effbf418721feac9a6ce8ecb5c8f92042c2158bb9cdd8736635ce6659771e283",
+    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection.frag": "601b1be34f466d8837583c97397eda3bd906397ebd1b559e15bad0b1fef04757",
+    "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection_frag.spv": "d14977c4797d11ce2e217019dfb64a5c41963eaf6a625833e47613eced76e1ae",
     "engine/shaders/black_horizon_gi_world_two_bounce.comp": "ffaa898ec3b535ca208ed643893e7b7a7c8e81e3c09f9900f605f623f129da6e",
     "engine/shaders/black_horizon_gi_world_two_bounce_comp.spv": "bb6e1c65ec7f2bb07f25eacf7d3867eb8b1d7d2d2fea707cc3dc3868c37f2c86",
     "engine/shaders/black_horizon_hdr_radiance.frag": "c7851741c0cf3dab801cde4eb3f180323a8d01582c1e04abeba76614f09c595c",
@@ -627,15 +627,15 @@
     "engine/shaders/black_horizon_local_light_textured_frag.spv": "e5f40501f51abe20433b8941f05e2d49685e38e2207040b0707a881335770e3c",
     "engine/shaders/black_horizon_local_light_transform.comp": "ad2c8f8a9eb9e6ab39cf224c7474e3c354156826e9201b1e0b81cce8b43ba481",
     "engine/shaders/black_horizon_local_light_transform_comp.spv": "2df7c93f529b167c9d566007735f711f1cf17a6d8bd3cf4c6b7b3d44078c6735",
-    "engine/shaders/black_horizon_local_shadow_emissive.frag": "daf7cd1411e6eed81d1e07f678142e0a17629c4fe8bf9eae5e281f440df9b798",
-    "engine/shaders/black_horizon_local_shadow_emissive_frag.spv": "1622b86d54739de69e6043339000304adb773bb89cb603d4d34293d2afb3d327",
-    "engine/shaders/black_horizon_local_shadow_live_sources.h": "8c40924c6f3d9712791a18c19ce6206b68bd8051e8d1193b99c629c6b6a6a2fa",
-    "engine/shaders/black_horizon_local_shadow_normal.frag": "a43fa2bd08e6f6e40da534b8fcf7f5856209771fa238e8751fed5b4754003b9a",
-    "engine/shaders/black_horizon_local_shadow_normal_frag.spv": "3b8ea1f2ecb9d7bbfe221a05a01180965483ecce943538414caf6ab4f86cc990",
-    "engine/shaders/black_horizon_local_shadow_pbr.frag": "414a794c4239b0ae6c929c85a93728b3a53132b9c7c2e064a0051a73661d0e04",
-    "engine/shaders/black_horizon_local_shadow_pbr_frag.spv": "6055987da4925c852551716acb48be5d9dcabcd019c5d8b6ca8faa25b0a72218",
-    "engine/shaders/black_horizon_local_shadow_textured.frag": "006397cf652b74a93eac052ca77afabe12d42cff484bc2ce712427ba6a23fdb3",
-    "engine/shaders/black_horizon_local_shadow_textured_frag.spv": "c2699b0b598c888f4e8f9a0eef5a28750adc810a37bed097de421a55099cde91",
+    "engine/shaders/black_horizon_local_shadow_emissive.frag": "f5857c12b87ef17b698fda7faf555d19b5e0b4e40a17d551c26a4a676d7506dc",
+    "engine/shaders/black_horizon_local_shadow_emissive_frag.spv": "105d3e718be98834b8fcc3f83cc87a8ef2cf3debc7a844534aab73f2a21b5a84",
+    "engine/shaders/black_horizon_local_shadow_live_sources.h": "cd4f21738bd301450501c538a36b263aa643231d8592f8cba3a913b6b9423931",
+    "engine/shaders/black_horizon_local_shadow_normal.frag": "f0cb3496cc2410fe97868cbacae6d107e90fc6355c8ee308be836be24741795c",
+    "engine/shaders/black_horizon_local_shadow_normal_frag.spv": "82ffdeaebae7355ad56dd958e3ce1d876b211a97497628a67ea5c9d846280b19",
+    "engine/shaders/black_horizon_local_shadow_pbr.frag": "2c3f24d9d8bf923879dfb4bd4ba52b08fc6a17e013be55fd85b6fc01340d8c8e",
+    "engine/shaders/black_horizon_local_shadow_pbr_frag.spv": "fee563e2d0ce1bda897ade52ead19baca5e00a5a35f7005daca925c517f79cbd",
+    "engine/shaders/black_horizon_local_shadow_textured.frag": "7b228a6162dcdf0d9ff217135a331a2ff664378fafc8965213f69dfdf5990f54",
+    "engine/shaders/black_horizon_local_shadow_textured_frag.spv": "bc58cd904badbf3d0fdf271d94c9b933ecfb0a8bae83eb786c56a0bebc494a7a",
     "engine/shaders/black_horizon_material.frag": "f114a384efd412ad5fd821f952e963be5fcdc858a579954acacd9aafd90e589d",
     "engine/shaders/black_horizon_material_frag.spv": "3deff07adcc0f72d3f53168ac1050c978b488ca24e377d73afa08378d4b2e964",
     "engine/shaders/black_horizon_material_sources.h": "851d6d6d79d23a0519d6e060dd8062c31b0a58e7bc3ff9bc7ed6ef7a9844f572",
@@ -652,7 +652,7 @@
     "engine/shaders/black_horizon_normal_mapped_pbr.frag": "2e08e20b98dd9a297692b34f635ee8aa2a99050aad2fb85682e193137c3b0ec2",
     "engine/shaders/black_horizon_normal_mapped_pbr.vert": "0bafd8f83016bdcf23f2fb9b295ee264c4509ca82bf57ed56bd68db056e90299",
     "engine/shaders/black_horizon_normal_mapped_pbr_frag.spv": "6d31ca8607b7ba1f0cfce40773c5a653317944cb92e95cb8a21bb2012f8f01b2",
-    "engine/shaders/black_horizon_normal_mapped_pbr_sources.h": "8cc12bfa90bddf1f5edde8a831dbb42c2892632145da22515572b33b21f36c5d",
+    "engine/shaders/black_horizon_normal_mapped_pbr_sources.h": "aa0a8c8295a0bd97a9b6c1ca5a0b07c6eed41b22915b6ef4157cfbf048b897bd",
     "engine/shaders/black_horizon_normal_mapped_pbr_vert.spv": "0e0296cebfcd8d23a850fe89426d2b62ae928b8a03d2f3d90c31422dd43534ad",
     "engine/shaders/black_horizon_normal_vert.spv": "9800dc299b21a8f8123ecb2671a7acfc39a8a5f468d18412891be0742ee9639c",
     "engine/shaders/black_horizon_pbr_work_skip.frag": "c7de254da7b0d5bcc8076079dd306b6d1a99aaf7e2ff24274643b139467919bb",
@@ -690,23 +690,23 @@
     "engine/shaders/black_horizon_shadow_page_vertex_vert.spv": "bc931321368f8f206f036ec6a5b908508c41f73c02512d8ce7353079cb4834fe",
     "engine/shaders/black_horizon_shadow_receiver_pixel.frag": "da75895f1ec2a0a8ff965f706f81eaf63b826215f4c2654eb1e2a1adc2e58f51",
     "engine/shaders/black_horizon_shadow_receiver_pixel_frag.spv": "49b83407335539d1329aa9dd46a225e27d870bc1c006f8485786609e67400273",
-    "engine/shaders/black_horizon_shadow_sources.h": "7d1ea54e170a596d5b8462d383c370344ed4182cff6fffaa4457cc36a401c6a4",
-    "engine/shaders/black_horizon_sun_clipmap_emissive.frag": "bf94a00305fa2e99a391b71188f34a3c9734ca9697eb77effc9d1d4c56a2816d",
-    "engine/shaders/black_horizon_sun_clipmap_emissive_frag.spv": "0b50155b8496a7aa5d5a4afeb78b002af1b125e0919c3b586d32099cf5eeba8d",
-    "engine/shaders/black_horizon_sun_clipmap_normal.frag": "f4e7078cd7a05dddef5d8575aedcf50fd4cc3bf4028ef89c828d55e02ce858ca",
-    "engine/shaders/black_horizon_sun_clipmap_normal_frag.spv": "1532c198abc831faec71b425be6826a3ccbf6d46189255e21c72e7ea533d914f",
-    "engine/shaders/black_horizon_sun_clipmap_pbr.frag": "7e234ffc9629d8235e1cf28c85d3e413ba613dc7059cf2f5513946894e7557d4",
-    "engine/shaders/black_horizon_sun_clipmap_pbr_frag.spv": "e85f88d5b6bce0648aa5c10e081d2db3540d774425034675b888ea28c04448f7",
-    "engine/shaders/black_horizon_sun_clipmap_textured.frag": "2afcde5c3dd8e4a590cbc32dccc4dc5becb4f0972f7bd34a39912ab7d2e801ef",
-    "engine/shaders/black_horizon_sun_clipmap_textured_frag.spv": "523aacae64bcddaaf342c89dd918196a0ecbb1297c6d12f425f957ad28f8c16c",
-    "engine/shaders/black_horizon_sun_shadow_emissive.frag": "131bdb27d5499cf7dc68e42157272604c118519d620562df50526b14d1f0ac63",
-    "engine/shaders/black_horizon_sun_shadow_emissive_frag.spv": "0edd4f347fd2301351c87df254771c4703e03d71fac295f795a993240093ebb1",
-    "engine/shaders/black_horizon_sun_shadow_normal.frag": "8269bc3bca650d69c90fdd0f2ea893db9b97a44e984409d94be0ff15823d8810",
-    "engine/shaders/black_horizon_sun_shadow_normal_frag.spv": "5f0b55204e4d1299c96b3b61cac1997640e1c6a3bbf3aee35a1f8e93ff272508",
-    "engine/shaders/black_horizon_sun_shadow_pbr.frag": "9692fd4c7dc6db7cba79c389696fe08b0f579c016cdb3b099320d45c2d437154",
-    "engine/shaders/black_horizon_sun_shadow_pbr_frag.spv": "0ddbffba1cd0888519ccf3686944e2c5135dd49893fc5f6f1dd11f2ff7f59741",
-    "engine/shaders/black_horizon_sun_shadow_textured.frag": "dea79dd1959bed5a6bd8d8a2fe1d5d7a6caf743c469b79fa377072f2a1357a83",
-    "engine/shaders/black_horizon_sun_shadow_textured_frag.spv": "10071b39273b88594ddea6660da06fc9781f48043169e71c4177bde6cdc7d3e4",
+    "engine/shaders/black_horizon_shadow_sources.h": "b56548dd0ae8367bc9d0b3f95018678e3c61a7aaa0b0df3054d0c2e5e119a7c0",
+    "engine/shaders/black_horizon_sun_clipmap_emissive.frag": "2800964fa910bb271a62bf0e391cb2001f527853aa7d990ccef42fb3c883bd36",
+    "engine/shaders/black_horizon_sun_clipmap_emissive_frag.spv": "f926803e926e93391bbf89b6c054938ef685b670ef8af532f34348b8ea365cf9",
+    "engine/shaders/black_horizon_sun_clipmap_normal.frag": "d0dc5d1f463ada4d4827a0b95704661716464e407ff0f735d757bfe6768af3f1",
+    "engine/shaders/black_horizon_sun_clipmap_normal_frag.spv": "1137fa0a29bc41f4a0ed4c14958ab1b5f33f4effcc3720e1baf733d1d88f43f4",
+    "engine/shaders/black_horizon_sun_clipmap_pbr.frag": "be6ba99df680e8c7f8d65d83b3c5d8e59abb4030e8963beaa211bfc50f08f9df",
+    "engine/shaders/black_horizon_sun_clipmap_pbr_frag.spv": "94982bf0116b09b3fb7b5278875fdfeef2135112db538dd43737dd24c5b646a2",
+    "engine/shaders/black_horizon_sun_clipmap_textured.frag": "85a2d4c5fa6484a45d88b1e1e5abda369922c0f3d82f45d747ef4e23e9ec60b6",
+    "engine/shaders/black_horizon_sun_clipmap_textured_frag.spv": "1b0ac3dfc7dead3935b6a12ab7b2eb2fbb53da057aedfd2a5ee37290976a0022",
+    "engine/shaders/black_horizon_sun_shadow_emissive.frag": "0a665f7d0dc76914b33b55ff5c2475df22a889cd2ef3f11454b0f8933a483a78",
+    "engine/shaders/black_horizon_sun_shadow_emissive_frag.spv": "a7e5c94f1f7c67dad9f1ba49705372627a999c27b478642c87ea9750751151b5",
+    "engine/shaders/black_horizon_sun_shadow_normal.frag": "23e4b497fd4f90dc93bf8d15fe55583aa057815d9fcc1326d30180a86a651ea7",
+    "engine/shaders/black_horizon_sun_shadow_normal_frag.spv": "d4d11e48627a57f3192bab853d77a65baef4c4e86a8726e1dd536d5c8f4841cb",
+    "engine/shaders/black_horizon_sun_shadow_pbr.frag": "f4976c3211b8a168be0bacf5f00dd160d1ee91505d4076ab73d077d9db84a8fb",
+    "engine/shaders/black_horizon_sun_shadow_pbr_frag.spv": "97507e34e6d100610ea8b7cac84f386b0fc42f6692c14a97824784aa940ae1cc",
+    "engine/shaders/black_horizon_sun_shadow_textured.frag": "fa36fd3838c4a12f24f8e84baabaa3376eafe80c9f88dd5e5fec96f990e2e11f",
+    "engine/shaders/black_horizon_sun_shadow_textured_frag.spv": "ca93e2094cfef19039720055d22578ec8c80cf1829fe74ef63069c1a995ffe63",
     "engine/shaders/black_horizon_temporal_resolve.frag": "7c2edb94c3447e4a752a03bee8c922c204a28f22e8ed1f2828d45599430e4d65",
     "engine/shaders/black_horizon_temporal_resolve_frag.spv": "e94828eb3971921210c76b2d16ba98225f3626943ac4c5195b48ab3c58c0d957",
     "engine/shaders/black_horizon_texture_light.frag": "5c1bba0c82c8c07074b0a2ff79554dc3deafa006446fd253eccf0f10628efffe",
@@ -717,7 +717,7 @@
     "engine/shaders/black_horizon_uv_emissive_pbr.frag": "460868a6aab370c6f7ef1cafcb4a0b03f3506f5e5bc1c5568b619ff0f02a2e99",
     "engine/shaders/black_horizon_uv_emissive_pbr_frag.spv": "8b115a195dd26181546e92777680c4f333f076025795b619db7811fc40bba301",
     "engine/shaders/black_horizon_uv_normal.vert": "e13224bc01d7e439fb49f5b1ef65c76edbbcfcc2c0a056a396a70f804b51028c",
-    "engine/shaders/black_horizon_uv_normal_sources.h": "38cb9d3816cb5f3d650a1fdc25b7621bf2307f48a2cbed082f8a14cc7859050f",
+    "engine/shaders/black_horizon_uv_normal_sources.h": "707e6e54038ca2be3c1f1bbaae8cdf3887bb41fd66eec78f6064ce0b5cf2e460",
     "engine/shaders/black_horizon_uv_normal_vert.spv": "07aa5f10aa565cc9a9b105ebe4936a5d2d2fc31eba2a49a7952697d4c24ba342",
     "engine/shaders/black_horizon_uv_textured_pbr.frag": "6d7a68ef70ee1657ba8f32041f24f7ab77376c78af9cfde34d9b269a50a72b92",
     "engine/shaders/black_horizon_uv_textured_pbr_frag.spv": "2b0aaa35eded0049b71a0f4f5c1d7d034f66362723b04a59f3956f36bcf61edc",
@@ -880,7 +880,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": "a3bc7305caacfe857c33ed8e2351d49b199f27a5f9d22d26f6796d4f75813c45",
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": "329de7f1656827dd31c7d76eef4ad734bd7b52ea22a10b86a0504b6d91fecb2c",
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": "92417f4a0d4a7f10c13fa163367a442de172d58ca26ed809f905249f17b7541c",
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "91739edc08fee31fda43423d95527906d8e25c64287c41e7ba2461a0c73d99a4",
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "f7a34f29bf3bc6185eccb2c164b58854cb52cfcd89c533ea0404c1977bc6f482",
     "engine/shaders/generated/black_geometry_buffer_source.h": "bd40333369c4e1cbf8fdbb847da45403c04c5676773e6bc620f4495a2499d3f3",
     "engine/shaders/generated/black_geometry_resolve_source.h": "10c6afc3a174b96c5bf5fac4e21f0a4677a4bf415906e52b3e728ea5d763ba0e",
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": "118d462bc4264ad8fd5e0c7bac3ca8d6284234e677821d67607fdaed555d82f2",
@@ -981,7 +981,7 @@
     "tools/compile_bvg_queue_replay_shader.py": "1da7fe4d5a3ec231eb6fd1916b1ceaf520a4b078825adf74fd1980b6e061223b",
     "tools/compile_cloud_history_shader.py": "014dfb6bddc6926626295acd00bc93fe98292ff5706daecae1434800a1724289",
     "tools/compile_clustered_lighting_shader.py": "dfa1ef588fb6a1141f20a9eec0de60044012884e53ec7e641d31918ade748096",
-    "tools/compile_d3d12_builtin_bytecode.py": "6936be5a8343919f4471656310424fb598f39fe40f6cda177d84779fa1568b29",
+    "tools/compile_d3d12_builtin_bytecode.py": "6dac0e40851058809ac2a255390cfb2995063e0554aea48daa57908763a4c858",
     "tools/compile_fp32_replay_probe.py": "5a3c2ce70613c8a8e299ddff127828dfdac1ecad41d4461c708cae021d4e300d",
     "tools/compile_geometry_buffer_shader.py": "10a2c328ebc0c1ddeea39788b03fa6d362aeb0a6d4677db2a534510408b2478b",
     "tools/compile_geometry_resolve_shader.py": "5e750feb3d39f3e8545d3251754f70310eff549d94f3700a1a2305f2a6103823",
@@ -3531,22 +3531,22 @@
       "sourceSha256": "ab843f52a1c2bae0dc2a11b31f776706257aafc4dd62efd7ed140c74a981710d"
     },
     "engine/shaders/black_horizon_gi_floor_normal_frag.spv": {
-      "binarySha256": "fa899b86f60931af1d34d0592bfafbd429807e0063e297d971efc9944677f4fe",
+      "binarySha256": "fa7983315174bc0d6c37bc2291847fd826820370615b67d8f23c1c389b7ae301",
       "compilerVerifiedBy": [
         "tools/compile_gi_floor_live_shader.py"
       ],
       "header": "black_horizon_gi_floor_normal_frag.h",
       "source": "engine/shaders/black_horizon_gi_floor_normal.frag",
-      "sourceSha256": "3cfebfe32041cd9ba99d8407518252d45675848452c5040f1773488d536f5648"
+      "sourceSha256": "2fb85aaa4fdd45ecb18776f57bf4f005c1ae27b99bf546a78a3034f36f3ec797"
     },
     "engine/shaders/black_horizon_gi_floor_pbr_frag.spv": {
-      "binarySha256": "f9accbff32ea60bddd6218fc310551f1213bf19636a0a1a2f578051ada335305",
+      "binarySha256": "4d7293a1aa170e7d6b85f39316495fa7b805007683cd55da412651703fcc5576",
       "compilerVerifiedBy": [
         "tools/compile_gi_floor_live_shader.py"
       ],
       "header": "black_horizon_gi_floor_pbr_frag.h",
       "source": "engine/shaders/black_horizon_gi_floor_pbr.frag",
-      "sourceSha256": "a60c9026a0bd07bf2cfe951e4c52dabd4ed1925a66b24f7b93e710367ac51483"
+      "sourceSha256": "c2a1f8b6a2e3ef6a39cd8dcd416001f12bd58702e286e27c7529c7d4afe421c9"
     },
     "engine/shaders/black_horizon_gi_hybrid_comp.spv": {
       "binarySha256": "49a6c9f01ce2c556de58c6b0a2c5233f30f2b08addf4ccaa8c3c9e8ec769a077",
@@ -3594,40 +3594,40 @@
       "sourceSha256": "15241c2515b48514b5f736064b20221103b454888421249cf23e779408bdcd36"
     },
     "engine/shaders/black_horizon_gi_room_emissive_frag.spv": {
-      "binarySha256": "c168def14a375091a6d0bac3989d0199465d56a98a70f8702fa7c8edb48261d7",
+      "binarySha256": "239e1304269db7675ca0016a60d879193be5c5b14b5bfef6d358541eb9266fe3",
       "compilerVerifiedBy": [
         "tools/compile_gi_room_live_shader.py"
       ],
       "header": "black_horizon_gi_room_emissive_frag.h",
       "source": "engine/shaders/black_horizon_gi_room_emissive.frag",
-      "sourceSha256": "52375cddd2e71174d77e1a60a7403c7b8a45ca9156573cf9f991a78c3098f3c5"
+      "sourceSha256": "9add19cee5a00a8296d02cb85894ac6e6f3ef923f44986cf0a967d4eb68caad9"
     },
     "engine/shaders/black_horizon_gi_room_normal_frag.spv": {
-      "binarySha256": "196856905ce0c99776b2875373f07e64c2c3df84a875dabd470aef378dc05936",
+      "binarySha256": "c310da93e64bac9f804988c912b608807a61830967e97d98e4f2c1ba954a2612",
       "compilerVerifiedBy": [
         "tools/compile_gi_room_live_shader.py"
       ],
       "header": "black_horizon_gi_room_normal_frag.h",
       "source": "engine/shaders/black_horizon_gi_room_normal.frag",
-      "sourceSha256": "af4ac0932b9e853ca78a7380cf1e05831e29d1994f2ce0b8a3f1e66d575f9a8b"
+      "sourceSha256": "8172e389d917115c9696e5a9b4f6bb7f2567b13c48848fffd35a4a210bd5867e"
     },
     "engine/shaders/black_horizon_gi_room_pbr_frag.spv": {
-      "binarySha256": "d1dd95ca1cd1d69ec2d048895b9c365a8f419e77708df277afd639b29df70ed1",
+      "binarySha256": "f8853ca6f4827c9adb520483e0d4bdd6839f489c60037f87d68a46d784790b7d",
       "compilerVerifiedBy": [
         "tools/compile_gi_room_live_shader.py"
       ],
       "header": "black_horizon_gi_room_pbr_frag.h",
       "source": "engine/shaders/black_horizon_gi_room_pbr.frag",
-      "sourceSha256": "dde77f6d6aeb837a593d211a363f29cd580d4014966499bcf687f54c724d83af"
+      "sourceSha256": "01fdb0207036f1bd3fe0dc9a695cfcef6ae9d7f552fbc9d43af38fd66e51ef08"
     },
     "engine/shaders/black_horizon_gi_room_textured_frag.spv": {
-      "binarySha256": "673d6603c195f6bb71dd13ce52ba83f9cc94d0394291c325254103013683ee38",
+      "binarySha256": "25a183c51073402fa2897f9074f8c65131d9af71536c9c60a3cec2b3957f25f6",
       "compilerVerifiedBy": [
         "tools/compile_gi_room_live_shader.py"
       ],
       "header": "black_horizon_gi_room_textured_frag.h",
       "source": "engine/shaders/black_horizon_gi_room_textured.frag",
-      "sourceSha256": "4b3535cb8e678a0d29ffd9a5774c35432d3fddf8118dfb6558833c47b1ca2bc8"
+      "sourceSha256": "23287e396f30e2e1472ce671cafade1136e2e9d58af98ff46cb523ebec143c6c"
     },
     "engine/shaders/black_horizon_gi_surface_frag.spv": {
       "binarySha256": "972fd2e52e9a854bf3453198788a9a838896b361692648745722e87a44f8dbb3",
@@ -3738,220 +3738,220 @@
       "sourceSha256": "efbd12ed0c59a252111b7880ffd86a850f1425ec388c9bc3bed1809297749a77"
     },
     "engine/shaders/black_horizon_gi_world_emissive_candidates_frag.spv": {
-      "binarySha256": "d780e3ce6daa3d3e83872608ecc3a494fe4b205393c732191d2740e38f6a456f",
+      "binarySha256": "36f2abadfedf3244dcbc604e033e66d9e83f68507849a4bdf7913c76db41f780",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_candidates_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive_candidates.frag",
-      "sourceSha256": "117a2bb2379fee725c0db65660c15ad21dd784e8f0f2c0c5f73947b98a7fd68f"
+      "sourceSha256": "b9f24d88f59183459c2ffe51cc342931a56eb3ff93e2829594b8b56bbcbe393c"
     },
     "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection_frag.spv": {
-      "binarySha256": "3930fd0a9d80c26a1c61bc7a7e263aea24d0dd789b2181cb20f32700dc3d9449",
+      "binarySha256": "519ec179a4d8a3260b8e56c5d7eaa92f59ad9538c0be26dba4dc5a0e2c4ff304",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_candidates_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive_candidates_reflection.frag",
-      "sourceSha256": "856bd87569a915fdee894297421a2597d045a0221cc44520f0ba505f3f9242a9"
+      "sourceSha256": "822cbe82a6bd0df1d8309ac748d6ebad92be04ede7de2839225d2e7cf3e8807c"
     },
     "engine/shaders/black_horizon_gi_world_emissive_frag.spv": {
-      "binarySha256": "2bf10afd0c388139f4268bc0380564f4c914e62b621e033d4fa831fd0f6a89cd",
+      "binarySha256": "5c4e72da886601c09cfa8e504a30128c6899f9ce737bb205b15c04e490fe462d",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive.frag",
-      "sourceSha256": "ea819bc4923fe80f7843a4d328e4939491ced8b89e323b75d91ef3c0487c4616"
+      "sourceSha256": "517d58da4323ce65fe970f6284ccfaebf9e469490b948655252b2bd5746aaa51"
     },
     "engine/shaders/black_horizon_gi_world_emissive_no_reflection_frag.spv": {
-      "binarySha256": "daa79e5f50b5b654be46a9aecd6ae477c1ff40ff924afe01de343642c0cb7eea",
+      "binarySha256": "bc4509fafd50afc0d8edbe386b628e00df4ec50e0463698ea652d14d2be9d4e8",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive_no_reflection.frag",
-      "sourceSha256": "d91a921ee63f572be586a3a33ccf604c6f239246ba5c537cad48306e931f555a"
+      "sourceSha256": "0f4db8b459cdfed4cc8c9b887fc91fd00ffb57b3b1069cedde6016f09919b01d"
     },
     "engine/shaders/black_horizon_gi_world_emissive_penumbra_frag.spv": {
-      "binarySha256": "6785d4c45f26f604250a94841fd7ec5d3a3099572e4401da821292c93711648c",
+      "binarySha256": "f6838c8ad06ed9d2e4b1f243c35b530cda4f2448c9d87f69c4281e2858f6626d",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_penumbra_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive_penumbra.frag",
-      "sourceSha256": "97b61f5fa77f9748c6ce1b0347e5932537a98bf033538749e66e82d10e80fc9f"
+      "sourceSha256": "ca8f6f401cfc21f76a5a90c7abe87cd8445d1e3394021a70f02a64bef9a45666"
     },
     "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection_frag.spv": {
-      "binarySha256": "7d2e861a0dcb817bc916d065ead9d3e151bd69ca9b6d628f8c64ec642e9ffb26",
+      "binarySha256": "ecfe3e6cc81db6a5c3fc947021be156b8c6b08427ac92b0ed91568f5a86a0719",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_emissive_penumbra_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_emissive_penumbra_no_reflection.frag",
-      "sourceSha256": "06efea518ecf57038ba984043d1f9bb44a9ebfb1d78b1fdd2011d73a89468cd0"
+      "sourceSha256": "abdc8664191811a33de6667959d5ef6677b1bacbff0e791f148b873bd14070f0"
     },
     "engine/shaders/black_horizon_gi_world_normal_candidates_frag.spv": {
-      "binarySha256": "283e5680a855296dfbfa0a21e4c194d06878907a05994b62edc1bbed3f6f3628",
+      "binarySha256": "aa7dd1fdfbd98e004c1ee052d22aca332ccb0687b1d03797a6642edc2ff77c37",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_candidates_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal_candidates.frag",
-      "sourceSha256": "909c3c6b02b015896bd0de357405d55c4d9fb404ca84bfbcb3ed859c91922f4c"
+      "sourceSha256": "93164d2c91702d60573a1d3f4cfc50ec5071aece08b6550690feaa1badb3af4a"
     },
     "engine/shaders/black_horizon_gi_world_normal_candidates_reflection_frag.spv": {
-      "binarySha256": "ea23211a743f0d39626e619fbc7d477603745539ea77e59696fbf3b6fd9902af",
+      "binarySha256": "39300aefdf83763c480e6a3abafdfc292e75c899c7ebe862408f9afd4a291771",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_candidates_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal_candidates_reflection.frag",
-      "sourceSha256": "594d503e457b5643f42e72f52006640764b28d67eed081470e56b48c3c7de815"
+      "sourceSha256": "ef2058ecd28d956d0534b485ce1f14af6f238cc915b1fcc14fefec61349cf4d0"
     },
     "engine/shaders/black_horizon_gi_world_normal_frag.spv": {
-      "binarySha256": "5c91fa4b5dc6ee9efb09889e659d286d6e25fea00b383b503305b2dc3cfdd291",
+      "binarySha256": "4384c76ad3f132206e5ff2d192f8e74f00752712de6e6b7d8ee3ac6bcf314456",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal.frag",
-      "sourceSha256": "a644a25aad3507cb1b65bd9d9410801318d6bca1c3c460bbbd4b91d0c7a57e1a"
+      "sourceSha256": "48ede3d0738197f98b2db5b1e2202025656593cba4c47dd0bb7d6ecdb5cffcad"
     },
     "engine/shaders/black_horizon_gi_world_normal_no_reflection_frag.spv": {
-      "binarySha256": "3545b00022e77ff881c873105a7c926c78b1a43710f51ece8244ca265053deda",
+      "binarySha256": "498d2a7f8584d903eddf8790f6d5e7fed39e359290d7a97018a665d1507c0546",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal_no_reflection.frag",
-      "sourceSha256": "d9fefb4e013e8f72e775216b4d9a0622d5c570d7dfdab4817074da05c838d889"
+      "sourceSha256": "f3eeeb332a67b30408e63da9ebe742328d67d8ab904962bb253cbf36f046fb38"
     },
     "engine/shaders/black_horizon_gi_world_normal_penumbra_frag.spv": {
-      "binarySha256": "4d326b9ddfe5b1c9a91b97048bcfea83b6ad7ec21e72c679ccc8fc0b4665dbf7",
+      "binarySha256": "7a73f2486dba7ce46c67ad9b1edea18b29823a3f1661d37f33e6cefd3211ac26",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_penumbra_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal_penumbra.frag",
-      "sourceSha256": "051e568ea92974b799f8b0d94028f4cbd798d3e8865482ddeac11bb4c9cd36f5"
+      "sourceSha256": "806f1e6200b59a148b75c0cc0f438906cc8395bae6a12df5a10cdf28450cc5a2"
     },
     "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection_frag.spv": {
-      "binarySha256": "4d92b41781ed13b5395b49eccfbd2da36570d797c592b31c06e8690461c16f16",
+      "binarySha256": "7b571af73fed78d5121c72a62b94bbd0436129934b0b734121457a75fcc1b1f3",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_normal_penumbra_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_normal_penumbra_no_reflection.frag",
-      "sourceSha256": "678c47e95f74a5cc2a4aeb9ae748056b0afc67b2fb98aeb088e7acfece4884a6"
+      "sourceSha256": "8bfbcf7844a47f4969e0d9a0926c3ce774a8d3e4f85fbea3b52f5d35798215da"
     },
     "engine/shaders/black_horizon_gi_world_pbr_candidates_frag.spv": {
-      "binarySha256": "f7a3e9f221a0962ed438bab569ec350b176083beca6096bb07ecdc7f825c2a88",
+      "binarySha256": "605c6a55aba3393de21cff040cf805eee86bf36537e7b61149568408774fbd6c",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_candidates_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr_candidates.frag",
-      "sourceSha256": "005e575a99f06aecabe366a529eeb8813b945e2f1c54ad0f19a03bf07445f5e9"
+      "sourceSha256": "93da3661fcc19ee3093ada2262cd0ac955373e10d9fa47ff23788d5ff1f7a892"
     },
     "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection_frag.spv": {
-      "binarySha256": "81e946e486dde52b8a9228ebc06e817ca1aa5145ee5a6156c5665c15969f8f08",
+      "binarySha256": "2152728bae96cb26a62d5a727822da5947be8cd7b515ba1d8f532d74c43823c6",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_candidates_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr_candidates_reflection.frag",
-      "sourceSha256": "e453069751247085fafcf14c19374cab53083927e3425ecc548c1bdf03f591bf"
+      "sourceSha256": "be58ff0e20cbd016af12abac307ca544b670d661b4aff4fcf2dcecc7d98fd662"
     },
     "engine/shaders/black_horizon_gi_world_pbr_frag.spv": {
-      "binarySha256": "6c79dbeac2701592fcdbe3c0a18a4b38e72351b80493b912e25beb9a2cdb9773",
+      "binarySha256": "8dd3fddfa87622ea787a793b85e1c2a335c65b5eaa0b31cf9facbbf53f621ad8",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr.frag",
-      "sourceSha256": "6a66b4e831022ac646f010a2e1026d3c78e2cca142b58fb6e22915e68dc1ae44"
+      "sourceSha256": "9dbf23f2690410fde273497be26dbf3326d04db7bfad34267e989b21ff6fb685"
     },
     "engine/shaders/black_horizon_gi_world_pbr_no_reflection_frag.spv": {
-      "binarySha256": "6159c76498e2dfdaca44a2040afb439f9b315a314dd9783d255b3aa332e4d935",
+      "binarySha256": "2621ebf63af0e506f1fdac240a5a7fc8b4f4310349dc2282fe153aae83eff47d",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr_no_reflection.frag",
-      "sourceSha256": "994b7d23fe486dfe40fe3325bfb4c31698417fd9dd4c49fcfc6f79cb011eec23"
+      "sourceSha256": "5dc3a8c92205b58bc905100af3f70931f2f9a74e0f93e76146f5b731caa4e7a3"
     },
     "engine/shaders/black_horizon_gi_world_pbr_penumbra_frag.spv": {
-      "binarySha256": "22a386bee4ed5a7c9ec76df873dd29e8d755815ea143306b2fe6d894c0ce2472",
+      "binarySha256": "5c8a4f58259d1fe9fce8ac367cff1e00dba21fd0e835465952204b39f452f255",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_penumbra_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr_penumbra.frag",
-      "sourceSha256": "47d1dca1d2d575b87190b03b84a7141d70539d0646b52476ab29b0b39bd17eff"
+      "sourceSha256": "87ca4afe185ad893fff7aa149f730a263c10ea0c918fe4464d07157cfdfece43"
     },
     "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection_frag.spv": {
-      "binarySha256": "6374da993529ea092ffb53eedc417b8e416fc80a2a8a8454a938e2d4363e29ef",
+      "binarySha256": "534ee640253d525d30b50584000342ae09179b727c4d6bd41b56be5fb1a01689",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_pbr_penumbra_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_pbr_penumbra_no_reflection.frag",
-      "sourceSha256": "4044e2c647072aa1d9098049ce217c5d96e0e2a7d7971857258fa4a66c714a58"
+      "sourceSha256": "a4d8e3c4079cfd4d1b98e1bb9753c83cd715d92b3b80d057c8e2cd9bde2a4ad6"
     },
     "engine/shaders/black_horizon_gi_world_textured_candidates_frag.spv": {
-      "binarySha256": "371b8f19efb163e3dd89718b5fa22c44801e5a65789826abaacdd954442df49b",
+      "binarySha256": "95bb910981745ebe2cb98adf9c1375ef5531f602bfbe67c67c1d70b57cda6171",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_candidates_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured_candidates.frag",
-      "sourceSha256": "cb9c2c1c323f483bf4cf82084c98eb5ce0d7dd5acd05c6b27f9ed4aac806f8a9"
+      "sourceSha256": "3c247fdfba735426cbec4e2fda7aa4d6210b4ccbbd79c54ff558eacc17886603"
     },
     "engine/shaders/black_horizon_gi_world_textured_candidates_reflection_frag.spv": {
-      "binarySha256": "5d0888b2b6d875ae4dcfed89d643708c896bf3a9fa6a4b2ef40960857a2c6243",
+      "binarySha256": "6004e0f46ed32121e549043cee4a3086c6def284fca6a08e240f658398fc9188",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_candidates_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured_candidates_reflection.frag",
-      "sourceSha256": "a72006abc779456424b4247f817e60d562b9ff83590b82dab1ba89693a1826c0"
+      "sourceSha256": "7f0ec961184f594285ce8752eaa60fb02ec7b43cc2548fb3ee825d1754759062"
     },
     "engine/shaders/black_horizon_gi_world_textured_frag.spv": {
-      "binarySha256": "17a80128e5b29f300d120a397954fe6514d4fde7864590b99aabd18b31036a3d",
+      "binarySha256": "2d0eb37eca0d504a199bea2934d6087b1c6977690988ac0e3dc47563dfdc13a7",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured.frag",
-      "sourceSha256": "2b485342c64cd032da2168f1e2c1cce52800f6a7b6882c90c2e3c8e0eef2ff92"
+      "sourceSha256": "205b7a6729d9609b872a12da66d40065f5fd17f5f3b967ddb122845d40892409"
     },
     "engine/shaders/black_horizon_gi_world_textured_no_reflection_frag.spv": {
-      "binarySha256": "b889c1bf3a55971e73724bba8ed649c066d52cc599f30fcb75003678d16e936b",
+      "binarySha256": "a5c2c3128c9004caea98a4831dd3d97df9b8d728d6877cbfee9536992c4865ec",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured_no_reflection.frag",
-      "sourceSha256": "6a7416c3177c8074fdc67f4095f8c6afa2dceb7e4551d071fab8f7afdbe57b62"
+      "sourceSha256": "3cc24016270219d5aa6bc8e1bbf8b20b05131148646625fd252982375ba85b7c"
     },
     "engine/shaders/black_horizon_gi_world_textured_penumbra_frag.spv": {
-      "binarySha256": "ef4d736f942cc78fbfeab7a07035e77e3c864a1253a83516d7d6ab9f3395f660",
+      "binarySha256": "effbf418721feac9a6ce8ecb5c8f92042c2158bb9cdd8736635ce6659771e283",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_penumbra_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured_penumbra.frag",
-      "sourceSha256": "8c8be97480375897e13d002764783e413d6659469eb2e1a2ab672e1de63dc907"
+      "sourceSha256": "9f29f65a509c81e3e67ce0ebbf978f0c41bd5b156c99145b577cf069652c06e3"
     },
     "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection_frag.spv": {
-      "binarySha256": "d545245653f8404b1757eb97cf448986483802f965a31276841d4c661e27dba2",
+      "binarySha256": "d14977c4797d11ce2e217019dfb64a5c41963eaf6a625833e47613eced76e1ae",
       "compilerVerifiedBy": [
         "tools/compile_gi_world_shader.py"
       ],
       "header": "black_horizon_gi_world_textured_penumbra_no_reflection_frag.h",
       "source": "engine/shaders/black_horizon_gi_world_textured_penumbra_no_reflection.frag",
-      "sourceSha256": "2dcbb341e4cf8df7dc40d1bce0cc40a2444907bdfd926a01818d0451185b7d8e"
+      "sourceSha256": "601b1be34f466d8837583c97397eda3bd906397ebd1b559e15bad0b1fef04757"
     },
     "engine/shaders/black_horizon_gi_world_two_bounce_comp.spv": {
       "binarySha256": "bb6e1c65ec7f2bb07f25eacf7d3867eb8b1d7d2d2fea707cc3dc3868c37f2c86",
@@ -4063,40 +4063,40 @@
       "sourceSha256": "ad2c8f8a9eb9e6ab39cf224c7474e3c354156826e9201b1e0b81cce8b43ba481"
     },
     "engine/shaders/black_horizon_local_shadow_emissive_frag.spv": {
-      "binarySha256": "1622b86d54739de69e6043339000304adb773bb89cb603d4d34293d2afb3d327",
+      "binarySha256": "105d3e718be98834b8fcc3f83cc87a8ef2cf3debc7a844534aab73f2a21b5a84",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_local_shadow_emissive_frag.h",
       "source": "engine/shaders/black_horizon_local_shadow_emissive.frag",
-      "sourceSha256": "daf7cd1411e6eed81d1e07f678142e0a17629c4fe8bf9eae5e281f440df9b798"
+      "sourceSha256": "f5857c12b87ef17b698fda7faf555d19b5e0b4e40a17d551c26a4a676d7506dc"
     },
     "engine/shaders/black_horizon_local_shadow_normal_frag.spv": {
-      "binarySha256": "3b8ea1f2ecb9d7bbfe221a05a01180965483ecce943538414caf6ab4f86cc990",
+      "binarySha256": "82ffdeaebae7355ad56dd958e3ce1d876b211a97497628a67ea5c9d846280b19",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_local_shadow_normal_frag.h",
       "source": "engine/shaders/black_horizon_local_shadow_normal.frag",
-      "sourceSha256": "a43fa2bd08e6f6e40da534b8fcf7f5856209771fa238e8751fed5b4754003b9a"
+      "sourceSha256": "f0cb3496cc2410fe97868cbacae6d107e90fc6355c8ee308be836be24741795c"
     },
     "engine/shaders/black_horizon_local_shadow_pbr_frag.spv": {
-      "binarySha256": "6055987da4925c852551716acb48be5d9dcabcd019c5d8b6ca8faa25b0a72218",
+      "binarySha256": "fee563e2d0ce1bda897ade52ead19baca5e00a5a35f7005daca925c517f79cbd",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_local_shadow_pbr_frag.h",
       "source": "engine/shaders/black_horizon_local_shadow_pbr.frag",
-      "sourceSha256": "414a794c4239b0ae6c929c85a93728b3a53132b9c7c2e064a0051a73661d0e04"
+      "sourceSha256": "2c3f24d9d8bf923879dfb4bd4ba52b08fc6a17e013be55fd85b6fc01340d8c8e"
     },
     "engine/shaders/black_horizon_local_shadow_textured_frag.spv": {
-      "binarySha256": "c2699b0b598c888f4e8f9a0eef5a28750adc810a37bed097de421a55099cde91",
+      "binarySha256": "bc58cd904badbf3d0fdf271d94c9b933ecfb0a8bae83eb786c56a0bebc494a7a",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_local_shadow_textured_frag.h",
       "source": "engine/shaders/black_horizon_local_shadow_textured.frag",
-      "sourceSha256": "006397cf652b74a93eac052ca77afabe12d42cff484bc2ce712427ba6a23fdb3"
+      "sourceSha256": "7b228a6162dcdf0d9ff217135a331a2ff664378fafc8965213f69dfdf5990f54"
     },
     "engine/shaders/black_horizon_material_frag.spv": {
       "binarySha256": "3deff07adcc0f72d3f53168ac1050c978b488ca24e377d73afa08378d4b2e964",
@@ -4290,76 +4290,76 @@
       "sourceSha256": "da75895f1ec2a0a8ff965f706f81eaf63b826215f4c2654eb1e2a1adc2e58f51"
     },
     "engine/shaders/black_horizon_sun_clipmap_emissive_frag.spv": {
-      "binarySha256": "0b50155b8496a7aa5d5a4afeb78b002af1b125e0919c3b586d32099cf5eeba8d",
+      "binarySha256": "f926803e926e93391bbf89b6c054938ef685b670ef8af532f34348b8ea365cf9",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_clipmap_emissive_frag.h",
       "source": "engine/shaders/black_horizon_sun_clipmap_emissive.frag",
-      "sourceSha256": "bf94a00305fa2e99a391b71188f34a3c9734ca9697eb77effc9d1d4c56a2816d"
+      "sourceSha256": "2800964fa910bb271a62bf0e391cb2001f527853aa7d990ccef42fb3c883bd36"
     },
     "engine/shaders/black_horizon_sun_clipmap_normal_frag.spv": {
-      "binarySha256": "1532c198abc831faec71b425be6826a3ccbf6d46189255e21c72e7ea533d914f",
+      "binarySha256": "1137fa0a29bc41f4a0ed4c14958ab1b5f33f4effcc3720e1baf733d1d88f43f4",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_clipmap_normal_frag.h",
       "source": "engine/shaders/black_horizon_sun_clipmap_normal.frag",
-      "sourceSha256": "f4e7078cd7a05dddef5d8575aedcf50fd4cc3bf4028ef89c828d55e02ce858ca"
+      "sourceSha256": "d0dc5d1f463ada4d4827a0b95704661716464e407ff0f735d757bfe6768af3f1"
     },
     "engine/shaders/black_horizon_sun_clipmap_pbr_frag.spv": {
-      "binarySha256": "e85f88d5b6bce0648aa5c10e081d2db3540d774425034675b888ea28c04448f7",
+      "binarySha256": "94982bf0116b09b3fb7b5278875fdfeef2135112db538dd43737dd24c5b646a2",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_clipmap_pbr_frag.h",
       "source": "engine/shaders/black_horizon_sun_clipmap_pbr.frag",
-      "sourceSha256": "7e234ffc9629d8235e1cf28c85d3e413ba613dc7059cf2f5513946894e7557d4"
+      "sourceSha256": "be6ba99df680e8c7f8d65d83b3c5d8e59abb4030e8963beaa211bfc50f08f9df"
     },
     "engine/shaders/black_horizon_sun_clipmap_textured_frag.spv": {
-      "binarySha256": "523aacae64bcddaaf342c89dd918196a0ecbb1297c6d12f425f957ad28f8c16c",
+      "binarySha256": "1b0ac3dfc7dead3935b6a12ab7b2eb2fbb53da057aedfd2a5ee37290976a0022",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_clipmap_textured_frag.h",
       "source": "engine/shaders/black_horizon_sun_clipmap_textured.frag",
-      "sourceSha256": "2afcde5c3dd8e4a590cbc32dccc4dc5becb4f0972f7bd34a39912ab7d2e801ef"
+      "sourceSha256": "85a2d4c5fa6484a45d88b1e1e5abda369922c0f3d82f45d747ef4e23e9ec60b6"
     },
     "engine/shaders/black_horizon_sun_shadow_emissive_frag.spv": {
-      "binarySha256": "0edd4f347fd2301351c87df254771c4703e03d71fac295f795a993240093ebb1",
+      "binarySha256": "a7e5c94f1f7c67dad9f1ba49705372627a999c27b478642c87ea9750751151b5",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_shadow_emissive_frag.h",
       "source": "engine/shaders/black_horizon_sun_shadow_emissive.frag",
-      "sourceSha256": "131bdb27d5499cf7dc68e42157272604c118519d620562df50526b14d1f0ac63"
+      "sourceSha256": "0a665f7d0dc76914b33b55ff5c2475df22a889cd2ef3f11454b0f8933a483a78"
     },
     "engine/shaders/black_horizon_sun_shadow_normal_frag.spv": {
-      "binarySha256": "5f0b55204e4d1299c96b3b61cac1997640e1c6a3bbf3aee35a1f8e93ff272508",
+      "binarySha256": "d4d11e48627a57f3192bab853d77a65baef4c4e86a8726e1dd536d5c8f4841cb",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_shadow_normal_frag.h",
       "source": "engine/shaders/black_horizon_sun_shadow_normal.frag",
-      "sourceSha256": "8269bc3bca650d69c90fdd0f2ea893db9b97a44e984409d94be0ff15823d8810"
+      "sourceSha256": "23e4b497fd4f90dc93bf8d15fe55583aa057815d9fcc1326d30180a86a651ea7"
     },
     "engine/shaders/black_horizon_sun_shadow_pbr_frag.spv": {
-      "binarySha256": "0ddbffba1cd0888519ccf3686944e2c5135dd49893fc5f6f1dd11f2ff7f59741",
+      "binarySha256": "97507e34e6d100610ea8b7cac84f386b0fc42f6692c14a97824784aa940ae1cc",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_shadow_pbr_frag.h",
       "source": "engine/shaders/black_horizon_sun_shadow_pbr.frag",
-      "sourceSha256": "9692fd4c7dc6db7cba79c389696fe08b0f579c016cdb3b099320d45c2d437154"
+      "sourceSha256": "f4976c3211b8a168be0bacf5f00dd160d1ee91505d4076ab73d077d9db84a8fb"
     },
     "engine/shaders/black_horizon_sun_shadow_textured_frag.spv": {
-      "binarySha256": "10071b39273b88594ddea6660da06fc9781f48043169e71c4177bde6cdc7d3e4",
+      "binarySha256": "ca93e2094cfef19039720055d22578ec8c80cf1829fe74ef63069c1a995ffe63",
       "compilerVerifiedBy": [
         "tools/compile_shadow_page_shader.py"
       ],
       "header": "black_horizon_sun_shadow_textured_frag.h",
       "source": "engine/shaders/black_horizon_sun_shadow_textured.frag",
-      "sourceSha256": "dea79dd1959bed5a6bd8d8a2fe1d5d7a6caf743c469b79fa377072f2a1357a83"
+      "sourceSha256": "fa36fd3838c4a12f24f8e84baabaa3376eafe80c9f88dd5e5fec96f990e2e11f"
     },
     "engine/shaders/black_horizon_temporal_resolve_frag.spv": {
       "binarySha256": "e94828eb3971921210c76b2d16ba98225f3626943ac4c5195b48ab3c58c0d957",

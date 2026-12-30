@@ -17,6 +17,7 @@ struct PixelInput {
     float3 color : COLOR;
     float3 normal : NORMAL;
     float2 uv : TEXCOORD0;
+    float2 receiverClipZW : TEXCOORD3;
 };
 cbuffer Transform : register(b0) { row_major float4x4 worldViewProjection; }
 cbuffer NormalMatrix : register(b2) {
@@ -30,6 +31,7 @@ PixelInput VSMain(VertexInput input) {
         ? float4x4(input.instRow0,input.instRow1,input.instRow2,input.instRow3)
         : worldViewProjection;
     output.position = mul(float4(input.position,1),wvp);
+    output.receiverClipZW=output.position.zw;
     output.color = input.color;
     output.normal = input.normal.x*normalRow0.xyz +
                     input.normal.y*normalRow1.xyz +

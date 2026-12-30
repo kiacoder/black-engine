@@ -1,7 +1,7 @@
 #pragma once
 namespace black::horizon::shaders {
 inline constexpr char kGiRoomTexturedPixelHlsl[] = R"BH(
-struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; float3 normal : NORMAL; float2 uv : TEXCOORD0; float2 receiverClipZW : TEXCOORD3; };
 Texture2D albedoTexture : register(t3);
 SamplerState albedoSampler : register(s3);
 Texture2D metallicRoughnessTexture : register(t4);
@@ -173,7 +173,13 @@ float3 localRadiance(float px,float py,float deviceDepth,float3 worldNormal,floa
 }
 Texture2D<float> sunShadow : register(t12);
 cbuffer SunShadowParams : register(b13) {float4 clipParams;uint4 tableLayout;float4 lightRight;float4 lightUp;float4 lightDepth;float4 levels[4];uint4 slots[16];float4 shadowProjection;float4 shadowViewport;float4 worldX;float4 worldY;float4 worldZ;};
-float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
+float3 receiverCoordinate(float px,float py,float deviceDepth){
+    float depth=shadowProjection.w/(deviceDepth+shadowProjection.z);
+    float4 p=float4((px*shadowViewport.x-1.0)*depth*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*depth*shadowProjection.y,-depth,1.0);
+    return float3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+}
+float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal,float2 receiverClipZW){
     if(clipParams.x<0.5)return 1.0;
     float d=shadowProjection.w/(deviceDepth+shadowProjection.z);
     float4 p=float4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
@@ -184,15 +190,65 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
     // Derivatives in common light-space metres, before divergent page lookup.
     float2 sx=ddx(xy),sy=ddy(xy);
     float zx=ddx(z),zy=ddy(z),det=sx.x*sy.y-sx.y*sy.x;
+    float3 normalDx=ddx(worldNormal),normalDy=ddy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
+    // Quad helper interpolation can collapse on a finite silhouette.
+    // Pull same-primitive attributes at quarter-pixel offsets. Perspective
+    // interpolation of clip z,w recovers the local device depth by ratio.
+    if(abs(det)<=1.e-8||normalVariation<1.e-6){
+        float3 nx=2.0*(EvaluateAttributeSnapped(worldNormal,int2(4,0))-EvaluateAttributeSnapped(worldNormal,int2(-4,0)));
+        float3 ny=2.0*(EvaluateAttributeSnapped(worldNormal,int2(0,4))-EvaluateAttributeSnapped(worldNormal,int2(0,-4)));
+        if(length(nx)+length(ny)>1.e-6){
+            float2 xp=EvaluateAttributeSnapped(receiverClipZW,int2(4,0));
+            float2 xm=EvaluateAttributeSnapped(receiverClipZW,int2(-4,0));
+            float2 yp=EvaluateAttributeSnapped(receiverClipZW,int2(0,4));
+            float2 ym=EvaluateAttributeSnapped(receiverClipZW,int2(0,-4));
+            float4 w=float4(xp.y,xm.y,yp.y,ym.y);
+            if(all(abs(w)>1.e-8)&&all(abs(w)<1.e20)){
+                float4 depths=float4(xp.x,xm.x,yp.x,ym.x)/w;
+                if(all(abs(depths+shadowProjection.z)>1.e-8)&&all(abs(depths)<1.e6)){
+                    float3 cx=2.0*(receiverCoordinate(px+.25,py,depths.x)-receiverCoordinate(px-.25,py,depths.y));
+                    float3 cy=2.0*(receiverCoordinate(px,py+.25,depths.z)-receiverCoordinate(px,py-.25,depths.w));
+                    sx=float2(dot(cx,lightRight.xyz),dot(cx,lightUp.xyz));
+            sy=float2(dot(cy,lightRight.xyz),dot(cy,lightUp.xyz));
+            zx=dot(cx,lightDepth.xyz);zy=dot(cy,lightDepth.xyz);
+                    det=sx.x*sy.y-sx.y*sy.x;
+                    normalDx=nx;normalDy=ny;
+                    normalVariation=length(nx)+length(ny);
+                }
+            }
+        }
+    }
+
     float2 grad=float2(0,0);
     if(abs(det)>1.e-8)grad=float2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(ddx(worldNormal))+length(ddy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    float2 normalSlope=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    float2 nsx=(-float2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    float2 nsy=(-float2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    float2 hx=float2(0,0),hy=float2(0,0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(abs(hx)<float2(1.e6,1.e6))&&all(abs(hy)<float2(1.e6,1.e6));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -205,25 +261,52 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
         float2 uv=float2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         int2 pixel=int2(floor(uv)),base=int2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         float2 slope=float2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             int2 t=clamp(pixel+int2(x,y),int2(0,0),int2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,float2(t)+float2(.5,.5)-uv);
+            float2 tapOffset=float2(t)+float2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                float2 dq=float2(tapOffset.x,-tapOffset.y)*texel;
+                float planeDepthDelta=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-planeDepthDelta,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,planeDepthDelta-curved));
+            }
             float stored=sunShadow.Load(int3(base+t,0));
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 float2 delta=abs(float2(pixel+int2(x,y))+float2(.5,.5)-uv);
                 float2 w=max(float2(0,0),float2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -310,7 +393,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
         float3 diffuse=(1.0-F)*(1.0-metal)*base/3.14159265358979323846;
         directRadiance=(diffuse+spec)*sceneColorAndLux.xyz*sceneColorAndLux.w*nl;
     }
-    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal);
+    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal,input.receiverClipZW);
     if(grid[1]!=0u)directRadiance+=localRadiance(input.position.x,input.position.y,input.position.z,n,rough,metal,base);
     uint giGroup=(uint(roughnessEnvScale.w)>>15u)&7u;
     if(giGroup!=0u)directRadiance+=chartBounce(input.position.x,input.position.y,input.position.z,input.normal,base,metal,giGroup);
@@ -544,10 +627,31 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    vec2 normalSlope=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    vec2 nsx=(-vec2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    vec2 nsy=(-vec2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -560,25 +664,52 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
         vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         vec2 slope=vec2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            vec2 tapOffset=vec2(t)+vec2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                vec2 dq=vec2(tapOffset.x,-tapOffset.y)*texel;
+                float linear=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-linear,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+            }
             float stored=texelFetch(sunShadow,base+t,0).r;
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
                 vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -716,7 +847,7 @@ struct PixelInput {
     float2 uv : TEXCOORD0;
     float3 tangent : TEXCOORD1;
     float tangentSign : TEXCOORD2;
-};
+ float2 receiverClipZW : TEXCOORD3; };
 Texture2D albedoTexture : register(t3);
 SamplerState albedoSampler : register(s3);
 Texture2D metallicRoughnessTexture : register(t4);
@@ -891,7 +1022,13 @@ float3 localRadiance(float px,float py,float deviceDepth,float3 worldNormal,floa
 }
 Texture2D<float> sunShadow : register(t12);
 cbuffer SunShadowParams : register(b13) {float4 clipParams;uint4 tableLayout;float4 lightRight;float4 lightUp;float4 lightDepth;float4 levels[4];uint4 slots[16];float4 shadowProjection;float4 shadowViewport;float4 worldX;float4 worldY;float4 worldZ;};
-float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
+float3 receiverCoordinate(float px,float py,float deviceDepth){
+    float depth=shadowProjection.w/(deviceDepth+shadowProjection.z);
+    float4 p=float4((px*shadowViewport.x-1.0)*depth*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*depth*shadowProjection.y,-depth,1.0);
+    return float3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+}
+float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal,float2 receiverClipZW){
     if(clipParams.x<0.5)return 1.0;
     float d=shadowProjection.w/(deviceDepth+shadowProjection.z);
     float4 p=float4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
@@ -902,15 +1039,65 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
     // Derivatives in common light-space metres, before divergent page lookup.
     float2 sx=ddx(xy),sy=ddy(xy);
     float zx=ddx(z),zy=ddy(z),det=sx.x*sy.y-sx.y*sy.x;
+    float3 normalDx=ddx(worldNormal),normalDy=ddy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
+    // Quad helper interpolation can collapse on a finite silhouette.
+    // Pull same-primitive attributes at quarter-pixel offsets. Perspective
+    // interpolation of clip z,w recovers the local device depth by ratio.
+    if(abs(det)<=1.e-8||normalVariation<1.e-6){
+        float3 nx=2.0*(EvaluateAttributeSnapped(worldNormal,int2(4,0))-EvaluateAttributeSnapped(worldNormal,int2(-4,0)));
+        float3 ny=2.0*(EvaluateAttributeSnapped(worldNormal,int2(0,4))-EvaluateAttributeSnapped(worldNormal,int2(0,-4)));
+        if(length(nx)+length(ny)>1.e-6){
+            float2 xp=EvaluateAttributeSnapped(receiverClipZW,int2(4,0));
+            float2 xm=EvaluateAttributeSnapped(receiverClipZW,int2(-4,0));
+            float2 yp=EvaluateAttributeSnapped(receiverClipZW,int2(0,4));
+            float2 ym=EvaluateAttributeSnapped(receiverClipZW,int2(0,-4));
+            float4 w=float4(xp.y,xm.y,yp.y,ym.y);
+            if(all(abs(w)>1.e-8)&&all(abs(w)<1.e20)){
+                float4 depths=float4(xp.x,xm.x,yp.x,ym.x)/w;
+                if(all(abs(depths+shadowProjection.z)>1.e-8)&&all(abs(depths)<1.e6)){
+                    float3 cx=2.0*(receiverCoordinate(px+.25,py,depths.x)-receiverCoordinate(px-.25,py,depths.y));
+                    float3 cy=2.0*(receiverCoordinate(px,py+.25,depths.z)-receiverCoordinate(px,py-.25,depths.w));
+                    sx=float2(dot(cx,lightRight.xyz),dot(cx,lightUp.xyz));
+            sy=float2(dot(cy,lightRight.xyz),dot(cy,lightUp.xyz));
+            zx=dot(cx,lightDepth.xyz);zy=dot(cy,lightDepth.xyz);
+                    det=sx.x*sy.y-sx.y*sy.x;
+                    normalDx=nx;normalDy=ny;
+                    normalVariation=length(nx)+length(ny);
+                }
+            }
+        }
+    }
+
     float2 grad=float2(0,0);
     if(abs(det)>1.e-8)grad=float2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(ddx(worldNormal))+length(ddy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    float2 normalSlope=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    float2 nsx=(-float2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    float2 nsy=(-float2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    float2 hx=float2(0,0),hy=float2(0,0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(abs(hx)<float2(1.e6,1.e6))&&all(abs(hy)<float2(1.e6,1.e6));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -923,25 +1110,52 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
         float2 uv=float2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         int2 pixel=int2(floor(uv)),base=int2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         float2 slope=float2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             int2 t=clamp(pixel+int2(x,y),int2(0,0),int2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,float2(t)+float2(.5,.5)-uv);
+            float2 tapOffset=float2(t)+float2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                float2 dq=float2(tapOffset.x,-tapOffset.y)*texel;
+                float planeDepthDelta=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-planeDepthDelta,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,planeDepthDelta-curved));
+            }
             float stored=sunShadow.Load(int3(base+t,0));
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 float2 delta=abs(float2(pixel+int2(x,y))+float2(.5,.5)-uv);
                 float2 w=max(float2(0,0),float2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -1067,7 +1281,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
     float rough=max(0.045,saturate(roughnessEnvScale.x*mr.g));
     float nl=saturate(dot(n,l)), nv=saturate(dot(n,v));
     float3 directRadiance=float3(0,0,0);
-    if (nl>0.0 && nv>0.0 && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (frontFace && alphaPolicy.z<0.5 && (uint(roughnessEnvScale.w)&4u)!=0u)) && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
         float3 halfVec=normalize(l+v);
         float nh=saturate(dot(n,halfVec));
         float vh=saturate(dot(v,halfVec));
@@ -1082,7 +1296,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
         float3 diffuse=(1.0-F)*(1.0-metal)*base/3.14159265358979323846;
         directRadiance=(diffuse+spec)*sceneColorAndLux.xyz*sceneColorAndLux.w*nl;
     }
-    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal);
+    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal,input.receiverClipZW);
     if(grid[1]!=0u)directRadiance+=localRadiance(input.position.x,input.position.y,input.position.z,n,rough,metal,base);
     uint giGroup=(uint(roughnessEnvScale.w)>>15u)&7u;
     if(giGroup!=0u)directRadiance+=chartBounce(input.position.x,input.position.y,input.position.z,input.normal,base,metal,giGroup);
@@ -1319,10 +1533,31 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    vec2 normalSlope=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    vec2 nsx=(-vec2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    vec2 nsy=(-vec2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -1335,25 +1570,52 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
         vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         vec2 slope=vec2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            vec2 tapOffset=vec2(t)+vec2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                vec2 dq=vec2(tapOffset.x,-tapOffset.y)*texel;
+                float linear=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-linear,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+            }
             float stored=texelFetch(sunShadow,base+t,0).r;
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
                 vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -1478,7 +1740,7 @@ void main() {
     float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
     float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
     vec3 directRadiance=vec3(0.0);
-    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (gl_FrontFacing && params.alphaPolicy.z<0.5 && (uint(params.roughnessEnvScale.w)&4u)!=0u)) && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
         vec3 halfVec=normalize(l+v);
         float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
         float alpha=rough*rough, a2=alpha*alpha;
@@ -1540,7 +1802,7 @@ void main() {
 )BH";
 inline constexpr char kGiRoomEmissivePixelHlsl[] = R"BH(
 
-struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; float3 normal : NORMAL; float2 uv : TEXCOORD0; };
+struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; float3 normal : NORMAL; float2 uv : TEXCOORD0;  float2 receiverClipZW : TEXCOORD3; };
 Texture2D albedoTexture : register(t3);
 SamplerState albedoSampler : register(s3);
 Texture2D metallicRoughnessTexture : register(t4);
@@ -1714,7 +1976,13 @@ float3 localRadiance(float px,float py,float deviceDepth,float3 worldNormal,floa
 }
 Texture2D<float> sunShadow : register(t12);
 cbuffer SunShadowParams : register(b13) {float4 clipParams;uint4 tableLayout;float4 lightRight;float4 lightUp;float4 lightDepth;float4 levels[4];uint4 slots[16];float4 shadowProjection;float4 shadowViewport;float4 worldX;float4 worldY;float4 worldZ;};
-float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
+float3 receiverCoordinate(float px,float py,float deviceDepth){
+    float depth=shadowProjection.w/(deviceDepth+shadowProjection.z);
+    float4 p=float4((px*shadowViewport.x-1.0)*depth*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*depth*shadowProjection.y,-depth,1.0);
+    return float3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+}
+float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal,float2 receiverClipZW){
     if(clipParams.x<0.5)return 1.0;
     float d=shadowProjection.w/(deviceDepth+shadowProjection.z);
     float4 p=float4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
@@ -1725,15 +1993,65 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
     // Derivatives in common light-space metres, before divergent page lookup.
     float2 sx=ddx(xy),sy=ddy(xy);
     float zx=ddx(z),zy=ddy(z),det=sx.x*sy.y-sx.y*sy.x;
+    float3 normalDx=ddx(worldNormal),normalDy=ddy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
+    // Quad helper interpolation can collapse on a finite silhouette.
+    // Pull same-primitive attributes at quarter-pixel offsets. Perspective
+    // interpolation of clip z,w recovers the local device depth by ratio.
+    if(abs(det)<=1.e-8||normalVariation<1.e-6){
+        float3 nx=2.0*(EvaluateAttributeSnapped(worldNormal,int2(4,0))-EvaluateAttributeSnapped(worldNormal,int2(-4,0)));
+        float3 ny=2.0*(EvaluateAttributeSnapped(worldNormal,int2(0,4))-EvaluateAttributeSnapped(worldNormal,int2(0,-4)));
+        if(length(nx)+length(ny)>1.e-6){
+            float2 xp=EvaluateAttributeSnapped(receiverClipZW,int2(4,0));
+            float2 xm=EvaluateAttributeSnapped(receiverClipZW,int2(-4,0));
+            float2 yp=EvaluateAttributeSnapped(receiverClipZW,int2(0,4));
+            float2 ym=EvaluateAttributeSnapped(receiverClipZW,int2(0,-4));
+            float4 w=float4(xp.y,xm.y,yp.y,ym.y);
+            if(all(abs(w)>1.e-8)&&all(abs(w)<1.e20)){
+                float4 depths=float4(xp.x,xm.x,yp.x,ym.x)/w;
+                if(all(abs(depths+shadowProjection.z)>1.e-8)&&all(abs(depths)<1.e6)){
+                    float3 cx=2.0*(receiverCoordinate(px+.25,py,depths.x)-receiverCoordinate(px-.25,py,depths.y));
+                    float3 cy=2.0*(receiverCoordinate(px,py+.25,depths.z)-receiverCoordinate(px,py-.25,depths.w));
+                    sx=float2(dot(cx,lightRight.xyz),dot(cx,lightUp.xyz));
+            sy=float2(dot(cy,lightRight.xyz),dot(cy,lightUp.xyz));
+            zx=dot(cx,lightDepth.xyz);zy=dot(cy,lightDepth.xyz);
+                    det=sx.x*sy.y-sx.y*sy.x;
+                    normalDx=nx;normalDy=ny;
+                    normalVariation=length(nx)+length(ny);
+                }
+            }
+        }
+    }
+
     float2 grad=float2(0,0);
     if(abs(det)>1.e-8)grad=float2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(ddx(worldNormal))+length(ddy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    float2 normalSlope=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    float2 nsx=(-float2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    float2 nsy=(-float2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    float2 hx=float2(0,0),hy=float2(0,0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(abs(hx)<float2(1.e6,1.e6))&&all(abs(hy)<float2(1.e6,1.e6));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -1746,25 +2064,52 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
         float2 uv=float2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         int2 pixel=int2(floor(uv)),base=int2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         float2 slope=float2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             int2 t=clamp(pixel+int2(x,y),int2(0,0),int2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,float2(t)+float2(.5,.5)-uv);
+            float2 tapOffset=float2(t)+float2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                float2 dq=float2(tapOffset.x,-tapOffset.y)*texel;
+                float planeDepthDelta=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-planeDepthDelta,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,planeDepthDelta-curved));
+            }
             float stored=sunShadow.Load(int3(base+t,0));
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 float2 delta=abs(float2(pixel+int2(x,y))+float2(.5,.5)-uv);
                 float2 w=max(float2(0,0),float2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -1839,7 +2184,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
         float3 diffuse=(1.0-F)*(1.0-metal)*base/3.14159265358979323846;
         directRadiance=(diffuse+spec)*sceneColorAndLux.xyz*sceneColorAndLux.w*nl;
     }
-    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal);
+    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal,input.receiverClipZW);
     if(grid[1]!=0u)directRadiance+=localRadiance(input.position.x,input.position.y,input.position.z,n,rough,metal,base);
     uint giGroup=(uint(roughnessEnvScale.w)>>15u)&7u;
     if(giGroup!=0u)directRadiance+=chartBounce(input.position.x,input.position.y,input.position.z,input.normal,base,metal,giGroup);
@@ -2074,10 +2419,31 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    vec2 normalSlope=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    vec2 nsx=(-vec2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    vec2 nsy=(-vec2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -2090,25 +2456,52 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
         vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         vec2 slope=vec2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            vec2 tapOffset=vec2(t)+vec2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                vec2 dq=vec2(tapOffset.x,-tapOffset.y)*texel;
+                float linear=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-linear,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+            }
             float stored=texelFetch(sunShadow,base+t,0).r;
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
                 vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -2237,7 +2630,7 @@ struct PixelInput {
     float2 uv : TEXCOORD0;
     float3 tangent : TEXCOORD1;
     float tangentSign : TEXCOORD2;
-};
+ float2 receiverClipZW : TEXCOORD3; };
 Texture2D albedoTexture : register(t3);
 SamplerState albedoSampler : register(s3);
 Texture2D metallicRoughnessTexture : register(t4);
@@ -2414,7 +2807,13 @@ float3 localRadiance(float px,float py,float deviceDepth,float3 worldNormal,floa
 }
 Texture2D<float> sunShadow : register(t12);
 cbuffer SunShadowParams : register(b13) {float4 clipParams;uint4 tableLayout;float4 lightRight;float4 lightUp;float4 lightDepth;float4 levels[4];uint4 slots[16];float4 shadowProjection;float4 shadowViewport;float4 worldX;float4 worldY;float4 worldZ;};
-float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
+float3 receiverCoordinate(float px,float py,float deviceDepth){
+    float depth=shadowProjection.w/(deviceDepth+shadowProjection.z);
+    float4 p=float4((px*shadowViewport.x-1.0)*depth*shadowProjection.x,
+        (1.0-py*shadowViewport.y)*depth*shadowProjection.y,-depth,1.0);
+    return float3(dot(p,worldX),dot(p,worldY),dot(p,worldZ));
+}
+float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal,float2 receiverClipZW){
     if(clipParams.x<0.5)return 1.0;
     float d=shadowProjection.w/(deviceDepth+shadowProjection.z);
     float4 p=float4((px*shadowViewport.x-1.0)*d*shadowProjection.x,
@@ -2425,15 +2824,65 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
     // Derivatives in common light-space metres, before divergent page lookup.
     float2 sx=ddx(xy),sy=ddy(xy);
     float zx=ddx(z),zy=ddy(z),det=sx.x*sy.y-sx.y*sy.x;
+    float3 normalDx=ddx(worldNormal),normalDy=ddy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
+    // Quad helper interpolation can collapse on a finite silhouette.
+    // Pull same-primitive attributes at quarter-pixel offsets. Perspective
+    // interpolation of clip z,w recovers the local device depth by ratio.
+    if(abs(det)<=1.e-8||normalVariation<1.e-6){
+        float3 nx=2.0*(EvaluateAttributeSnapped(worldNormal,int2(4,0))-EvaluateAttributeSnapped(worldNormal,int2(-4,0)));
+        float3 ny=2.0*(EvaluateAttributeSnapped(worldNormal,int2(0,4))-EvaluateAttributeSnapped(worldNormal,int2(0,-4)));
+        if(length(nx)+length(ny)>1.e-6){
+            float2 xp=EvaluateAttributeSnapped(receiverClipZW,int2(4,0));
+            float2 xm=EvaluateAttributeSnapped(receiverClipZW,int2(-4,0));
+            float2 yp=EvaluateAttributeSnapped(receiverClipZW,int2(0,4));
+            float2 ym=EvaluateAttributeSnapped(receiverClipZW,int2(0,-4));
+            float4 w=float4(xp.y,xm.y,yp.y,ym.y);
+            if(all(abs(w)>1.e-8)&&all(abs(w)<1.e20)){
+                float4 depths=float4(xp.x,xm.x,yp.x,ym.x)/w;
+                if(all(abs(depths+shadowProjection.z)>1.e-8)&&all(abs(depths)<1.e6)){
+                    float3 cx=2.0*(receiverCoordinate(px+.25,py,depths.x)-receiverCoordinate(px-.25,py,depths.y));
+                    float3 cy=2.0*(receiverCoordinate(px,py+.25,depths.z)-receiverCoordinate(px,py-.25,depths.w));
+                    sx=float2(dot(cx,lightRight.xyz),dot(cx,lightUp.xyz));
+            sy=float2(dot(cy,lightRight.xyz),dot(cy,lightUp.xyz));
+            zx=dot(cx,lightDepth.xyz);zy=dot(cy,lightDepth.xyz);
+                    det=sx.x*sy.y-sx.y*sy.x;
+                    normalDx=nx;normalDy=ny;
+                    normalVariation=length(nx)+length(ny);
+                }
+            }
+        }
+    }
+
     float2 grad=float2(0,0);
     if(abs(det)>1.e-8)grad=float2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(ddx(worldNormal))+length(ddy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    float2 normalSlope=-float2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    float2 nsx=(-float2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    float2 nsy=(-float2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    float2 hx=float2(0,0),hy=float2(0,0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(abs(hx)<float2(1.e6,1.e6))&&all(abs(hy)<float2(1.e6,1.e6));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -2446,25 +2895,52 @@ float sunVisibility(float px,float py,float deviceDepth,float3 worldNormal){
         float2 uv=float2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         int2 pixel=int2(floor(uv)),base=int2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         float2 slope=float2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             int2 t=clamp(pixel+int2(x,y),int2(0,0),int2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,float2(t)+float2(.5,.5)-uv);
+            float2 tapOffset=float2(t)+float2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                float2 dq=float2(tapOffset.x,-tapOffset.y)*texel;
+                float planeDepthDelta=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-planeDepthDelta,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,planeDepthDelta-curved));
+            }
             float stored=sunShadow.Load(int3(base+t,0));
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 float2 delta=abs(float2(pixel+int2(x,y))+float2(.5,.5)-uv);
                 float2 w=max(float2(0,0),float2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -2535,7 +3011,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
     float rough=max(0.045,saturate(roughnessEnvScale.x*mr.g));
     float nl=saturate(dot(n,l)), nv=saturate(dot(n,v));
     float3 directRadiance=float3(0,0,0);
-    if (nl>0.0 && nv>0.0 && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (frontFace && alphaPolicy.z<0.5 && (uint(roughnessEnvScale.w)&4u)!=0u)) && sceneLightingParameters.x>0.5 && sceneColorAndLux.w>0.0) {
         float3 halfVec=normalize(l+v);
         float nh=saturate(dot(n,halfVec));
         float vh=saturate(dot(v,halfVec));
@@ -2550,7 +3026,7 @@ float4 PSMain(PixelInput input, bool frontFace : SV_IsFrontFace) : SV_TARGET {
         float3 diffuse=(1.0-F)*(1.0-metal)*base/3.14159265358979323846;
         directRadiance=(diffuse+spec)*sceneColorAndLux.xyz*sceneColorAndLux.w*nl;
     }
-    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal);
+    if(clipParams.x>0.5)directRadiance*=sunVisibility(input.position.x,input.position.y,input.position.z,input.normal,input.receiverClipZW);
     if(grid[1]!=0u)directRadiance+=localRadiance(input.position.x,input.position.y,input.position.z,n,rough,metal,base);
     uint giGroup=(uint(roughnessEnvScale.w)>>15u)&7u;
     if(giGroup!=0u)directRadiance+=chartBounce(input.position.x,input.position.y,input.position.z,input.normal,base,metal,giGroup);
@@ -2788,10 +3264,31 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    vec2 normalSlope=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    vec2 nsx=(-vec2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    vec2 nsy=(-vec2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -2804,25 +3301,52 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
         vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         vec2 slope=vec2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            vec2 tapOffset=vec2(t)+vec2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                vec2 dq=vec2(tapOffset.x,-tapOffset.y)*texel;
+                float linear=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-linear,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+            }
             float stored=texelFetch(sunShadow,base+t,0).r;
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
                 vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -2892,7 +3416,7 @@ void main() {
     float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
     float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
     vec3 directRadiance=vec3(0.0);
-    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (gl_FrontFacing && params.alphaPolicy.z<0.5 && (uint(params.roughnessEnvScale.w)&4u)!=0u)) && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
         vec3 halfVec=normalize(l+v);
         float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
         float alpha=rough*rough, a2=alpha*alpha;

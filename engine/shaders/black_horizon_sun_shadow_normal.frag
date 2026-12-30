@@ -108,7 +108,7 @@ vec3 localRadiance(float px,float py,float deviceDepth,vec3 worldNormal,float ro
     return sum;
 }
 layout(set=0,binding=12) uniform sampler2D sunShadow;
-layout(std140,set=0,binding=13) uniform SunShadowParams {vec4 shadowProjection;vec4 shadowViewport;vec4 shadowX;vec4 shadowY;vec4 shadowZ;vec4 shadowWorldX;vec4 shadowWorldY;vec4 shadowWorldZ;};
+layout(std140,set=0,binding=13) uniform SunShadowParams {vec4 shadowProjection;vec4 shadowViewport;vec4 shadowX;vec4 shadowY;vec4 shadowZ;vec4 shadowWorldX;vec4 shadowWorldY;vec4 shadowWorldZ;vec4 shadowRasterParams;};
 float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     if(shadowViewport.z<0.5)return 1.0;
     float depth=shadowProjection.w/(deviceDepth+shadowProjection.z);
@@ -123,30 +123,63 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     float det=sx.x*sy.y-sx.y*sy.x;
     vec2 grad=vec2(0.0,0.0);
     if(abs(det)>1.e-8)grad=vec2(zx*sy.y-zy*sx.y,sx.x*zy-sy.x*zx)/det;
-    // A silhouette derivative quad may have no valid neighboring lane.
-    // Recover the receiver-plane gradient from the unperturbed normal,
-    // not from the normal map, when measured derivatives collapse.
-    if(abs(det)<=1.e-8||dot(grad,grad)<1.e-14){
-        float nz=dot(worldNormal,shadowWorldZ.xyz)/dot(shadowWorldZ.xyz,shadowWorldZ.xyz);
-        if(abs(nz)>1.e-8){
-            grad=vec2(-dot(worldNormal,shadowWorldX.xyz)/dot(shadowWorldX.xyz,shadowWorldX.xyz),
-                dot(worldNormal,shadowWorldY.xyz)/dot(shadowWorldY.xyz,shadowWorldY.xyz))*(2.0/(nz*shadowViewport.w));
-        }
+    // Analytic slope of the unperturbed receiver normal in shadow texels.
+    float xNorm2=max(dot(shadowWorldX.xyz,shadowWorldX.xyz),1.e-20);
+    float yNorm2=max(dot(shadowWorldY.xyz,shadowWorldY.xyz),1.e-20);
+    float depthNorm2=max(dot(shadowWorldZ.xyz,shadowWorldZ.xyz),1.e-20);
+    float nz=dot(worldNormal,shadowWorldZ.xyz)/depthNorm2;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    float scale=2.0/shadowViewport.w;
+    vec2 normalSlope=vec2(-dot(worldNormal,shadowWorldX.xyz)/xNorm2,
+        dot(worldNormal,shadowWorldY.xyz)/yNorm2)*scale/safeNz;
+    if((abs(det)<=1.e-8||dot(grad,grad)<1.e-14)&&abs(nz)>1.e-8)grad=normalSlope;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
+    float nzDx=dot(normalDx,shadowWorldZ.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,shadowWorldZ.xyz)/depthNorm2;
+    vec2 nsx=(vec2(-dot(normalDx,shadowWorldX.xyz)/xNorm2,
+        dot(normalDx,shadowWorldY.xyz)/yNorm2)*scale-normalSlope*nzDx)/safeNz;
+    vec2 nsy=(vec2(-dot(normalDy,shadowWorldX.xyz)/xNorm2,
+        dot(normalDy,shadowWorldY.xyz)/yNorm2)*scale-normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
     }
+    // Classic fitted map has different world texel sizes on each axis.
+    float worldTexel=scale/min(sqrt(xNorm2),sqrt(yNorm2));
+    float limit=worldTexel*sqrt(depthNorm2);
+    float rasterTolerance=min(dot(abs(grad),vec2(max(shadowRasterParams.x,0.0))),limit);
     if(abs(clip.x)>1.0||abs(clip.y)>1.0||clip.z<0.0||clip.z>1.0)return 1.0;
     ivec2 q=ivec2(uv);
     int radius=shadowViewport.z>1.5?1:0;
-    float sum=0.0;
+    float sum=0.0,totalWeight=0.0;
+    bool anyBlockedTap=false;
     for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
         ivec2 t=clamp(q+ivec2(x,y),ivec2(0,0),ivec2(int(shadowViewport.w)-1,int(shadowViewport.w)-1));
-        float receiverDepth=clip.z+dot(grad,vec2(t)+vec2(0.5,0.5)-uv);
+        vec2 dq=vec2(t)+vec2(.5,.5)-uv;
+        float linear=dot(grad,dq);
+        float receiverDepth=clip.z+linear;
+        float weight=1.0;
+        if(curvatureValid){
+            float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                -dot(abs(grad-normalSlope),abs(dq));
+            receiverDepth+=clamp(curved-linear,-limit,0.0);
+            if(x!=0||y!=0)weight=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+        }
         float storedDepth=texelFetch(sunShadow,t,0).r;
         // A clear texel contains no caster. Plane extrapolation at the
         // far depth boundary must not turn an empty tap into an occluder.
         float bias=0.0001;
-        sum+=(storedDepth>=1.0||receiverDepth-bias<=storedDepth)?1.0:0.0;
+        bool visible=storedDepth>=1.0||receiverDepth-bias-rasterTolerance<=storedDepth;
+        if(curvatureValid&&radius>0)totalWeight+=weight;
+        if(visible)sum+=weight;
+        else if(weight>0.0)anyBlockedTap=true;
     }
-    return sum/float((2*radius+1)*(2*radius+1));
+    if(!anyBlockedTap)return 1.0;
+    return sum/((curvatureValid&&radius>0)?max(totalWeight,1.e-8):float((2*radius+1)*(2*radius+1)));
 }
 void main() {
     vec3 n=normalize(fragNormal);

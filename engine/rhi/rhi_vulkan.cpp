@@ -1318,6 +1318,7 @@ public:
     black::rhi::Api Api() const noexcept override { return Api::Vulkan; }
     std::string_view BackendName() const noexcept override { return "Vulkan"; }
     Tier CapabilityTier() const noexcept override { return Tier::Crown; }
+    std::uint32_t RasterSubpixelPrecisionBitsV1() const noexcept override { return rasterSubpixelPrecisionBits_; }
     std::string AdapterName() const override { return adapterName_; }
     std::string FloatingPointDiagnosticsV1() const override {
         if(!gipa_||!instance_||!physicalDevice_)return {};
@@ -6590,6 +6591,7 @@ private:
                     queueFamily_ = family;
                     timestampValidBits_ = families[family].timestampValidBits;
                     timestampPeriodNs_ = properties.limits.timestampPeriod;
+                    rasterSubpixelPrecisionBits_ = properties.limits.subPixelPrecisionBits;
                     physicalStorageAlignment_ = (std::max)(VkDeviceSize{1}, properties.limits.minStorageBufferOffsetAlignment);
                     if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) break;
                 }
@@ -7171,6 +7173,7 @@ private:
     VkQueryPool timestampQueryPool_ = VK_NULL_HANDLE;
     std::uint32_t timestampValidBits_ = 0;
     float timestampPeriodNs_ = 0.0f;
+    std::uint32_t rasterSubpixelPrecisionBits_ = 0;
     VkDeviceSize physicalStorageAlignment_ = 1;
     mutable std::array<std::uint64_t, kFramesInFlight> gpuTimestampFenceValues_{};
     mutable std::array<std::array<bool, kGpuTimestampScopeCount>, kFramesInFlight> timestampRecorded_{};

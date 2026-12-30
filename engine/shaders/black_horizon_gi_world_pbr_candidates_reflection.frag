@@ -191,10 +191,31 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
     // Depth reconstruction can amplify quantization in small derivative
     // quads. For a constant authored normal, use its analytic plane slope.
     // On varying normals keep the geometric derivative except on collapse.
-    float nz=dot(worldNormal,lightDepth.xyz)/dot(lightDepth.xyz,lightDepth.xyz);
-    float normalVariation=length(dFdx(worldNormal))+length(dFdy(worldNormal));
+    float depthNorm2=dot(lightDepth.xyz,lightDepth.xyz);
+    float nz=dot(worldNormal,lightDepth.xyz)/depthNorm2;
+    vec3 normalDx=dFdx(worldNormal),normalDy=dFdy(worldNormal);
+    float normalVariation=length(normalDx)+length(normalDy);
     if(abs(nz)>1.e-8&&(abs(det)<=1.e-8||((uint(params.roughnessEnvScale.w)&8u)==0u&&(dot(grad,grad)<1.e-14||normalVariation<1.e-6))))
         grad=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/nz;
+    float safeNz=abs(nz)>1.e-8?nz:(nz<0.0?-1.e-8:1.e-8);
+    vec2 normalSlope=-vec2(dot(worldNormal,lightRight.xyz),dot(worldNormal,lightUp.xyz))/safeNz;
+    // The raw interpolated normal is affine on the receiver triangle.
+    // Differentiate the projected slope with the quotient rule at this
+    // lane instead of differencing its nonlinear ratio across the quad.
+    // This avoids a large curvature error when the light becomes grazing.
+    float nzDx=dot(normalDx,lightDepth.xyz)/depthNorm2;
+    float nzDy=dot(normalDy,lightDepth.xyz)/depthNorm2;
+    vec2 nsx=(-vec2(dot(normalDx,lightRight.xyz),dot(normalDx,lightUp.xyz))
+        -normalSlope*nzDx)/safeNz;
+    vec2 nsy=(-vec2(dot(normalDy,lightRight.xyz),dot(normalDy,lightUp.xyz))
+        -normalSlope*nzDy)/safeNz;
+    vec2 hx=vec2(0),hy=vec2(0);
+    bool curvatureValid=abs(nz)>1.e-8&&abs(det)>1.e-8&&normalVariation>1.e-6;
+    if(curvatureValid){
+        hx=(nsx*sy.y-nsy*sx.y)/det;
+        hy=(nsy*sx.x-nsx*sy.x)/det;
+        curvatureValid=all(lessThan(abs(hx),vec2(1.e6)))&&all(lessThan(abs(hy),vec2(1.e6)));
+    }
     if(z<0.0||z>1.0)return 1.0;
     for(uint l=0u;l<tableLayout.x;++l){
         float texel=levels[l].z,size=texel*clipParams.z;
@@ -207,25 +228,52 @@ float sunVisibility(float px,float py,float deviceDepth,vec3 worldNormal){
         vec2 uv=vec2(f.x,1.0-f.y)*clipParams.z+clipParams.w;
         ivec2 pixel=ivec2(floor(uv)),base=ivec2(int(slot%tableLayout.z),int(slot/tableLayout.z))*int(physical);
         vec2 slope=vec2(grad.x,-grad.y)*texel;
+        // Convert the selected backend's half-subpixel raster uncertainty
+        // to local normalized depth, bounded at grazing/singular slopes.
+        float rasterTolerance=min((abs(slope.x)+abs(slope.y))*max(shadowViewport.z,0.0),
+                                  texel*length(lightDepth.xyz));
         bool tent=(uint(params.roughnessEnvScale.w)&2u)!=0u&&clipParams.w>=2.0&&clipParams.x>1.5;
         int radius=clipParams.x>1.5?(tent?2:1):0;
         float sum=0.0;
         bool continuous=tent&&(uint(params.roughnessEnvScale.w)&256u)!=0u;
         float totalWeight=0.0;
+        bool anyBlockedTap=false;
         for(int y=-radius;y<=radius;++y)for(int x=-radius;x<=radius;++x){
             ivec2 t=clamp(pixel+ivec2(x,y),ivec2(0,0),ivec2(int(physical)-1,int(physical)-1));
-            float receiverDepth=z+dot(slope,vec2(t)+vec2(.5,.5)-uv);
+            vec2 tapOffset=vec2(t)+vec2(.5,.5)-uv;
+            float receiverDepth=z+dot(slope,tapOffset);
+            float confidence=1.0;
+            if(curvatureValid){
+                vec2 dq=vec2(tapOffset.x,-tapOffset.y)*texel;
+                float linear=dot(grad,dq);
+                float curved=dot(normalSlope,dq)+.75*dot(dq,hx*dq.x+hy*dq.y)
+                    -dot(abs(grad-normalSlope),abs(dq));
+                float limit=texel*length(lightDepth.xyz);
+                receiverDepth+=clamp(curved-linear,-limit,0.0);
+                // Adapt the PCF footprint rather than allowing uncertain
+                // extrapolation to add false occlusion. Nearest tap remains.
+                // Fade over the last quarter of the one-texel depth budget.
+                if(x!=0||y!=0)
+                    confidence=1.0-smoothstep(.75*limit,limit,max(0.0,linear-curved));
+            }
             float stored=texelFetch(sunShadow,base+t,0).r;
             float weight=tent?float((3-abs(x))*(3-abs(y))):1.0;
             if(continuous){
                 vec2 delta=abs(vec2(pixel+ivec2(x,y))+vec2(.5,.5)-uv);
                 vec2 w=max(vec2(0,0),vec2(2.5,2.5)-delta);
                 weight=w.x*w.y;
-                totalWeight+=weight;
             }
-            sum+=(stored>=1.0||receiverDepth-clipParams.y<=stored)?weight:0.0;
+            bool adapt=curvatureValid&&radius>0;
+            if(adapt)weight*=confidence;
+            if(continuous||adapt)totalWeight+=weight;
+            bool visible=stored>=1.0||receiverDepth-clipParams.y-rasterTolerance<=stored;
+            if(visible)sum+=weight;
+            else if(weight>0.0)anyBlockedTap=true;
         }
-        return sum/(continuous?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
+        // The entirely lit case must be exactly one, independent of
+        // reciprocal approximation and the adaptive normalization.
+        if(!anyBlockedTap)return 1.0;
+        return sum/((continuous||(curvatureValid&&radius>0))?max(totalWeight,1.e-8):(tent?81.0:float((2*radius+1)*(2*radius+1))));
     }
     return 1.0;
 }
@@ -463,7 +511,7 @@ void main() {
     float rough=max(0.045,clamp(params.roughnessEnvScale.x*mr.g,0.0,1.0));
     float nl=max(dot(n,l),0.0), nv=max(dot(n,v),0.0);
     vec3 directRadiance=vec3(0.0);
-    if (nl>0.0 && nv>0.0 && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
+    if (nl>0.0 && (nv>0.0 || (gl_FrontFacing && params.alphaPolicy.z<0.5 && (uint(params.roughnessEnvScale.w)&4u)!=0u)) && sceneLighting.parameters.x>0.5 && sceneLighting.colorAndLux.w>0.0) {
         vec3 halfVec=normalize(l+v);
         float nh=max(dot(n,halfVec),0.0), vh=max(dot(v,halfVec),0.0);
         float alpha=rough*rough, a2=alpha*alpha;

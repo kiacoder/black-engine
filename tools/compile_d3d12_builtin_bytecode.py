@@ -36,7 +36,10 @@ def archive_bytes(raw: bytes) -> bytes:
             info=zipfile.ZipInfo(name,date_time=(1980,1,1,0,0,0))
             info.create_system=3
             info.external_attr=0o100644<<16
-            archive.writestr(info,data,compress_type=zipfile.ZIP_DEFLATED,compresslevel=9)
+            # LZMA compresses the repeated hex/source header more effectively.
+            # The two members and SHA-256 contract are unchanged; native CMake
+            # extraction is verified without introducing a Python dependency.
+            archive.writestr(info,data,compress_type=zipfile.ZIP_LZMA)
     return stream.getvalue()
 
 def read_header(path: pathlib.Path = OUT) -> str:

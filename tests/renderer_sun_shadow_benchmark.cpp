@@ -17,6 +17,9 @@
 #include <string>
 using namespace black;
 using Clock=std::chrono::steady_clock;
+// Current live native/legacy clipmap is 3x3 pages per level, four levels.
+// Physical atlas capacity remains 64; logical coverage is exactly 36.
+constexpr unsigned kExpectedClipmapLogicalPages=3u*3u*4u;
 double p50(std::vector<double> v){std::sort(v.begin(),v.end());return v[v.size()/2];}
 std::shared_ptr<MeshData> Tile(bool alternate){
     auto m=std::make_shared<MeshData>();
@@ -120,8 +123,8 @@ int VerifyPopulatedPan(Renderer& r,unsigned w,unsigned h,unsigned mode,
            d.sunClipmapHistoryHits>d.sunClipmapPagesReused||
            ((!d.sunClipmapPersistentEnabled||track==8||track==9||track==10||track==12||track==13)&&d.sunClipmapHistoryHits))return 1;
         aliasedFrames+=d.sunClipmapEmptyAliases!=0;demandFrames+=d.sunClipmapUndemanded!=0;restored+=d.sunClipmapRestored;
-        if(d.sunClipmapPagesDrawn+d.sunClipmapPagesReused+d.sunClipmapEmptyAliases+d.sunClipmapUndemanded!=64||
-           d.sunClipmapPhysicalPages+d.sunClipmapEmptyAliases+d.sunClipmapUndemanded!=64||
+        if(d.sunClipmapPagesDrawn+d.sunClipmapPagesReused+d.sunClipmapEmptyAliases+d.sunClipmapUndemanded!=kExpectedClipmapLogicalPages||
+           d.sunClipmapPhysicalPages+d.sunClipmapEmptyAliases+d.sunClipmapUndemanded!=kExpectedClipmapLogicalPages||
            d.sunClipmapDormant>d.sunClipmapUndemanded||d.sunClipmapRestored>d.sunClipmapPagesReused||
            (!cache&&(d.sunClipmapDormant||d.sunClipmapRestored))||(!d.sunClipmapPersistentEnabled&&!d.sunShadowDraws)||
            d.sunShadowUniformRingEnabled!=ring||d.sunClipmapFastPlanEnabled!=fast)return 1;
@@ -276,13 +279,84 @@ int VerifyPopulatedPan(Renderer& r,unsigned w,unsigned h,unsigned mode,
     }
     return 0;
 }
+// Issue #7: a shallow convex curved receiver has a strict analytic
+// no-self-occlusion condition for the selected grazing directional light.
+// z=.03*x*x+.02*y*y, |x|<=2; dz/dx<=.12, sun dz/dx=.2/.98>.12.
+// Compare shadow off/hard/filter with and without a nearby raised caster.
+int VerifyCurvedReceiver(Renderer& r,unsigned w,unsigned h,unsigned mode,bool clipmap){
+    char familyEnv[4]{};
+    const auto familyChars=GetEnvironmentVariableA("BLACK_ENGINE_CURVED_MATERIAL_FAMILY",familyEnv,sizeof(familyEnv));
+    const unsigned family=familyChars==0?0u:familyChars==1&&familyEnv[0]>='0'&&familyEnv[0]<='3'?unsigned(familyEnv[0]-'0'):4u;
+    if(family>3)return 1;
+    Scene scene;
+    auto lighting=scene.LightingV1();
+    const float inv=1.f/std::sqrt(.98f*.98f+.2f*.2f);
+    lighting.sun.directional.directionToLight={.98f*inv,0,.2f*inv};
+    lighting.sun.directional.illuminanceLux=5.4f;
+    if(!scene.SetLightingV1(lighting))return 1;
+    auto surface=std::make_shared<MeshData>();
+    auto mat=std::make_shared<horizon::MaterialAssetV1>(*Tile(false)->material);
+    if(!(family&1u))mat->normalMap={};
+    else mat->normalMap={1,1,horizon::ColorEncodingV1::Linear,{128,128,255,255}};
+    if(!(family&2u)){mat->emissive={};mat->emissiveFactor={0,0,0};}
+    else mat->emissiveFactor={.03f,.03f,.03f};
+    mat->baseColor={1,1,horizon::ColorEncodingV1::SRGB,{180,175,160,255}};
+    mat->metallicFactor=0;mat->roughnessFactor=.9f;
+    surface->material=mat;
+    constexpr unsigned cols=32,rows=24;
+    for(unsigned y=0;y<=rows;++y)for(unsigned x=0;x<=cols;++x){
+        const float wx=-2.f+4.f*float(x)/cols,wy=-1.5f+3.f*float(y)/rows;
+        const float z=.03f*wx*wx+.02f*wy*wy;
+        surface->vertices.push_back({{wx,wy,z},{1,1,1}});
+        const float nx=-.06f*wx,ny=-.04f*wy,norm=1/std::sqrt(1+nx*nx+ny*ny);
+        surface->normals.push_back({nx*norm,ny*norm,norm});
+        if(family&1u){const float tangentNorm=1/std::sqrt(1+nx*nx);surface->tangents.push_back({tangentNorm,0,-nx*tangentNorm,1});}
+        surface->texcoords0.push_back({float(x)/cols,float(y)/rows});
+    }
+    for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x){
+        const auto a=y*(cols+1)+x,b=a+1,c=a+cols+1,d=c+1;
+        surface->indices.insert(surface->indices.end(),{a,b,d,a,d,c});
+    }
+    if(!scene.Add({surface}))return 1;
+    auto blocker=Tile(false);blocker->material=mat;
+    if(!(family&1u))blocker->tangents.clear();
+    MeshInstance raised{blocker};
+    raised.world=math::Identity();raised.world.at(0,0)=.7f;raised.world.at(1,1)=.7f;raised.world.at(3,2)=.045f;
+    const auto dir=std::filesystem::path("Testing/CurvedSunShadows");
+    std::filesystem::create_directories(dir);
+    EntityHandle handle{};
+    for(unsigned track=0;track<8;++track){
+        const unsigned view=track%4;
+        if(track==4){handle=scene.Add(raised);if(!handle)return 1;}
+        const math::Vec3 eyes[]={{0,0,4},{.6f,.2f,4},{2.5f,.2f,2},{-.55f,-.2f,4}};
+        const auto eye=eyes[view];r.SetView(math::LookAtRH(eye,{0,0,0},{0,1,0}));
+        r.SetVerificationReadbackEnabled(true);
+        std::vector<std::uint8_t> hdr;
+        if(!r.Render(scene)||!r.LastVerificationLinearHdrV1(hdr)||hdr.size()!=std::size_t(w)*h*8){
+            std::cerr<<"curved shadow render "<<track<<" "<<r.LastError()<<'\n';return 1;
+        }
+        const auto d=r.Diagnostics();
+        if(d.sunShadowMode!=mode||d.sunClipmapEnabled!=clipmap||(mode&&d.sunShadowDraws==0)||
+           d.horizonMaterialFamilyDrawsV1[family]==0||
+           d.horizonMaterialFamilyDrawsV1[family]!=d.blackHorizonLitDrawCalls){
+            std::cerr<<"curved shadow counter mismatch "<<track<<'\n';return 1;
+        }
+        std::ofstream out(dir/(std::to_string(track)+".rgba16f"),std::ios::binary);
+        out.write(reinterpret_cast<const char*>(hdr.data()),hdr.size());out.close();if(!out)return 1;
+        std::cout<<"CURVED_SHADOW track="<<track<<" mode="<<mode<<" clipmap="<<clipmap
+            <<" draws="<<d.sunShadowDraws<<" pages="<<d.sunClipmapPagesDrawn<<" bytes="<<hdr.size()<<" raster_subpixel_bits="<<d.sunShadowRasterSubpixelBitsV1<<" material_family="<<family<<" material_draws="<<d.horizonMaterialFamilyDrawsV1[family]<<'\n';
+    }
+    return 0;
+}
+
 int main(int argc,char** argv){
     std::cout<<std::unitbuf;
     const bool vk=argc>1&&std::string(argv[1])=="vulkan";
     const bool smoke=argc>2&&std::string(argv[2])=="smoke";
     const unsigned mode=argc>3?unsigned(std::atoi(argv[3])):2;
     const unsigned w=smoke?641:1920,h=smoke?361:1080;
-    const bool cacheTest=argc>4;
+    const bool curvedTest=argc>4&&std::string(argv[4])=="curved";
+    const bool cacheTest=argc>4&&!curvedTest;
     char clipEnv[8]{};
     const bool clipmap=mode&&GetEnvironmentVariableA("BLACK_ENGINE_SUN_SHADOW_CLIPMAP",clipEnv,sizeof(clipEnv))==1&&clipEnv[0]=='1';
     const bool cache=cacheTest&&std::string(argv[4])=="1";
@@ -321,6 +395,7 @@ int main(int argc,char** argv){
     if(!r.Initialize(hwnd,w,h,vk?rhi::Api::Vulkan:rhi::Api::Direct3D)){std::cerr<<r.LastError();return 1;}
     r.SetProjection(math::PerspectiveFovRH(.78f,float(w)/h,.1f,200.f));
     r.SetView(math::LookAtRH({0,0,4},{0,0,0},{0,1,0}));
+    if(curvedTest)return VerifyCurvedReceiver(r,w,h,mode,clipmap);
     if(argc>9&&std::string(argv[9])=="populated"){
         if(!clipmap||!mode)return 1;
         return VerifyPopulatedPan(r,w,h,mode,cache,fast,pan,ring,dense,persistentTest,adaptiveTest,depthOnly);
@@ -409,9 +484,9 @@ int main(int argc,char** argv){
            (fast&&(fullRebuild||partial||track==1||track==11||track==12||track==14)&&d.sunClipmapPlanHit)||
            (fast&&fullReuse&&!d.sunClipmapPlanHit)||
            (d.sunClipmapPlanHit&&(d.sunClipmapPagesDrawn||d.sunShadowBoundsVertices))||
-           d.sunClipmapPagesDrawn+d.sunClipmapPagesReused!=(clipmap?64u:0u)||
+           d.sunClipmapPagesDrawn+d.sunClipmapPagesReused!=(clipmap?kExpectedClipmapLogicalPages:0u)||
            (!clipCache&&d.sunClipmapPagesReused)||
-           (clipCache&&fullRebuild&&d.sunClipmapPagesDrawn!=64)||
+           (clipCache&&fullRebuild&&d.sunClipmapPagesDrawn!=kExpectedClipmapLogicalPages)||
            (clipCache&&fullReuse&&(d.sunClipmapPagesDrawn||d.sunShadowDraws||d.sunShadowBoundsVertices))||
            (clipCache&&partial&&(!d.sunClipmapPagesDrawn||!d.sunClipmapPagesReused||d.sunShadowBoundsVertices))||
            (!clipCache&&(clipmap?(draws?d.sunShadowDraws<draws:d.sunShadowDraws!=0):d.sunShadowDraws!=draws))||
@@ -436,8 +511,8 @@ int main(int argc,char** argv){
                 if(!r.Render(scene))return 1;auto d=r.Diagnostics();
                 if(mode&&!clipmap&&(d.sunShadowCacheHit!=cache||d.sunShadowDraws!=(cache?0u:count)||
                     d.sunShadowMapBuilds!=unsigned(!cache)||(cache&&d.sunShadowBoundsVertices)))return 1;
-                if(clipmap&&(d.sunClipmapPagesDrawn+d.sunClipmapPagesReused!=64||
-                    (cache&&d.sunShadowBoundsVertices)||(!cache&&d.sunClipmapPagesDrawn!=64)||
+                if(clipmap&&(d.sunClipmapPagesDrawn+d.sunClipmapPagesReused!=kExpectedClipmapLogicalPages||
+                    (cache&&d.sunShadowBoundsVertices)||(!cache&&d.sunClipmapPagesDrawn!=kExpectedClipmapLogicalPages)||
                     (cache&&track==0&&(d.sunClipmapPagesDrawn||d.sunShadowDraws))))return 1;
                 if(d.sunClipmapPlanBuilds!=unsigned(clipmap&&!d.sunClipmapPlanHit)||
                     (!fast&&d.sunClipmapPlanHit)||(fast&&track==0&&!d.sunClipmapPlanHit))return 1;

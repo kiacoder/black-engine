@@ -447,6 +447,9 @@ public:
     // against platform metadata and the actual created device. False is not
     // a general proof of hardware execution (an adapter may be unclassified).
     virtual bool IsVerifiedSoftwareAdapterV1() const noexcept { return false; }
+    // Rasterizer coordinate fractional precision for sampled depth tolerance.
+    // Unknown/unreported is zero; do not infer from API family or tier.
+    virtual std::uint32_t RasterSubpixelPrecisionBitsV1() const noexcept { return 0; }
 };
 
 // ---------------------------------------------------------------------------
