@@ -17,3 +17,7 @@ Both old raster/sampler headers from 34ed2c6 versus current source; GCC 15.2 -O3
 | Linear texture | 47.1124 ms | 44.8280 ms |
 
 These are isolated CPU reference-render timings, not production renderer FPS or physical GPU measurements. The benefit depends on blending, filtering, clipping and overdraw; concurrent local builds introduce noise. Hosted qualification pending.
+
+## Hosted test portability follow-up
+
+Exact commit 5be3649: seven of eight hosted workflows passed. Standalone CPU physics workflow 52838002753 failed its Ubuntu 24.04 integration-test compilation with GCC -Werror=maybe-uninitialized on the ternary-constructed optional clip; the 3D reference job passed. The 2D test was not run. The test now constructs engaged and absent clips on separate control-flow paths, preserving all seeded cases and strict warnings. The production raster and sampler are unchanged. Corrected test: MSVC Release, GCC 15.2 -O3 strict warnings, and GCC ASan/UBSan each passed 567 checks. An initial local CTest invocation selected no tests (incorrect test-name expression); the rebuilt executable was then run directly and passed. Hosted requalification is pending.

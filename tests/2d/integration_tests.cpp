@@ -121,11 +121,16 @@ int main() try {
         const auto mode=static_cast<Blend2D>(i%3);
         const auto filter=i%2?Filter2D::linear:Filter2D::nearest;
         const Texture2D* tex=i%4?&non_square:nullptr;
-        const OptionalClip2D clip=i%5==0?OptionalClip2D{ClipRect2D{-4,1,19,17}}:
-                                 i%5==1?OptionalClip2D{ClipRect2D{7,6,7,16}}:std::nullopt;
         const Vec2 ua{random_uv(),random_uv()},ub{random_uv(),random_uv()},uc{random_uv(),random_uv()};
-        old_triangle(baseline,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
-        raster_triangle_2d(optimized,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
+        // Keep each optional construction on its own control-flow path so
+        // older GCC can prove that engaged clip coordinates are initialized.
+        const auto render_pair=[&](OptionalClip2D clip){
+            old_triangle(baseline,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
+            raster_triangle_2d(optimized,a,b,third,color,mode,clip,tex,filter,ua,ub,uc);
+        };
+        if(i%5==0) render_pair(ClipRect2D{-4,1,19,17});
+        else if(i%5==1) render_pair(ClipRect2D{7,6,7,16});
+        else render_pair(std::nullopt);
         check(optimized.pixels()==baseline.pixels(),"randomized exact checked-raster parity");
     }
     const auto before=optimized.pixels();
