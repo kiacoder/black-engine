@@ -8,7 +8,7 @@ Shared per-node sorted child pages eliminate redundant per-cluster allocation an
 
 ## 31 December 2026 - geometry cache sample bounds audit
 
-Explicit guard added before first/last sample access; both existing loaders already enforced nonempty published sources. Windows and fresh GCC lifecycle and cache regressions passed. [Evidence and limits](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); hosted qualification pending, no previously reachable crash reproduced.
+Explicit guard added before first/last sample access; both existing loaders already enforced nonempty published sources. Windows and fresh GCC lifecycle and cache regressions passed. [Evidence and limits](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); exact 438a162 hosted qualification 8/8 passed. Historical audit candidate reconciled; no previously reachable crash reproduced.
 
 ## 31 December 2026 - frame graph declaration name index
 
