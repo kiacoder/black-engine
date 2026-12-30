@@ -267,3 +267,7 @@ Real native cache and character latency profiling adds bounded 100–2000 iterat
 [**State of the Art in Computer Graphics**](State-of-the-Art-Computer-Graphics.md) summarizes the second original deep-research report: real-time/path tracing, neural rendering and reconstruction, Slang and MaterialX, OpenUSD/glTF, GPU APIs, profiling, and a prioritized opportunity map. The complete original is preserved at [Research 33](../research/33-next-generation-renderer-original-research-2026-12-27.md).
 
 [**Nanite and Virtualized Geometry**](Nanite-and-Virtualized-Geometry.md) now links to the original Nanite-specific report at [Research 32](../research/32-nanite-virtualized-geometry-original-research-2026-12-27.md), alongside the Black-Mesh synthesis in [Research 31](../research/31-nanite-deep-research-2026-12-27.md).
+
+## Unreal Sensei UE5.8 full-course engineering research (2026-12-30)
+
+[**Unreal Sensei 2026 UE5.8 starter course — Black Engine transfer**](Unreal-Sensei-UE58-Course-Research.md): a chapter-by-chapter, source-constrained engineering guide to the 5:50:19 tutorial, including materials, Black Horizon lighting, terrain, foliage, Black-Mesh/Nanite, gameplay Blueprints, AI/MCP and generated C++, and a modular castle-to-playable-game workflow. [Detailed 31-chapter report and acceptance roadmap](../docs/research/UNREAL_SENSEI_UE58_FULL_COURSE_2026-12-30.md). The video's complete transcript and frames were inaccessible; the study preserves that evidence limitation explicitly.

@@ -281,3 +281,7 @@ Consolidates and extends [01 — geometry virtualization](01-geometry-virtualiza
 - [33 — State of the Art in Computer Graphics for Black Engine](33-next-generation-renderer-original-research-2026-12-27.md) — original 213-line report preserved verbatim from Downloads.
 
 Wiki summaries: [Nanite and Virtualized Geometry](../wiki/Nanite-and-Virtualized-Geometry.md) and [State of the Art in Computer Graphics](../wiki/State-of-the-Art-Computer-Graphics.md). Research 31 is the additional Black-Mesh engineering synthesis; it is not a replacement for either original report.
+
+## Unreal Sensei UE5.8 starter course — source-constrained engineering review (2026-12-30)
+
+[Full 31-chapter Black Engine transfer study](../docs/research/UNREAL_SENSEI_UE58_FULL_COURSE_2026-12-30.md) and [wiki navigation](../wiki/Unreal-Sensei-UE58-Course-Research.md) analyze the actual 5:50:19 2026 course via creator-published chapter metadata, official Epic technology documentation, and Black Engine's current editor/renderer status. Includes exact seek links, provenance, independent qualification fixtures, risks, and a prioritized roadmap. **No claim of complete transcript or direct video playback.**
