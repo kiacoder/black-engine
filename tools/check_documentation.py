@@ -15,7 +15,7 @@ from pathlib import Path, PurePosixPath
 import posixpath
 import re
 import subprocess
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVE = ("docs/CURRENT_STATUS.md", "docs/NEXT.md", "docs/AI_HANDOFF.md", "docs/README.md")
@@ -101,19 +101,153 @@ def check(root: Path) -> tuple[list[str], int, int]:
     return errors, len(markdown), count
 
 
+WIKI_ORIGIN = "https://github.com/kiacoder/black-engine/"
+
+
+def wiki_route(target: str) -> str:
+    if target == "wiki/README.md":
+        return "Home"
+    return quote(PurePosixPath(target).stem, safe="-._~")
+
+
+def wiki_destination(owner: str, dest: str, files: set[str], directories: set[str]) -> str:
+    parsed = urlsplit(dest)
+    target = resolve(owner, dest)
+    if target is None:
+        return dest
+    if target in files and target.startswith("wiki/") and \
+            target.count("/") == 1 and target.lower().endswith(".md"):
+        result = wiki_route(target)
+    elif target in files:
+        result = WIKI_ORIGIN + "blob/main/" + quote(target, safe="/-._~")
+    elif target in directories:
+        result = WIKI_ORIGIN + "tree/main/" + quote(target, safe="/-._~")
+    else:
+        raise ValueError(f"{owner}: missing tracked link {dest!r}")
+    if parsed.query:
+        result += "?" + parsed.query
+    if parsed.fragment:
+        result += "#" + parsed.fragment
+    return result
+
+
+def render_wiki_page(owner: str, text: str, files: set[str], directories: set[str]) -> str:
+    # Mask comments and inline code without changing offsets, and skip fenced
+    # blocks altogether. Only replace the actual destination spans.
+    def mask(match):
+        return re.sub(r"[^\r\n]", " ", match.group(0))
+    visible = re.sub(r"<!--.*?-->", mask, text, flags=re.S)
+    fence = None
+    rendered = []
+    for original, line in zip(text.splitlines(keepends=True), visible.splitlines(keepends=True)):
+        marker = FENCE.match(line)
+        if marker:
+            token = marker.group(1)
+            if fence is None:
+                fence = token
+            elif fence[0] == token[0] and len(token) >= len(fence):
+                fence = None
+            rendered.append(original)
+            continue
+        if fence is not None:
+            rendered.append(original)
+            continue
+        line = CODE.sub(mask, line)
+        spans = {}
+        for regex in (INLINE, REFERENCE, HTML_LINK):
+            for match in regex.finditer(line):
+                group = 1 if match.group(1) is not None else 2
+                start, end = match.span(group)
+                dest = original[start:end]
+                spans[(start, end)] = wiki_destination(owner, dest, files, directories)
+        for (start, end), replacement in sorted(spans.items(), reverse=True):
+            original = original[:start] + replacement + original[end:]
+        rendered.append(original)
+    return "".join(rendered)
+
+
+def render_wiki(root: Path, output: Path) -> int:
+    files = tracked(root)
+    directories = {"."}
+    for path in files:
+        directories.update(str(parent) for parent in PurePosixPath(path).parents)
+    sources = sorted(p for p in files if p.startswith("wiki/") and p.count("/") == 1 and p.endswith(".md"))
+    pages = {}
+    for source in sources:
+        name = unquote(wiki_route(source)) + ".md"
+        if name in pages:
+            raise ValueError(f"Duplicate wiki page {name}")
+        pages[name] = render_wiki_page(source, (root / source).read_text(encoding="utf-8-sig"), files, directories)
+    output.mkdir(parents=True, exist_ok=True)
+    if any(output.iterdir()):
+        raise ValueError("Wiki render output must be empty; never overwrite a live checkout")
+    for name, page in pages.items():
+        (output / name).write_text(page, encoding="utf-8", newline="\n")
+    return len(pages)
+
+
+def check_wiki(root: Path, directory: Path) -> tuple[list[str], int, int]:
+    files = tracked(root)
+    repo_dirs = {"."}
+    for path in files:
+        repo_dirs.update(str(parent) for parent in PurePosixPath(path).parents)
+    pages = sorted(directory.glob("*.md"))
+    names = {page.stem for page in pages}
+    if not pages:
+        return ["No wiki Markdown pages found"], 0, 0
+    errors = []
+    count = 0
+    for page in pages:
+        for line, dest in destinations(page.read_text(encoding="utf-8-sig")):
+            parsed = urlsplit(dest)
+            if not parsed.path:
+                continue
+            if parsed.scheme or parsed.netloc:
+                if dest.startswith(WIKI_ORIGIN + "blob/main/"):
+                    target = unquote(parsed.path.split("/blob/main/", 1)[1])
+                    invalid = target not in files
+                elif dest.startswith(WIKI_ORIGIN + "tree/main/"):
+                    target = unquote(parsed.path.split("/tree/main/", 1)[1])
+                    invalid = target not in repo_dirs
+                elif dest.startswith(WIKI_ORIGIN + "wiki/"):
+                    invalid = unquote(parsed.path.split("/wiki/", 1)[1]) not in names
+                else:
+                    continue
+            else:
+                # Wiki routes are extensionless flat page names, not repo paths.
+                invalid = unquote(parsed.path) not in names
+            count += 1
+            if invalid:
+                errors.append(f"{page.name}:{line}: invalid wiki route {dest!r}")
+    return errors, len(pages), count
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
     parser.add_argument("--json",action="store_true",help="emit one JSON result")
+    wiki = parser.add_mutually_exclusive_group()
+    wiki.add_argument("--render-wiki",type=Path,help="render tracked wiki source into an empty staging directory")
+    wiki.add_argument("--check-wiki",type=Path,help="validate wiki routes in an existing local checkout")
     args=parse_cli(parser,"documentation-check")
-    errors, files, links = check(args.root.resolve())
+    root=args.root.resolve()
+    if args.render_wiki:
+        render_wiki(root,args.render_wiki.resolve())
+        errors,files,links=check_wiki(root,args.render_wiki.resolve())
+    elif args.check_wiki:
+        errors,files,links=check_wiki(root,args.check_wiki.resolve())
+    else:
+        errors, files, links = check(root)
     log=get_logger("documentation-check")
     for issue in errors:
         log.error("%s",issue)
     if args.json:
         print(json.dumps({"files":files,"links":links,"issues":errors}))
     else:
-        print(f"Checked {files} tracked Markdown files and {links} local file references; {len(errors)} issues")
+        summary = (f"Checked {files} wiki pages and {links} routed links; {len(errors)} issues"
+                   if args.render_wiki or args.check_wiki else
+                   f"Checked {files} tracked Markdown files and {links} local file references; {len(errors)} issues")
+        print(summary)
     return int(bool(errors))
 
 

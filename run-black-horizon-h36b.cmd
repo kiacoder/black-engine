@@ -4,7 +4,6 @@ cd /d "%~dp0"
 if not exist "build\Release\black_engine.exe" (
   echo Black Engine Release build not found.
   echo Build it first with: cmake --build build --config Release --target black_engine
-  pause
   exit /b 1
 )
 rem H3.6B-006 experimental live depth-aware HDR fog (off by default in engine).
@@ -29,8 +28,6 @@ echo Controls: WASD move, Space/Ctrl vertical, right mouse look.
 echo Compare baseline: run-black-horizon.cmd nofog noclouds
 echo.
 "build\Release\black_engine.exe"
-if errorlevel 1 (
-  echo Black Engine exited with code %errorlevel%.
-  pause
-)
-endlocal
+set "rc=%errorlevel%"
+if not "%rc%"=="0" echo Black Engine exited with code %rc%.
+endlocal & exit /b %rc%

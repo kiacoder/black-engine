@@ -4,7 +4,6 @@ cd /d "%~dp0"
 if not exist "build\Release\black_engine.exe" (
   echo Black Engine Release build not found.
   echo Build it first with: cmake --build build --config Release --target black_engine
-  pause
   exit /b 1
 )
 set "BLACK_ENGINE_DEMO=horizon"
@@ -33,8 +32,6 @@ if defined BLACK_ENGINE_AERIAL_WORLD_SCALE echo H3.5B local aerial preview ON: %
 echo WASD: move   Space/Ctrl: rise/fall   Right mouse: look
 echo T: toggle look   Esc: release mouse   L: compatibility mouse
 "build\Release\black_engine.exe"
-if errorlevel 1 (
-  echo Black Engine exited with error code %errorlevel%.
-  pause
-)
-endlocal
+set "rc=%errorlevel%"
+if not "%rc%"=="0" echo Black Engine exited with error code %rc%.
+endlocal & exit /b %rc%

@@ -37,6 +37,7 @@ struct WasapiPlaybackV1 {
     std::uint64_t emptyPaddingWhileStreaming = 0; // diagnostic, not measured underruns
     bool drained = false; // shared queue observed empty (may be reset; see discardedFrames)
     bool endpointUnavailable = false;
+    bool injectedFailure = false; // only the explicitly invoked native test seam
     bool stoppedByRequest = false;
     bool cancelledBeforeStart = false; // no Start call after cancellation was observed
     std::uint64_t discardedFrames = 0; // Reset confirmed queued frames discarded, not played

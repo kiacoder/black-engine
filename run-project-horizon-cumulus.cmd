@@ -12,8 +12,6 @@ if not defined BLACK_ENGINE_HORIZON_ROOT set "BLACK_ENGINE_HORIZON_ROOT=%~dp0"
 if defined BLACK_ENGINE_HORIZON_EXE goto found
 if exist "%~dp0build\Release\black_engine.exe" set "BLACK_ENGINE_HORIZON_EXE=%~dp0build\Release\black_engine.exe"
 if not defined BLACK_ENGINE_HORIZON_EXE if exist "%~dp0build\black_engine.exe" set "BLACK_ENGINE_HORIZON_EXE=%~dp0build\black_engine.exe"
-if not defined BLACK_ENGINE_HORIZON_EXE if exist "%~dp0..\black-engine-engine-only-build\native\Release\black_engine.exe" set "BLACK_ENGINE_HORIZON_EXE=%~dp0..\black-engine-engine-only-build\native\Release\black_engine.exe"
-if not defined BLACK_ENGINE_HORIZON_EXE if exist "%~dp0..\..\Builds\black-engine-engine-only-build\native\Release\black_engine.exe" set "BLACK_ENGINE_HORIZON_EXE=%~dp0..\..\Builds\black-engine-engine-only-build\native\Release\black_engine.exe"
 :found
 if not defined BLACK_ENGINE_HORIZON_EXE goto missing
 if not exist "%BLACK_ENGINE_HORIZON_EXE%" goto missing
@@ -21,10 +19,10 @@ if /i "%~1"=="--verify" goto verify
 if /i "%~2"=="--verify" goto verify
 if /i "%~1"=="--editor" goto editor
 if /i "%~2"=="--editor" goto editor
-start "" "%BLACK_ENGINE_HORIZON_EXE%"
+"%BLACK_ENGINE_HORIZON_EXE%"
 exit /b %ERRORLEVEL%
 :editor
-start "" "%BLACK_ENGINE_HORIZON_EXE%" --editor
+"%BLACK_ENGINE_HORIZON_EXE%" --editor
 exit /b %ERRORLEVEL%
 :verify
 "%BLACK_ENGINE_HORIZON_EXE%" --verify-horizon-assets

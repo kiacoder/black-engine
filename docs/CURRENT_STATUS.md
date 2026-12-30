@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - APP tower and native audio reopen evidence
+
+Eight published APP repairs are reconciled after exact hosted and current native regression checks. Launcher portability and wiki routing repairs remove implicit adapter/sibling-build overrides, pauses and lost exit codes, and validate generated wiki links; local verification is complete, hosted qualification pending. [Launcher/wiki evidence](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). Black Echo also reopened a real endpoint in five injected-failure tests; physical disconnect qualification remains open. [APP evidence](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md) · [audio evidence](BLACK_ECHO_ENDPOINT_RECOVERY_2026-12-30.md).
+
 ## 30 December 2026 - editor command provenance
 
 Deferred UI commands bind to their originating controller, existing Scene identity/revisions and optional entity handle. Stale dialog responses and asset-browser imports fail before mutation. [Issue #16 evaluation and verification](BLACK_ENGINE_EDITOR_COMMAND_PROVENANCE_2026-12-30.md).

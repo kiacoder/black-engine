@@ -6,7 +6,7 @@
       "area": "APP",
       "severity": "high",
       "title": "Per-Frame SetWindowTextW DWM/UIA IPC Storm & Unconditional Sleep(1) FPS Cap in Preview Loops",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -38,7 +38,7 @@
       "area": "APP",
       "severity": "medium",
       "title": "CLI Argument Parsing Uses Raw std::stoull / std::stoul: Negative Wraparound, Trailing Garbage & Exceptions",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -46,7 +46,7 @@
       "area": "APP",
       "severity": "medium",
       "title": "Missing Win32 PerMonitorV2 HiDPI Manifest & Common Controls v6 Manifest Causes Blurry Swapchain & Editor UI",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -62,7 +62,7 @@
       "area": "APP",
       "severity": "medium",
       "title": "Nested scene editing needs broader authoring qualification",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -110,7 +110,7 @@
       "area": "APP",
       "severity": "low",
       "title": "Project Horizon manifest header floats are not validated finite or in range",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -118,7 +118,7 @@
       "area": "APP",
       "severity": "low",
       "title": "Terrain bounds numeric conversion validation",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -126,7 +126,7 @@
       "area": "APP",
       "severity": "low",
       "title": "Process diagnostics enumerates PDH instances on every query",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -134,7 +134,7 @@
       "area": "APP",
       "severity": "low",
       "title": "Crash diagnostics are limited to MAX_PATH and fixed drives",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -790,7 +790,7 @@
       "area": "DOC",
       "severity": "high",
       "title": "325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -1534,7 +1534,7 @@
       "area": "REPO",
       "severity": "high",
       "title": "Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -1842,6 +1842,14 @@
     {
       "title": "Selection outline fragments across irregular rock surfaces (closed: verified repair)",
       "url": "https://github.com/kiacoder/black-engine/issues/10"
+    },
+    {
+      "title": "Black Echo audio primitive and lifecycle evaluation",
+      "url": "https://github.com/kiacoder/black-engine/issues/15"
+    },
+    {
+      "title": "Editor lifetime-bound command provenance evaluation (closed: verified implementation)",
+      "url": "https://github.com/kiacoder/black-engine/issues/16"
     }
   ]
 }

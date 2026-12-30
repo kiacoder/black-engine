@@ -48,7 +48,7 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_FONT_BOLD` | explicit bold font path/name, regular override fallback | `tools/portable_font.py` |
 | `BLACK_ENGINE_FRAME_GRAPH` | 0 or 1; validated at app startup | `apps/engine/main.cpp`, `engine/renderer.cpp`, `run-black-horizon-animated-cloud.cmd`, `run-black-horizon-h36b.cmd`, `run-black-horizon-height-fog.cmd`, `run-black-horizon-local-fog.cmd`, `run-black-horizon.cmd`, `tools/launch_preview.py` |
 | `BLACK_ENGINE_FRAME_GRAPH_CACHE` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
-| `BLACK_ENGINE_GPU` | adapter hint; selected native backend validates actual adapter | `apps/engine/main.cpp`, `run-project-horizon-play.cmd`, `run-project-horizon-remaster.cmd`, `tools/launch_preview.py` |
+| `BLACK_ENGINE_GPU` | adapter hint; selected native backend validates actual adapter | `apps/engine/main.cpp` |
 | `BLACK_ENGINE_GPU_CULLING` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_GPU_CULLING_FANOUT` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_GPU_SHADOW_TIMING` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |

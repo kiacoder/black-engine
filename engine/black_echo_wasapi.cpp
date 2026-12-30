@@ -62,7 +62,7 @@ const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept {
 
 namespace {
 WasapiPlaybackV1 RunWasapiAttemptV1(MixerV1& mixer, std::uint64_t frameCount,
-                                    AudioControlV1* control) noexcept {
+                                    AudioControlV1* control,bool injectAfterStart=false) noexcept {
     const bool continuous = control != nullptr;
     WasapiPlaybackV1 result;
     result.sampleRate = mixer.SampleRate();
@@ -216,6 +216,13 @@ WasapiPlaybackV1 RunWasapiAttemptV1(MixerV1& mixer, std::uint64_t frameCount,
     if (FAILED(hr)) return fail(WasapiStageV1::Start, hr);
     stream.started = true;
     if (continuous) control->SetStreamRunningFromOwner(true);
+    // Regression-only path: simulate an invalidated refill after the initial
+    // real submission/start. ActiveStream and COM destructors still execute
+    // normally before any retry. Production attempts always pass false.
+    if (injectAfterStart) {
+        result.injectedFailure=true;
+        return fail(WasapiStageV1::Padding,AUDCLNT_E_DEVICE_INVALIDATED);
+    }
     const auto durationMs = (frameCount * 1000 + result.sampleRate - 1) / result.sampleRate;
     auto deadline = Clock::now() + std::chrono::milliseconds(durationMs + 5000);
     bool draining = false;
@@ -311,6 +318,16 @@ WasapiRecoveryResultV1 StreamWasapiRecoveringV1(MixerV1& mixer, AudioControlV1& 
     return detail::RunWasapiRecoveryV1(mixer,control,options,
         [](MixerV1& m,AudioControlV1& c) noexcept {return RunWasapiAttemptV1(m,0,&c);},
         IsRetryableWasapiFailureV1,WaitForRecoveryV1);
+}
+
+WasapiRecoveryResultV1 detail::RunWasapiInjectedReopenForTestV1(
+    MixerV1& mixer,AudioControlV1& control,WasapiRecoveryOptionsV1 options) noexcept {
+    bool first=true;
+    return RunWasapiRecoveryV1(mixer,control,options,
+        [&first](MixerV1& m,AudioControlV1& c) noexcept {
+            const bool inject=first;first=false;
+            return RunWasapiAttemptV1(m,0,&c,inject);
+        },IsRetryableWasapiFailureV1,WaitForRecoveryV1);
 }
 
 WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer, AudioControlV1& control) noexcept {

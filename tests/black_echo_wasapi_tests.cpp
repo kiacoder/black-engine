@@ -1,4 +1,5 @@
 #include "black_echo_wasapi.h"
+#include "black_echo_wasapi_recovery.h"
 #include "black_echo_spatial.h"
 
 #include <algorithm>
@@ -435,9 +436,74 @@ int OutputControlsDevice(bool recovering=false) {
     std::cout<<"PASS: two explicit shared endpoint sessions with master gain/mute and fresh controls\n";
     return 0;
 }
+// Explicit native test: muted PCM, real shared endpoint creation/teardown,
+// either one injected HRESULT (automatable) or a human's physical device
+// disconnect/reconnect. Never disables or resets a system device.
+int ReopenDevice(bool injected) {
+    constexpr std::uint32_t rate=48000;
+    const std::array<float,8> clip{.125f,.25f,.375f,.5f,.375f,.25f,.125f,0};
+    ValidatedPcmClipV1 token;
+    MixerV1 mixer;AudioControlV1 controls;
+    if(!mixer.Prepare(rate,2)||!ValidatePcmClipV1({clip,rate,PcmChannelsV1::Mono},token)||
+       !controls.TryStart(0,token,{1,0,true})||!controls.TrySetOutputMuted(true))return 1;
+    WasapiRecoveryResultV1 report;
+    std::atomic<bool> done{false};
+    std::thread owner([&]{
+        report=injected?detail::RunWasapiInjectedReopenForTestV1(mixer,controls,{1,200}):
+                        StreamWasapiRecoveringV1(mixer,controls,{8,1000});
+        done.store(true,std::memory_order_release);
+    });
+    using namespace std::chrono_literals;
+    bool initialRunning=false,recovering=false,resumed=false,accepted=false;
+    const auto deadline=std::chrono::steady_clock::now()+(injected?4s:30s);
+    while(!done.load(std::memory_order_acquire)&&std::chrono::steady_clock::now()<deadline){
+        const auto state=controls.SessionState();
+        if(state==AudioSessionStateV1::Running&&!initialRunning&&!recovering){
+            initialRunning=true;
+            if(!injected)std::cout<<"Ready: disconnect then reconnect the active USB audio endpoint within eight seconds. No audio is played.\n"<<std::flush;
+        }
+        if(state==AudioSessionStateV1::Recovering&&!recovering&&(injected||initialRunning)){
+            recovering=true;accepted=controls.TrySetOutputGain({.5f,10});
+            std::cout<<"Recovering: gain update queued\n"<<std::flush;
+        }
+        if(recovering&&state==AudioSessionStateV1::Running){
+            resumed=true;std::this_thread::sleep_for(150ms);break;
+        }
+        std::this_thread::sleep_for(5ms);
+    }
+    controls.RequestStop();owner.join();
+    std::cout<<"reopen mode="<<(injected?"injected":"physical")
+             <<" attempts="<<report.attempts<<" failures="<<report.failures
+             <<" failure_stage="<<WasapiStageNameV1(report.lastFailure.stage)
+             <<" failure_hresult=0x"<<std::hex<<static_cast<std::uint32_t>(report.lastFailure.result)<<std::dec
+             <<" fault_injected="<<report.lastFailure.injectedFailure
+             <<" uncertain_frames="<<report.mixedFramesInFailedAttempts
+             <<" mixed="<<report.mixedFrames<<" submitted="<<report.submittedFrames
+             <<" commands="<<report.commandsApplied<<'/'<<report.commandsRejected
+             <<" terminal_stage="<<WasapiStageNameV1(report.terminal.stage)
+             <<" drained="<<report.terminal.drained<<'\n';
+    if(!initialRunning&&!recovering&&report.terminal.endpointUnavailable){
+        std::cout<<"SKIP: no default render endpoint\n";return 77;
+    }
+    if(!injected&&initialRunning&&!report.failures&&report.terminal){
+        std::cout<<"SKIP: no physical endpoint invalidation observed\n";return 77;
+    }
+    if(!recovering||!resumed||!accepted||!report.terminal||!report.terminal.stoppedByRequest||
+       report.attempts<2||report.failures==0||report.mixedFramesInFailedAttempts==0||
+       report.commandsApplied!=3||report.commandsRejected!=0||!mixer.OutputMuted()||
+       mixer.ActiveVoiceCount()!=0||controls.SessionState()!=AudioSessionStateV1::Finished)return 1;
+    if(injected&&(report.attempts!=2||report.failures!=1||!report.lastFailure.injectedFailure||
+       report.terminal.injectedFailure||report.lastFailure.stage!=WasapiStageV1::Padding||
+       report.lastFailure.result!=static_cast<std::int32_t>(AUDCLNT_E_DEVICE_INVALIDATED)))return 1;
+    if(!injected&&report.lastFailure.injectedFailure)return 1;
+    std::cout<<"PASS: real endpoint reopened after "<<(injected?"injected invalidation (not physical loss)":"observed physical invalidation")<<'\n';
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--native-reopen-injected") return ReopenDevice(true);
+    if (argc == 2 && std::string_view(argv[1]) == "--physical-reopen") return ReopenDevice(false);
     if (argc == 2 && std::string_view(argv[1]) == "--output-controls") return OutputControlsDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--recovering") return OutputControlsDevice(true);
     if (argc == 2 && std::string_view(argv[1]) == "--device") return Device(48000);
@@ -448,7 +514,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--live-reflection") return LiveReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--room-reverb") return LiveRoomReverbDevice();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb|--output-controls|--recovering]\n"; return 2; }
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb|--output-controls|--recovering|--native-reopen-injected|--physical-reopen]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

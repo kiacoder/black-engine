@@ -4,7 +4,9 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 178 open/untriaged, 8 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 40 published verified.
+**228 registered**: 176 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 48 published verified.
+
+Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 have new local verification: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -14,23 +16,23 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
-| A7-CPU-03 | high | local-verified | enhancement | Per-Frame SetWindowTextW DWM/UIA IPC Storm & Unconditional Sleep(1) FPS Cap in Preview Loops |
+| A7-CPU-03 | high | fixed | enhancement | Per-Frame SetWindowTextW DWM/UIA IPC Storm & Unconditional Sleep(1) FPS Cap in Preview Loops |
 | A8-EDIT-SAVE-01 | high | open | enhancement | Project and asset authoring still needs production qualification |
 | A8-PLAT-LINUX-01 | high | open | enhancement | Production native Linux GPU renderer is not implemented |
 | A7-ARCH-05 | medium | open | enhancement | Native Desktop App, Input, Crash Handler & Scene Editor Are Hardwired to Win32 Despite Having a Portable Vulkan RHI |
-| A7-CPU-05 | medium | local-verified | bug | CLI Argument Parsing Uses Raw std::stoull / std::stoul: Negative Wraparound, Trailing Garbage & Exceptions |
-| A7-CPU-06 | medium | local-verified | enhancement | Missing Win32 PerMonitorV2 HiDPI Manifest & Common Controls v6 Manifest Causes Blurry Swapchain & Editor UI |
+| A7-CPU-05 | medium | fixed | bug | CLI Argument Parsing Uses Raw std::stoull / std::stoul: Negative Wraparound, Trailing Garbage & Exceptions |
+| A7-CPU-06 | medium | fixed | enhancement | Missing Win32 PerMonitorV2 HiDPI Manifest & Common Controls v6 Manifest Causes Blurry Swapchain & Editor UI |
 | A8-EDIT-A11Y-01 | medium | open | review | Accessibility evidence covers the minimal Windows editor, not the whole product |
-| A8-EDIT-HIER-01 | medium | local-verified | enhancement | Nested scene editing needs broader authoring qualification |
+| A8-EDIT-HIER-01 | medium | fixed | enhancement | Nested scene editing needs broader authoring qualification |
 | A8-PLAT-LINUX-02 | medium | open | review | Linux presentation probes cover one pixel and narrow headless compositors |
 | A8-PLAT-MOBILE-01 | medium | open | enhancement | macOS, Android, and iOS native renderers are not implemented or qualified |
 | APP-OUTLINE-20261229-01 | medium | fixed | bug | Selection outline leaks across the surface of an irregular rock |
 | A7-CPU-08 | low | open | bug | Executable path discovery, text diagnostics and application structure |
 | A8-INPUT-PAD-01 | low | open | review | Physical controller behavior remains unqualified |
-| A9-DEEP-022 | low | local-verified | bug | Project Horizon manifest header floats are not validated finite or in range |
-| A9-DEEP-023 | low | local-verified | bug | Terrain bounds numeric conversion validation |
-| A9-DEEP-026 | low | local-verified | enhancement | Process diagnostics enumerates PDH instances on every query |
-| A9-DEEP-028 | low | local-verified | enhancement | Crash diagnostics are limited to MAX_PATH and fixed drives |
+| A9-DEEP-022 | low | fixed | bug | Project Horizon manifest header floats are not validated finite or in range |
+| A9-DEEP-023 | low | fixed | bug | Terrain bounds numeric conversion validation |
+| A9-DEEP-026 | low | fixed | enhancement | Process diagnostics enumerates PDH instances on every query |
+| A9-DEEP-028 | low | fixed | enhancement | Crash diagnostics are limited to MAX_PATH and fixed drives |
 
 ## CORE (81)
 
@@ -122,7 +124,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
-| A7-DOCS-01 | high | open | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
+| A7-DOCS-01 | high | local-verified | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
 | A7-DOCS-02 | medium | open | bug | 60 Orphaned Markdown Documents (Zero Inbound Links Anywhere), Including the Entire 22-File docs/2d/ Subtree |
 | A7-DOCS-04 | medium | open | bug | 32 Dead Backticked Source & Generated Header Paths Across Architecture & Handoff Docs |
 | A8-DOC-BACKLOG-01 | medium | open | enhancement | Navigation calls a self-described historical subsystem backlog the active backend backlog |
@@ -225,7 +227,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
 | A7-REPO-01 | critical | open | bug | Third-party research PDF and slide redistribution rights need documented review |
-| A7-REPO-02 | high | open | bug | Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes |
+| A7-REPO-02 | high | local-verified | bug | Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes |
 | A7-REPO-03 | high | open | enhancement | Review remaining tracked shader and vendor payloads against storage policy |
 | A7-ARCH-03 | medium | open | enhancement | Monolithic 1,403-Line CMakeLists.txt (532 Targets/Tests) Lacks Precompiled Headers, CMakePresets.json & CONFIGURE_DEPENDS |
 | A7-ARCH-04 | medium | open | enhancement | 429 Flat Python Scripts in tools/ (Versioned v8..v11, v54, v57 One-Offs) Without a Package or Linter Gate |
@@ -282,3 +284,5 @@ These public discussions may overlap registered records; do not count them as ex
 - [Terrain/vegetation rendering differences in Black-Mesh LOD paths (closed: scoped investigation)](https://github.com/kiacoder/black-engine/issues/8)
 - [Upstream Pillow patch availability and dependency pins](https://github.com/kiacoder/black-engine/issues/9)
 - [Selection outline fragments across irregular rock surfaces (closed: verified repair)](https://github.com/kiacoder/black-engine/issues/10)
+- [Black Echo audio primitive and lifecycle evaluation](https://github.com/kiacoder/black-engine/issues/15)
+- [Editor lifetime-bound command provenance evaluation (closed: verified implementation)](https://github.com/kiacoder/black-engine/issues/16)

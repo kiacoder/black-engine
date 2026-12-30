@@ -3,9 +3,9 @@ name: Windows build and CPU smoke
 on:
   push:
     branches: [main]
-    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '.github/workflows/windows-build.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '*.cmd', '.github/workflows/windows-build.yml']
   pull_request:
-    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '.github/workflows/windows-build.yml']
+    paths: ['CMakeLists.txt', 'cmake/**', 'apps/**', 'engine/**', 'tests/**', 'tools/**', '*.cmd', '.github/workflows/windows-build.yml']
   workflow_dispatch:
 
 permissions:
@@ -24,6 +24,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Verify native CMD launcher exit and adapter contracts
+        shell: pwsh
+        run: |
+          python tests/test_launch_preview.py
+          exit $LASTEXITCODE
 
       - name: Fetch pinned Vulkan headers
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

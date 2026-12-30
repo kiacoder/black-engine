@@ -26,6 +26,7 @@ jobs:
           python3 tools/check_repository_text.py
           python3 tests/check_documentation_tests.py
           python3 tools/check_documentation.py
+          python3 tools/check_documentation.py --render-wiki "$RUNNER_TEMP/black-engine-routed-wiki"
           python3 -B tests/tool_cli_contract_tests.py
           python3 -B tools/check_tool_cli_contract.py
           cmake -P tests/platform_qualification_tests.cmake

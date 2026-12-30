@@ -55,8 +55,8 @@ PROFILES={
         H36B_EXACT_PLANETARY=0,H36B_PLANETARY_LATTICE_CACHE=0,H36B_PLANETARY_CORNER_HASH=0,
         H36B_PLANETARY_ZERO_WORK=0,H36B_PLANETARY_GRADIENT_ATLAS=0,H36B_PLANETARY_SOLAR_REUSE=0)},
     "project-horizon-cumulus":PROJECT,
-    "project-horizon-play":{**PROJECT,**env(GPU="nvidia")},
-    "project-horizon-remaster":{**PROJECT,**env(GPU="nvidia"),"BLACK_HORIZON_PLAYABLE_REMASTER":"1"},
+    "project-horizon-play":dict(PROJECT),
+    "project-horizon-remaster":{**PROJECT,"BLACK_HORIZON_PLAYABLE_REMASTER":"1"},
 }
 BROWSER={"webgl1":"wasm-webgl1","webgl2":"wasm","webgpu":"wasm-webgpu"}
 
@@ -81,9 +81,7 @@ def find_exe(explicit=None):
         path=Path(explicit).expanduser().resolve()
         if path.is_file():return path
         raise ValueError("Explicit native executable does not exist")
-    for path in (ROOT/"build/Release/black_engine.exe",ROOT/"build/black_engine.exe",
-                 ROOT.parent/"black-engine-engine-only-build/native/Release/black_engine.exe",
-                 ROOT.parent.parent/"Builds/black-engine-engine-only-build/native/Release/black_engine.exe"):
+    for path in (ROOT/"build/Release/black_engine.exe",ROOT/"build/black_engine.exe"):
         if path.is_file():return path.resolve()
     raise ValueError("No existing native executable; pass --exe")
 

@@ -2,7 +2,7 @@
 
 ## Black Echo boundary (2026-12-30)
 
-Algorithmic room decay and first-reflection box/plane proxies do not establish measured room acoustics, HRTF, actual triangle-based multiple-bounce propagation, or audio quality. The game-side Scene adapter is not persistent editor audio-component integration. Windows shared output is qualified on the documented finite/continuous fixtures only; automatic recovery, asset streaming and Linux/browser output remain open. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+Algorithmic room decay and first-reflection box/plane proxies do not establish measured room acoustics, HRTF, actual triangle-based multiple-bounce propagation, or audio quality. The game-side Scene adapter is not persistent editor audio-component integration. Windows shared output is qualified on the documented finite/continuous fixtures. Opt-in bounded endpoint recovery is implemented and verified both in simulation and real native reopening after injected failure; physical removal/reconnect and measured acoustic latency/underruns remain open, as do asset streaming and Linux/browser output. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
 
 ## Current terrain and vegetation investigation (2026-12-30)
 

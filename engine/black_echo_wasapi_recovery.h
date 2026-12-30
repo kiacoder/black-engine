@@ -60,4 +60,9 @@ template<class Attempt, class Retryable, class Wait>
     }
     return report;
 }
+// Opt-in Windows regression seam: inject one invalidation immediately after
+// a real endpoint starts, then reopen through the same owner policy. Never
+// called by the production entry points; not a physical disconnect.
+[[nodiscard]] WasapiRecoveryResultV1 RunWasapiInjectedReopenForTestV1(
+    MixerV1& mixer,AudioControlV1& control,WasapiRecoveryOptionsV1 options) noexcept;
 } // namespace black::echo::detail
