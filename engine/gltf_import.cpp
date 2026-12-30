@@ -151,6 +151,27 @@ private:
         return true;
     }
 
+    // Raw JSON text must encode Unicode scalar values in shortest-form
+    // UTF-8, just like the existing escaped-codepoint path.
+    bool AppendRawUtf8(unsigned char lead,std::string& out) {
+        unsigned trailing=0;
+        std::uint32_t cp=0,minimum=0;
+        if(lead>=0xc2u&&lead<=0xdfu){trailing=1;cp=lead&0x1fu;minimum=0x80u;}
+        else if(lead>=0xe0u&&lead<=0xefu){trailing=2;cp=lead&0x0fu;minimum=0x800u;}
+        else if(lead>=0xf0u&&lead<=0xf4u){trailing=3;cp=lead&0x07u;minimum=0x10000u;}
+        else return false;
+        if(trailing>input_.size()-position_)return false;
+        for(unsigned i=0;i<trailing;++i){
+            const auto next=static_cast<unsigned char>(input_[position_+i]);
+            if((next&0xc0u)!=0x80u)return false;
+            cp=(cp<<6u)|(next&0x3fu);
+        }
+        if(cp<minimum||cp>0x10ffffu||(cp>=0xd800u&&cp<=0xdfffu))return false;
+        out.append(input_.data()+position_-1u,trailing+1u);
+        position_+=trailing;
+        return true;
+    }
+
     bool ParseString(std::string& output) {
         if (!Consume('"')) return false;
         std::string candidate;
@@ -162,7 +183,8 @@ private:
             }
             if (c<0x20u) return false;
             if (c!='\\') {
-                candidate.push_back(static_cast<char>(c));
+                if(c<0x80u)candidate.push_back(static_cast<char>(c));
+                else if(!AppendRawUtf8(c,candidate))return false;
                 continue;
             }
             if (position_>=input_.size()) return false;

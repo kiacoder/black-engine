@@ -868,6 +868,44 @@ int main() {
           bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&
           textualMesh.indices.size()==3,"nested object/array glTF parses");
 
+    // GLB JSON and text glTF both require well-formed UTF-8. Unknown
+    // metadata is still JSON, and both raw and escaped Unicode are accepted.
+    const auto unicodeGlb=temp/"unicode-metadata.glb";
+    const std::string validUnicode=std::string("\"extras\":{\"")+ "\xc3\xa9"+
+        "\":\"\xd8\xb3\xe2\x98\x83\xf0\x9f\x8c\x8d\",\"escaped\":\"\\u00e9\\ud83c\\udf0d\"},";
+    check(WriteFixture(unicodeGlb,MakeGlb(addRootMember(MakeJson(),validUnicode)))&&
+          bool(black::ImportGlbMeshV1(unicodeGlb.wstring(),textualMesh,error))&&textualMesh.indices.size()==3,
+          "raw and escaped multilingual GLB metadata accepted");
+    check(writeJson(addRootMember(textualJson,validUnicode))&&
+          bool(black::ImportGltfMeshV1(textualPath.wstring(),textualMesh,error))&&textualMesh.indices.size()==3,
+          "raw and escaped multilingual text glTF metadata accepted");
+    // A few small encoding mistakes in ordinary metadata. Both public
+    // import paths reject the malformed JSON without replacing caller data.
+    const std::array<std::string,7> invalidText{
+        std::string(1,static_cast<char>(0xe9)), // legacy single-byte accented character
+        std::string("\xe2\x98",2), // truncated multibyte character
+        std::string("\x80",1), // stray continuation
+        std::string("\xc2",1)+"A", // incomplete sequence before ASCII
+        std::string("\xc1\x81",2), // non-shortest encoding
+        std::string("\xed\xa0\x80",3), // not a Unicode scalar value
+        std::string("\xf4\x90\x80\x80",4) // outside Unicode range
+    };
+    for(const auto& invalid:invalidText)for(bool asKey:{false,true}){
+        const auto extras=asKey?"\"extras\":{\""+invalid+"\":\"label\"},"
+                               :"\"extras\":{\"label\":\""+invalid+"\"},";
+        check(WriteFixture(unicodeGlb,MakeGlb(addRootMember(MakeJson(),extras))),
+              "invalid encoding GLB fixture written");
+        auto glbTarget=sentinel;
+        const auto badGlb=black::ImportGlbMeshV1(unicodeGlb.wstring(),glbTarget,error);
+        check(!badGlb&&badGlb.error==black::GlbImportError::malformedJson&&
+              glbTarget.vertices[0].position[0]==42.f,"invalid UTF-8 GLB metadata rejected transactionally");
+        check(writeJson(addRootMember(textualJson,extras)),"invalid encoding text fixture written");
+        auto textTarget=sentinel;
+        const auto badText=black::ImportGltfMeshV1(textualPath.wstring(),textTarget,error);
+        check(!badText&&badText.error==black::GlbImportError::malformedJson&&
+              textTarget.vertices[0].position[0]==42.f,"invalid UTF-8 glTF metadata rejected transactionally");
+    }
+
     // An unsupported optional declaration is not a silent full-fidelity
     // success; a valid core fallback imports with a bounded warning.
     const std::string optional=R"JSON("extensionsUsed":["VENDOR_test_optional"],"extensions":{"VENDOR_test_optional":{}},)JSON";

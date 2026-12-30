@@ -45,7 +45,7 @@ struct GlbImportResult {
 // H1.0E.1 strict first-party GLB 2.0 static-mesh + PBR ingress.
 //
 // Current accepted subset:
-// - binary GLB 2.0 with one JSON chunk and an optional first embedded BIN;
+// - binary GLB 2.0 with one well-formed UTF-8 JSON chunk and an optional first embedded BIN;
 //   additional buffers may use bounded local files or base64 data URIs;
 // - exactly one mesh with exactly one TRIANGLES primitive;
 // - POSITION float VEC3, optional NORMAL float VEC3, optional TANGENT float

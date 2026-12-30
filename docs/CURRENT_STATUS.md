@@ -4,7 +4,7 @@ Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_
 
 ## 30 December 2026 - renderer-owned SDR display adjustment
 
-[Issue #17](https://github.com/kiacoder/black-engine/issues/17) is locally qualified for native D3D12/Vulkan offscreen SDR and HDR tone-mapped presentation, with neutral bypass, CPU fallback and explicit unsupported profiles. Eight active mode/adapter comparisons cover 490,264 output pixels, max RGB byte error one and exact alpha/neutral restoration; ordinary rendering with readback disabled and resize passed. [API, qualification and scope](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md). Hosted qualification and BLACK-NEURO adoption remain separate.
+[Issue #17](https://github.com/kiacoder/black-engine/issues/17) is locally qualified for native D3D12/Vulkan offscreen SDR and HDR tone-mapped presentation, with neutral bypass, CPU fallback and explicit unsupported profiles. Eight active mode/adapter comparisons cover 490,264 output pixels, max RGB byte error one and exact alpha/neutral restoration; ordinary rendering with readback disabled and resize passed. [API, qualification and scope](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md). The first exact push passed native software WARP (10/10) and Windows, Linux and browser builds; a missing shader-tool inventory entry caused the integrity gate to fail and was corrected locally. Hosted qualification and BLACK-NEURO adoption remain separate. The shared GLB/glTF parser now has [locally verified Unicode metadata validation](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md) pending hosted checks.
 
 ## 30 December 2026 - APP tower and native audio reopen evidence
 

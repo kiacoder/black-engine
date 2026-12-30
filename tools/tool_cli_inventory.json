@@ -1127,6 +1127,12 @@
       "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
       "role": "build-generator"
     },
+    "compile_display_adjustment_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
     "compile_fp32_replay_probe.py": {
       "current_references": [
         "CMakeLists.txt"
