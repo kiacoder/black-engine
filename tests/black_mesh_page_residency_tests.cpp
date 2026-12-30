@@ -283,6 +283,46 @@ int main() {
     Check(refinementMapExact && sawRefinementPrediction,
           "coarse clusters predict exactly their immediate finer child pages while base clusters predict none");
 
+    // Compare all CSR ranges to an independent set oracle under several
+    // page packings. Different packing changes duplicate/own-page filtering.
+    for (const std::uint32_t target : {1024u, 4096u, 16384u, 1048576u}) {
+        BlackMeshPageLayout alternate;
+        auto alternateOptions = options;
+        alternateOptions.targetPageBytes = target;
+        const auto packed = BuildBlackMeshPageLayout(hierarchy, alternate, alternateOptions);
+        Check(static_cast<bool>(packed), "alternate refinement page packing");
+        if (!packed) continue;
+        BlackMeshRefinementPrefetchMap predicted;
+        const auto mapped = BuildBlackMeshRefinementPrefetchMap(hierarchy, alternate, predicted);
+        Check(static_cast<bool>(mapped), "alternate refinement map builds");
+        if (!mapped) continue;
+        std::vector<std::unordered_set<std::uint32_t>> oracle(hierarchy.geometry.clusters.size());
+        for (const auto& node : hierarchy.nodes) {
+            for (const auto cluster : node.coarseClusterIds) {
+                auto& pages = oracle[cluster];
+                for (const auto& child : node.children) {
+                    if (child.kind == HierarchyChildKind::cluster) {
+                        pages.insert(alternate.clusterToPage[child.index]);
+                    } else {
+                        for (const auto id : hierarchy.nodes[child.index].coarseClusterIds)
+                            pages.insert(alternate.clusterToPage[id]);
+                    }
+                }
+                pages.erase(alternate.clusterToPage[cluster]);
+            }
+        }
+        std::vector<std::uint64_t> offsets{0};
+        std::vector<std::uint32_t> ids;
+        for (const auto& pages : oracle) {
+            std::vector<std::uint32_t> ordered(pages.begin(), pages.end());
+            std::sort(ordered.begin(), ordered.end());
+            ids.insert(ids.end(), ordered.begin(), ordered.end());
+            offsets.push_back(static_cast<std::uint64_t>(ids.size()));
+        }
+        Check(predicted.clusterOffsets == offsets && predicted.pageIds == ids,
+              "alternate packing exactly matches independent sorted set oracle");
+    }
+
     if (!fallbackClusters.empty()) {
         auto malformedFallbackHierarchy = hierarchy;
         const auto cluster = fallbackClusters.front();

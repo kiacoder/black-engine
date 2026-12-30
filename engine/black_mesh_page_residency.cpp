@@ -208,7 +208,12 @@ BlackMeshPageLayoutResult BuildBlackMeshRefinementPrefetchMap(
 
     try {
         const auto clusterCount = hierarchy.geometry.clusters.size();
-        std::vector<std::vector<std::uint32_t>> perCluster(clusterCount);
+        // Every coarse cluster belongs to exactly one node (validated above).
+        // Store each sorted child-page list once, then reference its range
+        // from all of that node's coarse clusters. Base clusters keep empty ranges.
+        struct PageRange { std::size_t first = 0, last = 0; };
+        std::vector<PageRange> perCluster(clusterCount);
+        std::vector<std::uint32_t> nodePages, childPages;
 
         for (const auto& node : hierarchy.nodes) {
             if (node.coarseClusterIds.empty() || node.children.empty()) {
@@ -216,7 +221,7 @@ BlackMeshPageLayoutResult BuildBlackMeshRefinementPrefetchMap(
                 return result;
             }
 
-            std::vector<std::uint32_t> childPages;
+            childPages.clear();
             for (const auto& child : node.children) {
                 if (child.kind == HierarchyChildKind::cluster) {
                     if (child.index >= clusterCount) {
@@ -247,34 +252,40 @@ BlackMeshPageLayoutResult BuildBlackMeshRefinementPrefetchMap(
                 std::unique(childPages.begin(), childPages.end()),
                 childPages.end());
 
+            // Child pages are sorted, so one bounds check covers the whole list.
+            if (!childPages.empty() && childPages.back() >= layout.pages.size()) {
+                result.error = BlackMeshPageLayoutError::invalidHierarchy;
+                return result;
+            }
+            const auto first = nodePages.size();
+            nodePages.insert(nodePages.end(), childPages.begin(), childPages.end());
+            const PageRange range{first, nodePages.size()};
             for (const auto coarseCluster : node.coarseClusterIds) {
                 if (coarseCluster >= clusterCount) {
                     result.error = BlackMeshPageLayoutError::invalidHierarchy;
                     return result;
                 }
-                const auto ownPage = layout.clusterToPage[coarseCluster];
-                auto& predicted = perCluster[coarseCluster];
-                for (const auto pageId : childPages) {
-                    if (pageId >= layout.pages.size()) {
-                        result.error = BlackMeshPageLayoutError::invalidHierarchy;
-                        return result;
-                    }
-                    if (pageId != ownPage)
-                        predicted.push_back(pageId);
-                }
+                perCluster[coarseCluster] = range;
             }
         }
 
         BlackMeshRefinementPrefetchMap candidate;
         candidate.clusterOffsets.resize(clusterCount + 1u, 0u);
         for (std::size_t cluster = 0; cluster < clusterCount; ++cluster) {
-            auto& pages = perCluster[cluster];
-            std::sort(pages.begin(), pages.end());
-            pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
             candidate.clusterOffsets[cluster] =
                 static_cast<std::uint64_t>(candidate.pageIds.size());
-            candidate.pageIds.insert(
-                candidate.pageIds.end(), pages.begin(), pages.end());
+            const auto range = perCluster[cluster];
+            if (range.first == range.last) continue;
+            const auto first = nodePages.begin() + static_cast<std::ptrdiff_t>(range.first);
+            const auto last = nodePages.begin() + static_cast<std::ptrdiff_t>(range.last);
+            const auto ownPage = layout.clusterToPage[cluster];
+            const auto own = std::lower_bound(first, last, ownPage);
+            if (own == last || *own != ownPage) {
+                candidate.pageIds.insert(candidate.pageIds.end(), first, last);
+            } else {
+                candidate.pageIds.insert(candidate.pageIds.end(), first, own);
+                candidate.pageIds.insert(candidate.pageIds.end(), own + 1, last);
+            }
         }
         candidate.clusterOffsets[clusterCount] =
             static_cast<std::uint64_t>(candidate.pageIds.size());

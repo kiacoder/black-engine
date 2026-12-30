@@ -654,7 +654,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "Refinement prefetch construction repeatedly builds and sorts child-page lists",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {

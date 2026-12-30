@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - refinement prefetch map construction
+
+Shared per-node sorted child pages eliminate redundant per-cluster allocation and sorting with exact CSR output. Windows and fresh GCC tests, strict GCC and scoped ASan/UBSan passed; 18.6–26.8% lower isolated CPU construction time across three packings. [Evidence and limits](BLACK_ENGINE_CORE_REFINEMENT_PREFETCH_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - geometry cache sample bounds audit
 
 Explicit guard added before first/last sample access; both existing loaders already enforced nonempty published sources. Windows and fresh GCC lifecycle and cache regressions passed. [Evidence and limits](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); hosted qualification pending, no previously reachable crash reproduced.
