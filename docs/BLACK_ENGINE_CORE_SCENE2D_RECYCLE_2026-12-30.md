@@ -16,3 +16,7 @@ Same translation unit, original header at the baseline and new header, GCC 15.2 
 | Reuse 4,000 holes | 9.71731 ms | 0.053051 ms |
 
 These are isolated creation timings on a synthetic fixture, not editor FPS, end-to-end churn, or destroy-time results. Local builds were also running. The measured effect follows elimination of the repeated linear scan; actual gains depend on scene size, fragmentation and platform. Hosted qualification is pending.
+
+## Hosted qualification
+
+Exact 2e2f32a50bf684169688c7cf1d99d66be0479ebb passed all eight triggered workflows: Windows, Linux, scene interchange, standalone physics, WASM, CPU parser sanitizers, repository integrity and Pages. Linux run 52821478377 attempt 1 was cancelled during the Clang dependency installation while GCC completed successfully. Attempt 2 reran the cancelled job and both GCC and Clang have successful conclusions. The original cancellation is recorded, not treated as a successful initial run. A5-F-41 is published verified.

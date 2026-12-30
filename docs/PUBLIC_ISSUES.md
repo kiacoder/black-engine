@@ -4,7 +4,7 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 167 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 56 published verified.
+**228 registered**: 167 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 57 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -14,7 +14,7 @@ A3-PHYS-01: existing transactional physics tick verified against a stronger roll
 
 A5-F-34: checked scene sprite collection reports typed rejection without changing the last completed frame, counters or buffer addresses. The legacy throwing API remains; opting in lets callers retain the previous frame rather than drop it. Local Windows/GCC and ASan/UBSan tests pass; hosted checks pending. [Collection evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md).
 
-A5-F-41: the 2D scene allocator now uses a minimum-index heap; existing ID reuse, generation retirement and child detachment semantics are preserved. Locally qualified, pending hosted checks. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md).
+A5-F-41: the 2D scene allocator now uses a minimum-index heap; existing ID reuse, generation retirement and child detachment semantics are preserved. Exact 2e2f32a passed all eight hosted workflows after the Linux Clang retry; attempt 1 was cancelled during dependency installation, while GCC passed. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -107,7 +107,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A4-F-22 | low | fixed | bug | PNG structural errors are reported as checksum mismatches |
 | A4-F-23 | low | open | enhancement | Shadowed names and mixed-precedence conditions in numeric code |
 | A5-F-38 | low | open | enhancement | RenderQueue2D::prepare copies and stable-sorts the whole draw list every call |
-| A5-F-41 | low | local-verified | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
+| A5-F-41 | low | fixed | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
 | A8-ASSET-DIAG-01 | low | open | bug | Top-level asset import catches discard the underlying exception diagnostic |
 | A8-CORE-ANIM-02 | low | open | enhancement | Animation transitions cannot be interrupted except by repeating the current target |
 | A8-CORE-LAYOUT-01 | low | open | enhancement | Refinement prefetch construction repeatedly builds and sorts child-page lists |

@@ -8,7 +8,7 @@ Scene sprite consumers can opt into transactional `try_collect` with explicit bu
 
 ## 30 December 2026 - 2D entity recycling and rollback
 
-The scene allocator now reuses the lowest available entity slot without a full scan. Eight Windows and eight GCC tests passed; 3,427 hardening checks, with isolated 20,000-entity append median 49.681 to 0.885890 ms and 4,000-hole reuse median 9.71731 to 0.053051 ms. These are creation-only CPU measurements, not frame-rate claims. [Local allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md); hosted checks pending. The suspected 2D rollback defect was not reproduced; exact 2ab18bb passed all seven hosted workflows with the stronger regression, so the record is reconciled as historical/disputed.
+The scene allocator now reuses the lowest available entity slot without a full scan. Eight Windows and eight GCC tests passed; 3,427 hardening checks, with isolated 20,000-entity append median 49.681 to 0.885890 ms and 4,000-hole reuse median 9.71731 to 0.053051 ms. These are creation-only CPU measurements, not frame-rate claims. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md); exact 2e2f32a passed all eight hosted workflows after the cancelled Linux Clang job was retried. The suspected 2D rollback defect was not reproduced; exact 2ab18bb passed all seven hosted workflows with the stronger regression, so the record is reconciled as historical/disputed.
 
 ## 30 December 2026 - renderer-owned SDR display adjustment
 

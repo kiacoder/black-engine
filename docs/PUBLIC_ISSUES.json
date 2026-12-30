@@ -630,7 +630,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "2D scene create() scans every slot and never reuses freed slots from a list",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
