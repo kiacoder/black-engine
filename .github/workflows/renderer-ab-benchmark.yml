@@ -66,7 +66,7 @@ jobs:
       BENCH_FRAMES: ${{ github.event.inputs.frames || 120 }}
     steps:
       - name: Check out candidate revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.event.pull_request.head.sha || github.event.inputs.candidate_sha }}
@@ -79,7 +79,7 @@ jobs:
         run: python candidate/tests/test_native_ab.py
 
       - name: Check out baseline revision
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ${{ github.repository }}
           ref: ${{ github.event.pull_request.base.sha || github.event.inputs.baseline_sha }}
@@ -128,7 +128,7 @@ jobs:
 
       - name: Fetch pinned Vulkan headers
         if: matrix.backend != 'vulkan' || steps.vulkan-preflight.outputs.available == 'true'
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: KhronosGroup/Vulkan-Headers
           ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe # v1.4.321
