@@ -8,7 +8,7 @@ Optional caller-owned cache reuses exact static world transforms across sprite c
 
 ## 30 December 2026 - recoverable 2D scene collection
 
-Scene sprite consumers can opt into transactional `try_collect` with explicit budget/failure statuses instead of exceptions. The last complete frame remains unchanged through six tested failure paths, and a successful retry replaces it. Native Windows and GCC 8/8 each, 42 focused checks including ASan/UBSan. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md); hosted qualification pending. Legacy throwing API unchanged.
+Scene sprite consumers can opt into transactional `try_collect` with explicit budget/failure statuses instead of exceptions. The last complete frame remains unchanged through six tested failure paths, and a successful retry replaces it. Native Windows and GCC 8/8 each, 42 focused checks including ASan/UBSan. [Collection evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md); exact 73501bb passed all eight hosted workflows. Legacy throwing API unchanged.
 
 ## 30 December 2026 - 2D entity recycling and rollback
 
