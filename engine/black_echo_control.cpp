@@ -30,6 +30,10 @@ bool AudioControlV1::TryRelease(std::uint32_t id) noexcept {
 bool AudioControlV1::TryStopAll() noexcept {
     return Push({});
 }
+bool AudioControlV1::TrySetRoomReverb(RoomReverbParamsV1 params) noexcept {
+    if(!IsValidRoomReverbParamsV1(params)) return false;
+    Command cmd;cmd.kind=Kind::RoomReverb;cmd.room=params;return Push(cmd);
+}
 AudioControlReceiptV1 AudioControlV1::ApplyPending(MixerV1& mixer) noexcept {
     AudioControlReceiptV1 result;
     auto read = read_.load(std::memory_order_relaxed);
@@ -54,6 +58,9 @@ AudioControlReceiptV1 AudioControlV1::ApplyPending(MixerV1& mixer) noexcept {
                 break;
             case Kind::Release:
                 applied = mixer.Release(voiceIds_[cmd.id]);
+                break;
+            case Kind::RoomReverb:
+                applied=mixer.SetRoomReverb(cmd.room);
                 break;
             case Kind::StopAll:
                 mixer.StopAll();

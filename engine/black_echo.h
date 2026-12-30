@@ -55,6 +55,47 @@ struct ReflectionTapV1 {
 };
 [[nodiscard]] bool IsValidReflectionTapV1(ReflectionTapV1 tap) noexcept;
 
+// Algorithmic late-room reference; not a measured room impulse response.
+inline constexpr float kMinRoomDecaySecondsV1=.1f;
+inline constexpr float kMaxRoomDecaySecondsV1=8.f;
+struct RoomReverbParamsV1 {
+    float wetGain=0; // [0,1], default exact dry
+    float decaySeconds=1.2f; // nominal low-band T60; [0.1,8]
+    float highFrequencyGain=.6f; // feedback high-band gain, [0,1]
+    std::uint32_t transitionMilliseconds=0;
+};
+[[nodiscard]] bool IsValidRoomReverbParamsV1(RoomReverbParamsV1 params) noexcept;
+
+// Four-delay orthogonal feedback network. Caller-owned exclusive history;
+// prepare/reset and coefficient calculation are control operations. Process
+// produces wet-only stereo; no allocations/locks and no device dependencies.
+class RoomReverbV1 final {
+public:
+    RoomReverbV1() noexcept=default;
+    RoomReverbV1(const RoomReverbV1&)=delete;
+    RoomReverbV1& operator=(const RoomReverbV1&)=delete;
+    [[nodiscard]] static std::size_t RequiredStorageFloats(std::uint32_t rate) noexcept;
+    [[nodiscard]] bool Prepare(std::uint32_t rate,std::span<float> storage) noexcept;
+    [[nodiscard]] bool SetParams(RoomReverbParamsV1 params) noexcept;
+    [[nodiscard]] bool Process(std::span<const float> mono,std::span<float> wetStereo) noexcept;
+    [[nodiscard]] bool Prepared() const noexcept {return !storage_.empty();}
+    [[nodiscard]] bool TailActive() const noexcept {return tailFrames_!=0;}
+    void ResetHistory() noexcept;
+private:
+    struct Line {
+        std::size_t offset=0,length=0,write=0,written=0;
+        double low=0,gain=0,targetGain=0;
+    };
+    void Detach() noexcept;
+    void MixSample(double mono,double& left,double& right) noexcept;
+    [[nodiscard]] bool NeedsProcessing() const noexcept {return TailActive()||rampRemaining_!=0;}
+    std::span<float> storage_{};
+    std::array<Line,4> lines_{};
+    std::uint32_t rate_=0,rampRemaining_=0,tailFrames_=0,tailBound_=0;
+    double wet_=0,targetWet_=0,high_=1,targetHigh_=1,decay_=1.2,targetDecay_=1.2,alpha_=0;
+    friend class MixerV1;
+};
+
 enum class PanLawV1 : std::uint8_t { LinearBalance, EqualPower };
 struct VoiceParamsV1 {
     float gain = 1.0f; // [0, kMaxVoiceGainV1]
@@ -68,6 +109,7 @@ struct VoiceParamsV1 {
     float highFrequencyGain = 1.0f; // [0,1], relative high-band gain, 1 bypasses exactly
     std::uint32_t reflectionCount=0;
     std::array<ReflectionTapV1,kMaxReflectionTapsV1> reflections{};
+    float reverbSend=0; // [0,1], post-direct gain/filter mono room bus
 };
 [[nodiscard]] bool IsValidVoiceParamsV1(const VoiceParamsV1& params) noexcept;
 
@@ -101,6 +143,13 @@ public:
     // while no voices are active. Prepare detaches it. Empty disables it.
     [[nodiscard]] std::size_t RequiredReflectionStorageFloats() const noexcept;
     [[nodiscard]] bool PrepareReflections(std::span<float> storage) noexcept;
+    [[nodiscard]] std::size_t RequiredRoomReverbStorageFloats() const noexcept {
+        return RoomReverbV1::RequiredStorageFloats(sampleRate_);
+    }
+    // Exclusive bank, bind while no voices active; empty detaches and drops tail.
+    [[nodiscard]] bool PrepareRoomReverb(std::span<float> storage) noexcept;
+    [[nodiscard]] bool SetRoomReverb(RoomReverbParamsV1 params) noexcept {return room_.SetParams(params);}
+    [[nodiscard]] bool RoomReverbTailActive() const noexcept {return room_.TailActive();}
     [[nodiscard]] std::uint32_t ActiveVoiceCount() const noexcept { return activeVoiceCount_; }
 
     // Validates format, bounds and every sample (finite normalized [-1,1]).
@@ -126,7 +175,7 @@ public:
     // output or advancing ANY voice. Render allocates nothing and takes no
     // locks. Optional linear gain/rate transitions and fractional sample
     // interpolation, first-order high-band attenuation and optional live wet taps;
-    // no device I/O, sample-rate conversion, or room reverberation.
+    // optional late-room wet bus; no device I/O or sample-rate conversion.
     [[nodiscard]] bool Render(std::span<float> stereoOutput) noexcept;
 
 private:
@@ -147,6 +196,7 @@ private:
         double targetRate = 1.0;
         double highGain = 1.0;
         double targetHigh = 1.0;
+        double roomSend=0,targetRoomSend=0;
         double lowLeft = 0.0;
         double lowRight = 0.0;
         std::uint32_t rampRemaining = 0;
@@ -173,6 +223,7 @@ private:
     double lowpassAlpha_ = 0.0;
     std::span<float> reflectionStorage_{};
     std::size_t reflectionStride_=0;
+    RoomReverbV1 room_{};
 };
 
 } // namespace black::echo

@@ -37,6 +37,7 @@ public:
     [[nodiscard]] bool TryStop(std::uint32_t id) noexcept;
     [[nodiscard]] bool TryRelease(std::uint32_t id) noexcept;
     [[nodiscard]] bool TryStopAll() noexcept;
+    [[nodiscard]] bool TrySetRoomReverb(RoomReverbParamsV1 params) noexcept;
     void RequestStop() noexcept { stop_.store(true, std::memory_order_release); }
     [[nodiscard]] bool StopRequested() const noexcept { return stop_.load(std::memory_order_acquire); }
     [[nodiscard]] bool StreamRunning() const noexcept { return running_.load(std::memory_order_acquire); }
@@ -49,12 +50,13 @@ public:
     }
 
 private:
-    enum class Kind : std::uint8_t { Start, Params, Stop, StopAll, Release };
+    enum class Kind : std::uint8_t { Start, Params, Stop, StopAll, Release, RoomReverb };
     struct Command {
         Kind kind = Kind::StopAll;
         std::uint32_t id = 0;
         ValidatedPcmClipV1 clip{};
         VoiceParamsV1 params{};
+        RoomReverbParamsV1 room{};
     };
     static constexpr std::uint32_t kRingSize = kAudioControlCapacityV1 + 1;
     [[nodiscard]] bool Push(Command command) noexcept;

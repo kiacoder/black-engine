@@ -1,4 +1,5 @@
 #include "scene.h"
+#include "black_echo_scene.h"
 #include "engine_limits.h"
 #include <algorithm>
 #include <cmath>
@@ -488,6 +489,94 @@ int main() {
      check(!clouds.SetCloudLayerV1(0,badLayer,registry)&&
            clouds.WeatherV1()==beforeBadLighting&&clouds.Revision()==5,
            "invalid full-layer provider rolls back");
+ }
+ {
+   using namespace black::echo;
+   black::Scene audioScene;
+   auto audioMesh=std::make_shared<black::MeshData>();
+   audioMesh->vertices={{{-1,-1,-1},{1,1,1}},{{1,-1,1},{1,1,1}},{{1,1,-1},{1,1,1}},{{-1,1,1},{1,1,1}}};
+   audioMesh->indices={0,1,2,0,2,3};
+   auto translate=[](float x,float y,float z){auto m=black::math::Identity();m.at(3,0)=x;m.at(3,1)=y;m.at(3,2)=z;return m;};
+   const auto emitter=audioScene.Add({audioMesh,translate(4,0,0)});
+   const auto listenerEntity=audioScene.Add({audioMesh,translate(0,0,0)});
+   const auto obstruction=audioScene.Add({audioMesh,translate(2,0,0)});
+   const auto wall=audioScene.Add({audioMesh,translate(0,0,-6)});
+   check(emitter&&listenerEntity&&obstruction&&wall,"audio actual Scene entities");
+   SceneAudioEntityV1 source{},listenerOwner{};
+   check(BindSceneAudioEntityV1(audioScene,emitter,source)&&
+         BindSceneAudioEntityV1(audioScene,listenerEntity,listenerOwner),"generation-specific audio bindings");
+   SceneAcousticMaterialV1 obstacleMaterial;obstacleMaterial.broadLossDbPerMetre=12;
+   obstacleMaterial.extraHighLossDbPerMetre=18;
+   SceneAcousticMaterialV1 wallMaterial;wallMaterial.reflectiveFaces=1u<<5;wallMaterial.reflectivity=.8f;
+   std::array<SceneAcousticBindingV1,2> bindings{};
+   check(BindSceneAcousticBoxV1(audioScene,obstruction,{-.5f,-1,-1},{.5f,1,1},obstacleMaterial,bindings[0])&&
+         BindSceneAcousticBoxV1(audioScene,wall,{-8,-2,-.25f},{8,2,.25f},wallMaterial,bindings[1]),
+         "bind local acoustic box and authored reflective face");
+   SceneAcousticBindingV1 meshProxy;
+   check(BindSceneMeshAcousticBoxV1(audioScene,obstruction,obstacleMaterial,meshProxy)&&meshProxy.fromMesh,
+         "mesh-local acoustic proxy bounds prepared on game thread");
+   SceneAcousticSnapshotV1 snapshot;
+   check(BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot)&&snapshot.IsCurrent(audioScene)&&
+         snapshot.Occluders().size()==2&&snapshot.Reflectors().size()==1,"build bounded actual scene snapshot");
+   PreparedSpatialListenerV1 listener;
+   check(PrepareSceneAudioListenerV1(audioScene,listenerOwner,{},listener),"listener follows Scene world transform");
+   SpatialEmitterV1 settings;settings.nearDistance=10;settings.farDistance=50;settings.transitionMilliseconds=40;
+   SceneAudioEvaluationV1 result;
+   check(EvaluateSceneAudioEmitterV1(audioScene,source,settings,listener,snapshot,.4f,result)&&
+         std::abs(result.direct.crossedMetres-1)<1.e-6&&result.direct.transmission<.3f&&
+         result.direct.highFrequencyGain<.2f&&result.reflections.count==1&&result.voice.reflectionCount==1&&
+         result.voice.reverbSend==.4f&&result.voice.transitionMilliseconds==40,"scene occlusion reflection and room sends");
+   const auto original=result;
+   check(audioScene.UpdateTransform(obstruction,translate(2,4,0))&&!snapshot.IsCurrent(audioScene),
+         "transform revision invalidates acoustic snapshot");
+   check(!EvaluateSceneAudioEmitterV1(audioScene,source,settings,listener,snapshot,.4f,result)&&
+         result.direct.crossedMetres==original.direct.crossedMetres,"stale snapshot leaves controls intact");
+   check(BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot)&&
+         EvaluateSceneAudioEmitterV1(audioScene,source,settings,listener,snapshot,.4f,result)&&
+         result.direct.crossedMetres==0&&result.direct.transmission==1&&result.reflections.count==1,
+         "moved obstruction no longer muffles direct arrival");
+   check(audioScene.UpdateTransform(listenerEntity,translate(3,0,0))&&
+         BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot)&&
+         EvaluateBoundSceneAudioV1(audioScene,listenerOwner,{},source,settings,snapshot,.4f,result)&&
+         std::abs(result.direct.spatial.distance-1)<1.e-6,"single-call listener and source follow current scene");
+   // Authored room zones follow the listener; tie resolution is deterministic,
+   // invalid lower-priority zones still reject transactionally.
+   SceneAudioEntityV1 roomOwner{};
+   check(BindSceneAudioEntityV1(audioScene,wall,roomOwner),"room owner bound to scene");
+   SceneAudioEntityV1 broadOwner{};
+   check(BindSceneAudioEntityV1(audioScene,emitter,broadOwner),"second room owner bound");
+   const RoomReverbParamsV1 outdoor{0,.2f,1,80},inner{.7f,1.2f,.4f,80};
+   std::array<SceneAudioRoomV1,2> rooms{{
+       {broadOwner,{-10,-10,-10},{10,10,10},{.3f,.6f,.8f,80},1},
+       {roomOwner,{-10,-10,-10},{10,10,10},inner,2}}};
+   SceneAudioRoomSelectionV1 selected;
+   check(SelectSceneAudioRoomV1(audioScene,listenerOwner,{},rooms,outdoor,selected)&&selected.indoors&&
+         selected.room.entity==wall&&selected.reverb.wetGain==inner.wetGain,"higher priority room selected");
+   rooms[1].priority=1;rooms[1].localMinimum={-3,-3,-3};rooms[1].localMaximum={7,3,7};
+   check(SelectSceneAudioRoomV1(audioScene,listenerOwner,{},rooms,outdoor,selected)&&selected.room.entity==wall,
+         "smaller overlapping room wins tie");
+   rooms[0].reverb.wetGain=2;
+   check(!SelectSceneAudioRoomV1(audioScene,listenerOwner,{},rooms,outdoor,selected)&&
+         selected.room.entity==wall,"invalid room leaves previous preset unchanged");
+   rooms[0].reverb.wetGain=.3f;
+   check(audioScene.UpdateTransform(listenerEntity,translate(30,0,0))&&
+         SelectSceneAudioRoomV1(audioScene,listenerOwner,{},rooms,outdoor,selected)&&!selected.indoors&&
+         selected.reverb.wetGain==0&&selected.reverb.transitionMilliseconds==80,
+         "outdoor preset on zone exit");
+   check(audioScene.UpdateTransform(listenerEntity,translate(3,0,0)),"listener restored for following checks");
+   auto rotated=translate(0,0,-6);rotated.at(0,0)=.70710678f;rotated.at(0,2)=.70710678f;
+   rotated.at(2,0)=-.70710678f;rotated.at(2,2)=.70710678f;
+   check(audioScene.UpdateTransform(wall,rotated)&&!BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot),
+         "reject rotated reflective face rather than invent a planar echo");
+   bindings[1].material.reflectiveFaces=0;
+   check(BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot)&&snapshot.Reflectors().empty(),
+         "rotated conservative occluder accepted without reflection");
+   check(audioScene.Remove(obstruction)&&!BuildSceneAcousticSnapshotV1(audioScene,bindings,snapshot),
+         "stale entity binding rejected transactionally");
+   black::Scene another=audioScene;
+   check(!PrepareSceneAudioListenerV1(another,listenerOwner,{},listener),"foreign scene identity rejected");
+   check(!snapshot.IsCurrent(another),"foreign acoustic snapshot rejected");
+   std::cout<<"PASS Scene acoustic bindings: actual transform, occlusion, reflection, generation/revision checks\n";
  }
  return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

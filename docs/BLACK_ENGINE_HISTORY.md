@@ -1,5 +1,9 @@
 # Black Engine: the development history
 
+## 30 December 2026: Black Echo late-room and Scene integration
+
+The portable reference mixer gained a bounded four-delay room reverb network, smooth per-voice send and global room controls, actual Scene entity acoustic bindings and deterministic authored room presets. 45,537 synthetic checks passed strict GCC/sanitizers; native and portable Windows 3/3 and real 48,000-frame endpoint completion passed. [Audio evidence and limits](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 30 December 2026: native terrain and directional-shadow investigation
 
 Main [0ba84ef](https://github.com/kiacoder/black-engine/commit/0ba84efc1640e263faa9cba2c14a4504ad73ddea) published three terrain/foliage regression modes; 6/6 hosted workflows passed. A separate local shadow candidate passed 29/31 native tests and the five-camera historical v47 shadow-enabled terrain parity. D3D12 curved failures and the unsuccessful fine-derivative candidate are explicitly retained in the [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Neither issue is declared fixed by this checkpoint.

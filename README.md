@@ -18,10 +18,10 @@
 
 | Verified snapshot | Scale or result |
 | --- | ---: |
-| Project code, shaders, tests and tooling (physical lines) | **339,991** |
-| All tracked text, including docs, fixtures, vendor and generated data | **578,605 lines** |
-| Markdown documentation and wiki | **700 files / 44,461 lines** |
-| Complete tracked source tree, including assets and research | **2,965 files / 126.15 MB** |
+| Project code, shaders, tests and tooling (physical lines) | **340,729** |
+| All tracked text, including docs, fixtures, vendor and generated data | **579,434 lines** |
+| Markdown documentation and wiki | **701 files / 44,552 lines** |
+| Complete tracked source tree, including assets and research | **2,967 files / 126.20 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |
@@ -62,7 +62,7 @@ The release was published December 25, 2026. The exact ZIP checksum, executable 
 | **Scene interchange** | Bounded USD/OpenUSD, Blender and Alembic source-to-cooked workflows, cache playback and cross-platform CPU evidence; not full-format conformance. [Production gates](docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) |
 | **Windows native level editor (source build)** | Compact workspace, exact static-mesh picking, volumetric translate/rotate/scale gizmos, hierarchy, multi-selection, undo/redo, searchable assets, optional object tags, viewport modes, portable .beproject files and background save/open/recovery. [Editor guide](docs/BLACK_ENGINE_EDITOR.md) |
 | **2D and physics** | CPU sprite and tile rendering, fixed-step simulation, collisions and deterministic replay tooling. Separate [3D Crate Lab](docs/3d/crate_lab.md) uses Jolt/Bullet reference experiments. [2D physics](docs/2d/physics2d.md) |
-| **Black Echo — audio foundation** | Portable CPU stereo PCM block mixer, 64 bounded voices, gain/pan and looping; native Windows shared-mode WASAPI finite and continuous playback, 128-entry game/audio command queue and concurrent voice control. Listener/emitter positioning, equal-power stereo pan, finite-distance attenuation, smooth gain/pitch transitions, bounded Doppler and direct-path geometry-proxy occlusion with high-band muffling are implemented; A finite-plane first-reflection geometry query, live per-voice echo taps with smooth transitions, and release tails are implemented; native scene binding, HRTF, asset streaming and room reverberation are planned. [Audio roadmap](docs/BLACK_ECHO_AUDIO_ROADMAP.md) |
+| **Black Echo — audio foundation** | Portable CPU stereo PCM block mixer, 64 bounded voices, gain/pan and looping; native Windows shared-mode WASAPI finite and continuous playback, 128-entry game/audio command queue and concurrent voice control. Listener/emitter positioning, equal-power stereo pan, finite-distance attenuation, smooth gain/pitch transitions, bounded Doppler and direct-path geometry-proxy occlusion with high-band muffling are implemented; A finite-plane first-reflection geometry query, live per-voice echo taps with smooth transitions, and release tails are implemented; algorithmic late-room reverb, per-voice sends, Scene listener/emitter and acoustic proxy bindings, and authored indoor/outdoor room selection are implemented. Persistent editor audio components, HRTF, asset streaming and non-Windows device output are planned. [Audio roadmap](docs/BLACK_ECHO_AUDIO_ROADMAP.md) |
 | **Rendering hardware interface (RHI)** | Windows Vulkan and D3D12 as primary backends; narrower D3D9, D3D11 and OpenGL, and experimental browser WebGL 1/2 and WebGPU previews. [RHI contract](docs/RHI_CONTRACT.md) |
 
 ### Platform support

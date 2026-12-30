@@ -305,6 +305,27 @@ int LiveReflectionDevice() {
     std::cout << "PASS: live queued reflection updates and release on real shared output\n";
     return 0;
 }
+int LiveRoomReverbDevice() {
+    constexpr std::uint32_t rate=48000;
+    std::array<float,rate/10> clip{};
+    // Quiet, short nonmusical diagnostic pulse; room tail is generated live.
+    for(std::size_t i=0;i<rate/100;++i) clip[i]=.035f*std::exp(-float(i)/80.f)*(i%2?1.f:-1.f);
+    MixerV1 mixer;VoiceHandleV1 voice;VoiceParamsV1 params;params.reverbSend=1;
+    if(!mixer.Prepare(rate,1)) return 1;
+    std::vector<float> storage(mixer.RequiredRoomReverbStorageFloats());
+    if(!mixer.PrepareRoomReverb(storage)||!mixer.SetRoomReverb({.7f,.3f,.5f,0})||
+       !mixer.Start({clip,rate,PcmChannelsV1::Mono},params,voice)) return 1;
+    constexpr std::size_t frames=rate;
+    const auto result=PlayWasapiV1(mixer,frames);
+    std::cout << "room reverb stage=" << WasapiStageNameV1(result.stage)
+              << " frames=" << result.submittedFrames << " storage_floats=" << storage.size()
+              << " tail_active=" << mixer.RoomReverbTailActive() << " drained=" << result.drained << '\n';
+    if(result.endpointUnavailable) return 77;
+    if(!result||!result.drained||result.mixedFrames!=frames||result.submittedFrames!=frames||
+       mixer.IsActive(voice)||mixer.RoomReverbTailActive()) return 1;
+    std::cout << "PASS: live algorithmic room reverb rendered and drained on shared endpoint\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -315,7 +336,8 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--occlusion") return SpatialDevice(true);
     if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--live-reflection") return LiveReflectionDevice();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection]\n"; return 2; }
+    if (argc == 2 && std::string_view(argv[1]) == "--room-reverb") return LiveRoomReverbDevice();
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

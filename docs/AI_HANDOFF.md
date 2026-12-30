@@ -21,7 +21,7 @@ Read [native level editor and project formats](BLACK_ENGINE_EDITOR.md) before to
 
 ## Audio handoff
 
-Read [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md). Keep PCM ownership immutable, queue admission separate from execution and sample-rate mixing allocation-free. Playback-rate and Doppler tests are reference CPU checks, not a physical acoustic qualification. CPU direct-path material-box occlusion and two-band filtering are verified; first-reflection geometry and a standalone wet-only delay reference are verified. Live voice reflection history/tails and smooth tap updates are verified. Next: CPU room reverberation/impulse decay, then scene binding and optional GPU acoustic queries.
+Read [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md). Keep PCM ownership immutable, queue admission separate from execution and sample-rate mixing allocation-free. Playback-rate and Doppler tests are reference CPU checks, not a physical acoustic qualification. CPU direct-path material-box occlusion and two-band filtering are verified; first-reflection geometry and a standalone wet-only delay reference are verified. Live voice reflection history/tails and smooth tap updates are verified. Late-room reverb, Scene entity acoustic binding and authored room-zone selection are now qualified in bounded CPU/Windows fixtures. Next: checked WAV/streaming asset ownership, anti-aliased conversion, persistent editor audio components, optional GPU acoustic queries, HRTF/license review and Linux/browser output. Do not claim production sound quality or physical acoustics from endpoint completion.
 
 ## Continuation and history
 

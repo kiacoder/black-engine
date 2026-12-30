@@ -4,6 +4,7 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <numeric>
 
 namespace black::echo {
 
@@ -26,7 +27,8 @@ bool IsValidVoiceParamsV1(const VoiceParamsV1& params) noexcept {
            params.playbackRate <= kMaxPlaybackRateV1 &&
            params.transitionMilliseconds <= kMaxTransitionMillisecondsV1 &&
            std::isfinite(params.highFrequencyGain) &&
-           params.highFrequencyGain >= 0.0f && params.highFrequencyGain <= 1.0f;
+           params.highFrequencyGain >= 0.0f && params.highFrequencyGain <= 1.0f &&
+           std::isfinite(params.reverbSend)&&params.reverbSend>=0&&params.reverbSend<=1;
 }
 
 namespace {
@@ -49,11 +51,147 @@ bool Overlaps(std::span<float> output, std::span<const float> source) noexcept {
 
 } // namespace
 
+bool IsValidRoomReverbParamsV1(RoomReverbParamsV1 p) noexcept {
+    return std::isfinite(p.wetGain)&&p.wetGain>=0&&p.wetGain<=1&&
+        std::isfinite(p.decaySeconds)&&p.decaySeconds>=kMinRoomDecaySecondsV1&&
+        p.decaySeconds<=kMaxRoomDecaySecondsV1&&std::isfinite(p.highFrequencyGain)&&
+        p.highFrequencyGain>=0&&p.highFrequencyGain<=1&&
+        p.transitionMilliseconds<=kMaxTransitionMillisecondsV1;
+}
+
+namespace {
+// Distinct odd delays, in tenths of milliseconds. Each delay is adjusted
+// to be relatively prime to earlier lines to avoid shared short periods.
+std::array<std::size_t,4> RoomLengths(std::uint32_t rate) noexcept {
+    constexpr std::array<std::uint32_t,4> tenths{297,371,411,437};
+    std::array<std::size_t,4> lengths{};
+    for(std::size_t i=0;i<lengths.size();++i) {
+        auto n=std::size_t((std::uint64_t(rate)*tenths[i]+9999u)/10000u)|1u;
+        for(;;n+=2u) {
+            bool coprime=true;
+            for(std::size_t j=0;j<i;++j) coprime=coprime&&std::gcd(n,lengths[j])==1u;
+            if(coprime) break;
+        }
+        lengths[i]=n;
+    }
+    return lengths;
+}
+std::uint32_t RoomTailBound(std::uint32_t rate,double decay,std::size_t longest) noexcept {
+    return static_cast<std::uint32_t>(std::ceil(2.0*decay*rate))+static_cast<std::uint32_t>(longest);
+}
+} // namespace
+
+std::size_t RoomReverbV1::RequiredStorageFloats(std::uint32_t rate) noexcept {
+    if(rate<kMinSampleRateV1||rate>kMaxSampleRateV1) return 0;
+    const auto lengths=RoomLengths(rate);
+    return std::accumulate(lengths.begin(),lengths.end(),std::size_t{0});
+}
+bool RoomReverbV1::Prepare(std::uint32_t rate,std::span<float> storage) noexcept {
+    const auto required=RequiredStorageFloats(rate);
+    if(!required||storage.size()<required) return false;
+    const auto lengths=RoomLengths(rate);
+    Detach();
+    rate_=rate;
+    storage_=storage.first(required);
+    std::size_t offset=0;
+    for(std::size_t i=0;i<lines_.size();++i) {
+        lines_[i].offset=offset;lines_[i].length=lengths[i];offset+=lengths[i];
+    }
+    alpha_=-std::expm1(-6.2831853071795864769*1200.0/double(rate));
+    // Start from the documented default. Unwritten delay cells are never read.
+    return SetParams({});
+}
+void RoomReverbV1::Detach() noexcept {
+    storage_={};lines_={};rate_=rampRemaining_=tailFrames_=tailBound_=0;
+    wet_=targetWet_=0;high_=targetHigh_=1;decay_=targetDecay_=1.2;alpha_=0;
+}
+void RoomReverbV1::ResetHistory() noexcept {
+    for(auto& line:lines_) {line.write=line.written=0;line.low=0;}
+    tailFrames_=0;
+}
+bool RoomReverbV1::SetParams(RoomReverbParamsV1 p) noexcept {
+    if(!Prepared()||!IsValidRoomReverbParamsV1(p)) return false;
+    const double newDecay=p.decaySeconds;
+    if(p.transitionMilliseconds!=0&&targetWet_==p.wetGain&&
+       targetHigh_==p.highFrequencyGain&&targetDecay_==newDecay) return true;
+    std::size_t longest=0;
+    for(auto& line:lines_) {
+        // Field-amplitude decay by 60 dB after T60 seconds. Each diagonal
+        // gain is strictly less than one; the following Hadamard is orthogonal.
+        line.targetGain=std::exp(-6.9077552789821370521*double(line.length)/
+                                 (double(rate_)*newDecay));
+        longest=std::max(longest,line.length);
+    }
+    const auto newBound=RoomTailBound(rate_,newDecay,longest);
+    if(TailActive()&&newDecay>std::max(decay_,targetDecay_))
+        tailFrames_=std::max(tailFrames_,newBound);
+    tailBound_=RoomTailBound(rate_,std::max(decay_,newDecay),longest);
+    targetWet_=p.wetGain;targetHigh_=p.highFrequencyGain;targetDecay_=newDecay;
+    rampRemaining_=(rate_*p.transitionMilliseconds+999u)/1000u;
+    if(!rampRemaining_) {
+        wet_=targetWet_;high_=targetHigh_;decay_=targetDecay_;
+        for(auto& line:lines_) line.gain=line.targetGain;
+        tailBound_=newBound;
+    }
+    return true;
+}
+void RoomReverbV1::MixSample(double mono,double& left,double& right) noexcept {
+    if(!Prepared()) return;
+    if(rampRemaining_) {
+        const double n=rampRemaining_;
+        wet_+=(targetWet_-wet_)/n;high_+=(targetHigh_-high_)/n;
+        decay_+=(targetDecay_-decay_)/n;
+        for(auto& line:lines_) line.gain+=(line.targetGain-line.gain)/n;
+        if(--rampRemaining_==0) {
+            wet_=targetWet_;high_=targetHigh_;decay_=targetDecay_;
+            std::size_t longest=0;
+            for(auto& line:lines_) {line.gain=line.targetGain;longest=std::max(longest,line.length);}
+            tailBound_=RoomTailBound(rate_,decay_,longest);
+        }
+    }
+    if(mono!=0) tailFrames_=std::max(tailFrames_,tailBound_);
+    else if(!tailFrames_) return;
+    std::array<double,4> d{},f{};
+    for(std::size_t i=0;i<4;++i) {
+        auto& line=lines_[i];
+        d[i]=line.written==line.length ? storage_[line.offset+line.write] : 0;
+        line.low+=alpha_*(d[i]-line.low);
+        f[i]=line.gain*(line.low+high_*(d[i]-line.low));
+    }
+    // Orthonormal Hadamard feedback and orthonormal stereo readout.
+    const std::array<double,4> mixed{
+        .5*(f[0]+f[1]+f[2]+f[3]),.5*(f[0]-f[1]+f[2]-f[3]),
+        .5*(f[0]+f[1]-f[2]-f[3]),.5*(f[0]-f[1]-f[2]+f[3])};
+    left+=wet_*.5*(d[0]+d[1]-d[2]-d[3]);
+    right+=wet_*.5*(d[0]-d[1]+d[2]-d[3]);
+    for(std::size_t i=0;i<4;++i) {
+        auto& line=lines_[i];
+        const double value=.5*mono+mixed[i];
+        storage_[line.offset+line.write]=std::abs(value)<1.e-15?0.f:static_cast<float>(value);
+        if(++line.write==line.length) line.write=0;
+        if(line.written<line.length) ++line.written;
+    }
+    if(mono==0&&--tailFrames_==0) ResetHistory();
+}
+bool RoomReverbV1::Process(std::span<const float> mono,std::span<float> output) noexcept {
+    if(!Prepared()||mono.size()>kMaxBlockFramesV1||output.size()!=mono.size()*2||
+       Overlaps(output,mono)||Overlaps(output,storage_)||
+       Overlaps(storage_,mono)) return false;
+    for(float sample:mono)
+        if(!std::isfinite(sample)||sample<-1||sample>1) return false;
+    for(std::size_t i=0;i<mono.size();++i) {
+        double left=0,right=0;MixSample(mono[i],left,right);
+        output[2*i]=static_cast<float>(std::clamp(left,-1.0,1.0));
+        output[2*i+1]=static_cast<float>(std::clamp(right,-1.0,1.0));
+    }
+    return true;
+}
+
 bool MixerV1::Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcept {
     if (sampleRate < kMinSampleRateV1 || sampleRate > kMaxSampleRateV1 ||
         maxVoices == 0 || maxVoices > kMaxVoicesV1) return false;
     StopAll();
-    reflectionStorage_={};reflectionStride_=0;
+    reflectionStorage_={};reflectionStride_=0;room_.Detach();
     sampleRate_ = sampleRate;
     capacity_ = maxVoices;
     // Matched exponential one-pole split, nominal 1 kHz cutoff. The dry
@@ -69,11 +207,19 @@ bool MixerV1::PrepareReflections(std::span<float> storage) noexcept {
     if(capacity_==0||activeVoiceCount_!=0) return false;
     if(storage.empty()) {reflectionStorage_={};reflectionStride_=0;return true;}
     const auto required=RequiredReflectionStorageFloats();
-    if(storage.size()<required) return false;
+    if(storage.size()<required||Overlaps(storage.first(required),room_.storage_)) return false;
     reflectionStride_=(sampleRate_+3u)/4u+2u;
     reflectionStorage_=storage.first(required);
     // Per-slot historyWritten prevents stale reads, so no clearing is needed.
     return true;
+}
+
+bool MixerV1::PrepareRoomReverb(std::span<float> storage) noexcept {
+    if(capacity_==0||activeVoiceCount_!=0) return false;
+    if(storage.empty()) {room_.Detach();return true;}
+    const auto required=RequiredRoomReverbStorageFloats();
+    if(storage.size()<required||Overlaps(storage.first(required),reflectionStorage_)) return false;
+    return room_.Prepare(sampleRate_,storage);
 }
 
 void MixerV1::ApplyReflections(Voice& voice,const VoiceParamsV1& params,bool immediate) noexcept {
@@ -182,16 +328,19 @@ void MixerV1::ApplyParams(Voice& voice, const VoiceParamsV1& params, bool immedi
         voice.rightGain = voice.targetRight = right;
         voice.rate = voice.targetRate = params.playbackRate;
         voice.highGain = voice.targetHigh = params.highFrequencyGain;
+        voice.roomSend=voice.targetRoomSend=params.reverbSend;
         voice.rampRemaining = 0;
         return;
     }
     // Repeated identical game updates do not restart an in-flight transition.
     if (voice.targetLeft == left && voice.targetRight == right &&
-        voice.targetRate == params.playbackRate && voice.targetHigh == params.highFrequencyGain) return;
+        voice.targetRate == params.playbackRate && voice.targetHigh == params.highFrequencyGain &&
+        voice.targetRoomSend==params.reverbSend) return;
     voice.targetLeft = left;
     voice.targetRight = right;
     voice.targetRate = params.playbackRate;
     voice.targetHigh = params.highFrequencyGain;
+    voice.targetRoomSend=params.reverbSend;
     voice.rampRemaining = (sampleRate_ * params.transitionMilliseconds + 999u) / 1000u;
 }
 
@@ -238,7 +387,8 @@ bool MixerV1::Start(PcmClipViewV1 clip, VoiceParamsV1 params,
                     VoiceHandleV1& handle) noexcept {
     if (capacity_ == 0 || clip.sampleRate != sampleRate_ || !IsValidVoiceParamsV1(params)||
         (params.reflectionCount!=0&&reflectionStorage_.empty())||
-        Overlaps(reflectionStorage_,clip.samples)) return false;
+        (params.reverbSend!=0&&!room_.Prepared())||
+        Overlaps(reflectionStorage_,clip.samples)||Overlaps(room_.storage_,clip.samples)) return false;
     const auto slot = FindFreeSlot();
     if (slot == capacity_) return false;
     ValidatedPcmClipV1 validated;
@@ -251,7 +401,8 @@ bool MixerV1::StartValidated(ValidatedPcmClipV1 clip, VoiceParamsV1 params,
                              VoiceHandleV1& handle) noexcept {
     if (capacity_ == 0 || !clip || clip.SampleRate() != sampleRate_ || !IsValidVoiceParamsV1(params)||
         (params.reflectionCount!=0&&reflectionStorage_.empty())||
-        Overlaps(reflectionStorage_,clip.view_.samples)) return false;
+        (params.reverbSend!=0&&!room_.Prepared())||
+        Overlaps(reflectionStorage_,clip.view_.samples)||Overlaps(room_.storage_,clip.view_.samples)) return false;
     const auto slot = FindFreeSlot();
     if (slot == capacity_) return false;
     PublishVoice(slot, clip, params, handle);
@@ -265,7 +416,8 @@ bool MixerV1::IsActive(VoiceHandleV1 handle) const noexcept {
 
 bool MixerV1::SetParams(VoiceHandleV1 handle, VoiceParamsV1 params) noexcept {
     if (!IsActive(handle) || !IsValidVoiceParamsV1(params)||voices_[handle.slot].draining||
-        (params.reflectionCount!=0&&reflectionStorage_.empty())) return false;
+        (params.reflectionCount!=0&&reflectionStorage_.empty())||
+        (params.reverbSend!=0&&!room_.Prepared())) return false;
     ApplyParams(voices_[handle.slot], params, false);
     return true;
 }
@@ -293,20 +445,21 @@ bool MixerV1::Release(VoiceHandleV1 handle) noexcept {
 
 void MixerV1::StopAll() noexcept {
     for (Voice& voice : voices_) Deactivate(voice);
+    room_.ResetHistory();
 }
 
 bool MixerV1::Render(std::span<float> output) noexcept {
     if (capacity_ == 0 || output.size() % 2 != 0 ||
         output.size() / 2 > kMaxBlockFramesV1) return false;
     if (output.empty()) return true;
-    if(Overlaps(output,reflectionStorage_)) return false;
+    if(Overlaps(output,reflectionStorage_)||Overlaps(output,room_.storage_)) return false;
     // Validate the entire destination against live clip storage before writing
     // any output or updating a cursor. In-place mixing into a clip is invalid.
     for (std::uint32_t slot = 0; slot < capacity_; ++slot) {
         const Voice& voice = voices_[slot];
         if (voice.active && Overlaps(output, voice.clip.samples)) return false;
     }
-    if (activeVoiceCount_ == 0) {
+    if (activeVoiceCount_ == 0&&!room_.NeedsProcessing()) {
         std::fill(output.begin(), output.end(), 0.0f);
         return true;
     }
@@ -314,6 +467,7 @@ bool MixerV1::Render(std::span<float> output) noexcept {
     for (std::size_t frame = 0; frame < output.size() / 2; ++frame) {
         double left = 0.0;
         double right = 0.0;
+        double roomInput=0;
         for (std::uint32_t slot = 0; slot < capacity_; ++slot) {
             Voice& voice = voices_[slot];
             if (!voice.active) continue;
@@ -328,11 +482,13 @@ bool MixerV1::Render(std::span<float> output) noexcept {
                 voice.rightGain += (voice.targetRight - voice.rightGain) / remaining;
                 voice.rate += (voice.targetRate - voice.rate) / remaining;
                 voice.highGain += (voice.targetHigh - voice.highGain) / remaining;
+                voice.roomSend+=(voice.targetRoomSend-voice.roomSend)/remaining;
                 if (--voice.rampRemaining == 0) {
                     voice.leftGain = voice.targetLeft;
                     voice.rightGain = voice.targetRight;
                     voice.rate = voice.targetRate;
                     voice.highGain = voice.targetHigh;
+                    voice.roomSend=voice.targetRoomSend;
                 }
             }
             const bool stereo = voice.clip.channels == PcmChannelsV1::Stereo;
@@ -362,6 +518,7 @@ bool MixerV1::Render(std::span<float> output) noexcept {
             }
             left += a * voice.leftGain;
             right += b * voice.rightGain;
+            if(voice.roomSend!=0) roomInput+=.5*(a*voice.leftGain+b*voice.rightGain)*voice.roomSend;
             voice.phase += voice.rate;
             const double end = static_cast<double>(voice.frameCount);
             if (voice.phase >= end) {
@@ -372,6 +529,7 @@ bool MixerV1::Render(std::span<float> output) noexcept {
                 } else BeginTail(voice);
             }
         }
+        room_.MixSample(std::clamp(roomInput,-1.0,1.0),left,right);
         output[frame * 2] = static_cast<float>(std::clamp(left, -1.0, 1.0));
         output[frame * 2 + 1] = static_cast<float>(std::clamp(right, -1.0, 1.0));
     }

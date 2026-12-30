@@ -1,5 +1,9 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Black Echo boundary (2026-12-30)
+
+Algorithmic room decay and first-reflection box/plane proxies do not establish measured room acoustics, HRTF, actual triangle-based multiple-bounce propagation, or audio quality. The game-side Scene adapter is not persistent editor audio-component integration. Windows shared output is qualified on the documented finite/continuous fixtures only; automatic recovery, asset streaming and Linux/browser output remain open. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## Current terrain and vegetation investigation (2026-12-30)
 
 - GitHub #8: synthetic native opaque PBR cluster parity, ordinary alpha-cutout and separate actual legacy GPU atlas sloping-terrain fixtures passed D3D12/Vulkan; no native streamed or alpha-clustered PBR claim. Matched shadow-enabled historical v47 replay passed on an unpublished integrated candidate (10/10 within-API exact; all ten cross-API thresholds passed). The final published-code replay remains pending; issue stays open until qualified. [Evidence and commands](../research/BLACK_MESH_FINDINGS.md).

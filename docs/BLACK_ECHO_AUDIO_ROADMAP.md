@@ -310,11 +310,70 @@ release, submitted/drained 49,632 frames on a real shared endpoint with
 7 applied / 0 rejected controls. This proves live route/endpoint completion,
 not acoustic measurement, subjective quality or automatic Scene ECS binding.
 
+## Late-room reverberation and Scene bridge (30 December 2026)
+
+RoomReverbV1 is a four-delay algorithmic feedback-delay network with
+mutually coprime odd lengths near 29.7, 37.1, 41.1 and 43.7 ms. The
+orthonormal Hadamard matrix mixes feedback, with per-line gain
+exp(-ln(1000) * delaySeconds / nominalDecaySeconds), a one-pole high-band
+shelf and orthonormal stereo readout. The nominal low-band T60 range is
+0.1-8 seconds; this is a stable algorithmic decay model, not measured
+physical room acoustics. Wet gain and high-band gain range 0-1. Delay
+storage is caller-owned (7,280 floats / 29,120 bytes at 48 kHz), no
+allocations or locks in the sample loop. History reads are guarded against
+stale cells; reset drops the tail without clearing the whole bank.
+Parameter changes smoothly ramp existing wet gain and feedback coefficients
+at sample cadence; repeated target updates do not restart ramps. The
+bounded tail is guarded by twice the nominal decay plus the longest delay;
+no new dry voice is required for a room tail to render.
+
+MixerV1 optionally binds the room bank while no voices are active.
+VoiceParamsV1::reverbSend is an independently ramped [0,1] post-direct
+gain/filter mono send, default zero. The room bus is bounded to normalized
+PCM before the network, and wet plus dry/reflections are saturated once.
+Bank overlap with input/output PCM or reflection history is rejected.
+Unprepared nonzero sends reject explicitly; default dry operation remains
+unchanged. StopAll/Prepare discard room history; an individual voice Stop
+cannot separate its already mixed contribution from the shared room tail.
+AudioControlV1::TrySetRoomReverb carries presets across the same bounded
+SPSC owner queue. This is not a hard-real-time performance claim.
+
+The optional [Scene adapter](../engine/black_echo_scene.h) binds actual
+Scene entity generations and scene identity to listener/emitter transforms.
+Game-side snapshots accept up to 256 explicit local material boxes, with
+optional mesh-local AABB preparation (up to 1,048,576 non-skinned vertices).
+Structure, transform and mesh revisions reject stale snapshots; a different
+Scene identity is rejected. Direct finite-segment material attenuation,
+finite first reflections, panning/playback parameters and room send become
+one ordinary VoiceParamsV1 result. Conservative transformed box occlusion
+is supported; authored reflective faces require exact axis-aligned signed
+scales/permutations, never invented planes for arbitrary rotations.
+No automatic render-mesh triangle propagation or skinned proxy tracking.
+The room selector accepts up to 64 authored axis-aligned room volumes,
+chooses highest priority then smallest volume then stable input order,
+and uses an explicit outdoor preset when no room contains the listener.
+Queue that preset for smooth transitions; no room/portal transmission or
+persistent editor serialization yet. Scene access and queries stay on the
+game side, not the audio callback.
+
+Verification: 45,537 synthetic PCM checks passed strict GCC exception-disabled,
+ASan/UBSan with leak detection, and GCC ThreadSanitizer. Native and CPU-only
+Windows Release each passed 3/3 CTests: black_echo, 10 WASAPI contract
+checks and the actual Scene acoustic binding/room-selection suite. Impulse
+onset at the independent 239-frame 8 kHz delay, exact first arrival amplitude,
+energy decay, high-band absorption, partition equivalence, transition
+idempotence, maximum decay boundedness, stale-state/alias rejection and
+live queued controls passed. The opt-in
+` .\build\Release\black_echo_wasapi_tests.exe --room-reverb `
+test rendered/submitted/drained 48,000 frames on the actual shared Windows
+endpoint; room tail ended, 7,280 storage floats and no endpoint error.
+This is algorithmic numeric and endpoint-completion evidence, not an
+acoustic capture, HRTF, subjective sound quality or full-engine FPS claim.
+
 ## Status
 
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,
 parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion,
-first-reflection geometry and live voice echo routing/tails are implemented.
+first-reflection geometry, live voice echo routing/tails, algorithmic late-room reverb, game-side Scene bindings and indoor/outdoor room-zone selection are implemented.
 Automatic device recovery, asset decoding/streaming, anti-aliased conversion,
-scene binding, Linux/browser device output, HRTF, room reverberation and
-GPU propagation remain separate milestones.
+persistent editor authoring/serialization, room portals, Linux/browser device output, HRTF and GPU propagation remain separate milestones.

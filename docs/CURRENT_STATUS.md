@@ -1,5 +1,9 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - Black Echo room reverberation and Scene audio
+
+Black Echo now has four-delay late-room DSP, per-voice sends, smooth global presets and bounded tails. Actual Scene generation/revision-safe listener/emitter bindings, material-box occlusion, authored reflective faces and room-zone selection are available on the game side. 45,537 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native and CPU-only Windows 3/3 CTests passed, and an actual shared endpoint rendered/drained 48,000 room-reverb frames. Previous audio entries below are dated history. Automatic editor serialization, HRTF, streaming and non-Windows output are separate milestones. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 30 December 2026 - terrain and foliage path qualification
 
 Native opaque lossless cluster and ordinary alpha-cutout fixtures passed on D3D12/Vulkan; actual legacy sloping GPU-atlas all-base/mixed/far CPU selection and strict near image/depth matched both APIs. The shadow-enabled v47 historical five-camera replay on an unpublished integrated candidate now passed 10/10 exact ordinary/clustered images and all 10 cross-backend thresholds (maximum MAE .067279, .847174% affected pixels). The separate local shadow candidate passed 29/31 native tests; two strict D3D12 curved tests remain failing. No code fix claimed or released. See [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md) and [Black-Mesh evidence](../research/BLACK_MESH_FINDINGS.md).

@@ -13,6 +13,7 @@
 #include <span>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace {
 using namespace black::echo;
@@ -1013,6 +1014,138 @@ void LiveVoiceReflections() {
     CHECK(mixer.Prepare(rate,2)&&mixer.RequiredReflectionStorageFloats()==4004);
     CHECK(!mixer.Start(clip,p,voice)); // Prepare detaches history
 }
+void RoomReverbReference() {
+    constexpr std::uint32_t rate=8000;
+    const auto needed=RoomReverbV1::RequiredStorageFloats(rate);
+    CHECK(needed>1000&&needed<1500);
+    CHECK(RoomReverbV1::RequiredStorageFloats(7999)==0);
+    CHECK(RoomReverbV1::RequiredStorageFloats(192001)==0);
+    CHECK(RoomReverbV1::RequiredStorageFloats(192000)<30000);
+    RoomReverbV1 a,b;
+    std::vector<float> memory(needed,12345.f),other(needed,-12345.f);
+    CHECK(!a.Prepare(rate,std::span<float>(memory).first(needed-1)));
+    CHECK(!a.SetParams({1,.4f,1,0}));
+    CHECK(a.Prepare(rate,memory)&&b.Prepare(rate,other));
+    CHECK(a.SetParams({1,.4f,1,0})&&b.SetParams({1,.4f,1,0}));
+    constexpr std::size_t frames=rate*2;
+    std::vector<float> input(frames),out(frames*2),split(frames*2);
+    input[0]=1;
+    auto render=[&](RoomReverbV1& room,const std::vector<float>& src,std::vector<float>& dst,std::size_t chunk){
+        for(std::size_t at=0;at<src.size();) {
+            const auto n=std::min(chunk,src.size()-at);
+            CHECK(room.Process(std::span<const float>(src).subspan(at,n),std::span<float>(dst).subspan(at*2,n*2)));
+            at+=n;
+        }
+    };
+    render(a,input,out,4096);render(b,input,split,137);
+    CHECK(out==split);
+    // 29.7 ms at 8 kHz, rounded up to odd length 239; independent
+    // input/output matrix coefficients yield the earliest .25 impulse.
+    for(std::size_t i=0;i<239*2;++i) CHECK(out[i]==0);
+    CHECK(out[239*2]==.25f&&out[239*2+1]==.25f);
+    double early=0,late=0;
+    for(std::size_t i=0;i<out.size();++i) {
+        CHECK(std::isfinite(out[i])&&std::abs(out[i])<=1);
+        if(i<rate/2*2)early+=double(out[i])*out[i];
+        if(i>=rate*2)late+=double(out[i])*out[i];
+    }
+    CHECK(early>.1&&late<early*1.e-6&&!a.TailActive()&&!b.TailActive());
+    // Longer requested decay retains greater energy in a fixed late window.
+    CHECK(a.Prepare(rate,memory)&&a.SetParams({1,1.2f,1,0}));
+    render(a,input,out,733);
+    double longLate=0;
+    for(std::size_t i=rate*2;i<out.size();++i)longLate+=double(out[i])*out[i];
+    CHECK(longLate>late*10&&longLate>1.e-6);
+    // A rebind/reset discards history without reading nonzero stale storage.
+    a.ResetHistory();std::fill(input.begin(),input.end(),0.f);
+    render(a,input,out,4096);CHECK(std::all_of(out.begin(),out.end(),[](float v){return v==0;}));
+    // Invalid block and parameter requests do not advance or overwrite output.
+    CHECK(a.Prepare(rate,memory)&&b.Prepare(rate,other));
+    CHECK(a.SetParams({1,.5f,.5f,0})&&b.SetParams({1,.5f,.5f,0}));
+    const auto nan=std::numeric_limits<float>::quiet_NaN();
+    std::array<float,2> bad{1,nan};std::array<float,4> untouched{7,7,7,7};
+    CHECK(!a.Process(bad,untouched)&&untouched[0]==7&&untouched[3]==7);
+    CHECK(!a.SetParams({nan,.5f,.5f,0})&&!a.SetParams({1,.09f,.5f,0})&&!a.SetParams({1,8.1f,1,0}));
+    CHECK(!a.Process(std::span<const float>(memory).first(2),untouched));
+    CHECK(!a.Process(std::span<const float>(untouched).first(2),untouched));
+    CHECK(!a.Process(std::span<const float>(input).first(2),std::span<float>(memory).first(4)));
+    input[0]=1;render(a,input,out,101);render(b,input,split,4096);CHECK(out==split);
+    // Mid-tail ramp is partition invariant; repeated identical target
+    // updates must not restart it.
+    CHECK(a.Prepare(rate,memory)&&b.Prepare(rate,other));
+    CHECK(a.SetParams({1,1.2f,1,0})&&b.SetParams({1,1.2f,1,0}));
+    std::array<float,800> pulse{};pulse[0]=1;
+    std::array<float,1600> first{},second{};
+    CHECK(a.Process(pulse,first)&&b.Process(pulse,second)&&first==second);
+    const RoomReverbParamsV1 next{.3f,.2f,.1f,100};
+    CHECK(a.SetParams(next)&&b.SetParams(next));
+    std::fill(pulse.begin(),pulse.end(),0.f);
+    CHECK(a.Process(pulse,first));
+    CHECK(b.Process(std::span<const float>(pulse).first(201),std::span<float>(second).first(402)));
+    CHECK(b.SetParams(next));
+    CHECK(b.Process(std::span<const float>(pulse).subspan(201),std::span<float>(second).subspan(402)));
+    CHECK(first==second);
+    double damped=0;
+    for(float sample:first)damped+=double(sample)*sample;
+    CHECK(damped>0);
+    // Independent high-band comparison with the same sequence and delay
+    // geometry: damping must reduce late high-frequency difference energy.
+    CHECK(a.Prepare(rate,memory)&&b.Prepare(rate,other));
+    CHECK(a.SetParams({1,1.2f,1,0})&&b.SetParams({1,1.2f,0,0}));
+    std::fill(input.begin(),input.end(),0.f);
+    for(std::size_t i=0;i<800;++i)input[i]=(i&1u)?-.2f:.2f;
+    render(a,input,out,521);render(b,input,split,257);
+    double bright=0,absorbed=0;
+    for(std::size_t i=rate*2/4;i<out.size();++i) if(i>=2) {
+        const double x=double(out[i])-out[i-2],y=double(split[i])-split[i-2];
+        bright+=x*x;absorbed+=y*y;
+    }
+    CHECK(bright>0&&absorbed<bright*.5);
+    // Longest decay and maximum legal input remain finite and bounded.
+    CHECK(a.Prepare(rate,memory)&&a.SetParams({1,8,1,0}));
+    std::fill(input.begin(),input.end(),1.f);
+    render(a,input,out,1024);CHECK(std::all_of(out.begin(),out.end(),[](float v){return std::isfinite(v)&&std::abs(v)<=1;}));
+}
+void LiveRoomReverb() {
+    constexpr std::uint32_t rate=8000;
+    MixerV1 mixer,reference;VoiceHandleV1 voice,other;
+    CHECK(mixer.Prepare(rate,2)&&reference.Prepare(rate,2));
+    std::vector<float> memory(mixer.RequiredRoomReverbStorageFloats(),2),bank(mixer.RequiredReflectionStorageFloats(),3);
+    CHECK(mixer.PrepareRoomReverb(memory)&&mixer.PrepareReflections(bank));
+    CHECK(!mixer.PrepareReflections(memory)&&!mixer.PrepareRoomReverb(bank)); // overlap bank
+    std::array<float,1> impulse{.5f};
+    PcmClipViewV1 clip{impulse,rate,PcmChannelsV1::Mono};
+    VoiceParamsV1 p;p.reverbSend=1;
+    CHECK(!reference.Start(clip,p,other));
+    CHECK(!mixer.Start({std::span<const float>(memory).first(1),rate,PcmChannelsV1::Mono},p,other));
+    CHECK(mixer.SetRoomReverb({1,.2f,1,0}));
+    CHECK(mixer.Start(clip,p,voice));
+    CHECK(!mixer.PrepareRoomReverb(memory)); // active voice
+    std::vector<float> out(1024);
+    CHECK(!mixer.Render(std::span<float>(memory).first(2))&&mixer.IsActive(voice));
+    CHECK(mixer.Render(out)&&!mixer.IsActive(voice)&&mixer.RoomReverbTailActive());
+    CHECK(out[0]==.5f&&out[1]==.5f&&out[2]==0);
+    CHECK(out[239*2]==.125f&&out[239*2+1]==.125f);
+    mixer.StopAll();CHECK(!mixer.RoomReverbTailActive());
+    CHECK(mixer.Render(out)&&std::all_of(out.begin(),out.end(),[](float v){return v==0;}));
+    // No send with a live bank is bit-exact dry against a legacy mixer.
+    p.reverbSend=0;p.loop=true;
+    CHECK(mixer.Start(clip,p,voice)&&reference.Start(clip,p,other));
+    std::vector<float> dry(out.size());
+    CHECK(mixer.Render(out)&&reference.Render(dry)&&out==dry);
+    mixer.StopAll();reference.StopAll();
+    // Live per-voice send and global room params through ordinary owner queue.
+    AudioControlV1 controls;ValidatedPcmClipV1 token;
+    CHECK(ValidatePcmClipV1(clip,token));p.reverbSend=1;p.loop=false;
+    CHECK(controls.TrySetRoomReverb({.75f,.2f,.5f,4})&&controls.TryStart(3,token,p));
+    CHECK(!controls.TrySetRoomReverb({2,.2f,1,0}));
+    const auto receipts=controls.ApplyPending(mixer);CHECK(receipts.applied==2&&receipts.rejected==0);
+    CHECK(mixer.Render(out)&&mixer.RoomReverbTailActive());
+    CHECK(std::any_of(out.begin()+2,out.end(),[](float v){return v!=0;}));
+    CHECK(controls.TryStopAll());CHECK(controls.ApplyPending(mixer).applied==1);
+    CHECK(!mixer.RoomReverbTailActive());
+    CHECK(mixer.Prepare(rate,2)&&!mixer.Start(clip,p,voice)); // Prepare detaches.
+}
 } // namespace
 
 int main() {
@@ -1032,6 +1165,8 @@ int main() {
     ReflectionGeometry();
     ReflectionDelayStreaming();
     LiveVoiceReflections();
+    RoomReverbReference();
+    LiveRoomReverb();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

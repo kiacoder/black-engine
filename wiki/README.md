@@ -1,5 +1,9 @@
 # Kiacoder Graphics & Rendering Wiki
 
+## Black Echo spatial and environmental audio - 30 December 2026
+
+[Black Echo audio](Black-Echo-Audio.md) describes the portable mixer, Windows endpoint, Scene bindings, room reverb and authored indoor/outdoor presets.
+
 ## GPU qualification - 30 December 2026
 
 [Native terrain and shadow handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md) distinguishes published terrain tests, historical replay results on an unpublished candidate, two failed D3D12 curved tests, and remaining qualification.

@@ -365,7 +365,7 @@ add_test(NAME black_horizon COMMAND black_horizon_tests)
     add_test(NAME black_horizon_normal COMMAND black_horizon_normal_tests)
 
 add_executable(scene_tests tests/scene_tests.cpp)
-    target_link_libraries(scene_tests PRIVATE black_math black_geometry_validation)
+    target_link_libraries(scene_tests PRIVATE black_math black_geometry_validation black_echo)
     add_test(NAME scene COMMAND scene_tests)
 
     foreach(editor_test IN ITEMS scene_editor_viewport_math scene_editor_gizmo scene_editor_object_tags scene_editor_object_tags_integration)
