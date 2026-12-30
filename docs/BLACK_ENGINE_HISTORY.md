@@ -517,3 +517,17 @@ exception-disabled, ASan/UBSan, TSan and both Windows audio CTests passed.
 Actual --live-reflection device smoke: 49,632 frames drained, 7 controls
 applied/0 rejected. No acoustic capture, automatic scene binding or full
 room simulation. Next: bounded room reverberation and scene integration.
+
+## Editor outline correction and public issue follow-up (2026-12-30)
+
+Three scoped prior core findings (BE-006, A5-F-32, A5-F-33) promoted after
+exact Windows and unchanged-source GCC/Clang qualification. User requested
+repair of GitHub issues. #10: original algorithm manufactured internal
+depth-hole contours; synthetic irregular source went from 100 fragments
+to zero without weakening depth rejection. 18,106 gizmo checks, focused
+ASan/UBSan, and D3D12 WARP / D3D12 / Vulkan supported-mode full editor probes
+passed with exact 3,720,804 framebuffer bytes restored. Default GPU culling
+initially caused the independent vertex-color mode gate to reject; recorded
+and qualified in the supported editor lane. #7/#8 remain investigations;
+#9 remains upstream-blocked (13.0.0 latest stable on PyPI, 13.1.0 planned
+January 2; not a verified patched release). #11 is an aggregate tracker.

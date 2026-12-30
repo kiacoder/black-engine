@@ -1,10 +1,14 @@
 # Public engineering issue register
 
-Snapshot: **29 December 2026**. Each record has a stable audit ID. This is a research and development register, not a list of independently reproduced defects. It includes open defect candidates, feature gaps, engineering improvements, qualification gaps and recently closed records. Historical severity reflects the audit report, not a validated current security score. Fixed means a scoped verified repair was previously published; local verified is not a hosted CI pass.
+Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a research and development register, not a list of independently reproduced defects. It includes open defect candidates, feature gaps, engineering improvements, qualification gaps and recently closed records. Historical severity reflects the audit report, not a validated current security score. Fixed means a scoped verified repair was previously published; local verified is not a hosted CI pass.
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 179 open/untriaged, 11 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 36 published verified.
+**228 registered**: 178 open/untriaged, 9 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 39 published verified.
+
+Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
+
+APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression reproduced 100 interior fragments; after repair zero, with 676 rejected depth samples unchanged. Native supported editor mode (GPU culling disabled) full probes passed D3D12 WARP, D3D12 and Vulkan with 2612 silhouette pixels, 9211 rejected samples, zero interior fragments and exact restoration of 3720804 framebuffer bytes. The original user rock/camera was not independently replayed. Hosted qualification pending.
 
 ## APP (17)
 
@@ -20,7 +24,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A8-EDIT-HIER-01 | medium | local-verified | enhancement | Nested scene editing needs broader authoring qualification |
 | A8-PLAT-LINUX-02 | medium | open | review | Linux presentation probes cover one pixel and narrow headless compositors |
 | A8-PLAT-MOBILE-01 | medium | open | enhancement | macOS, Android, and iOS native renderers are not implemented or qualified |
-| APP-OUTLINE-20261229-01 | medium | open | bug | Selection outline leaks across the surface of an irregular rock |
+| APP-OUTLINE-20261229-01 | medium | local-verified | bug | Selection outline leaks across the surface of an irregular rock |
 | A7-CPU-08 | low | open | bug | Executable path discovery, text diagnostics and application structure |
 | A8-INPUT-PAD-01 | low | open | review | Physical controller behavior remains unqualified |
 | A9-DEEP-022 | low | local-verified | bug | Project Horizon manifest header floats are not validated finite or in range |
@@ -61,8 +65,8 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
 | A5-F-29 | medium | open | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
-| A5-F-32 | medium | local-verified | enhancement | CPU skinning recomputes palette cofactors for every vertex |
-| A5-F-33 | medium | local-verified | enhancement | LOD transition copies both meshes four times per call |
+| A5-F-32 | medium | fixed | enhancement | CPU skinning recomputes palette cofactors for every vertex |
+| A5-F-33 | medium | fixed | enhancement | LOD transition copies both meshes four times per call |
 | A5-F-34 | medium | open | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
 | A5-F-35 | medium | open | enhancement | 2D scene recomputes every sprite's world transform each frame |
 | A5-F-36 | medium | open | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
@@ -80,7 +84,7 @@ Sensitive implementation/reproduction details and raw audit reports are delibera
 | A9-DEEP-010 | medium | open | bug | QueuePrefetch overwrites demand serials for neighboring pages |
 | A9-DEEP-030 | medium | open | enhancement | Environment inventory lists 123 variables, most without a typed contract |
 | A9-DEEP-035 | medium | open | review | Worker runtime path policy review |
-| BE-006 | medium | local-verified | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
+| BE-006 | medium | fixed | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
 | BE-009 | medium | open | review | CORE robustness and security review (BE-009) |
 | BE-038 | medium | open | bug | Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math |
 | BE-069 | medium | open | enhancement | Physics 2D experimental — box collision only, no production solver |

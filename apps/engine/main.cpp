@@ -3474,25 +3474,72 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
            visibleDepth.filledPixels*100>xrayDepth.filledPixels*78)return 139;
         std::vector<std::uint8_t> depthOn,depthOff;
         if(!renderer.LastVerificationFramePixels(depthOn))return 140;
+        // #10: sloping irregular source and a real foreground patch fully
+        // inside its silhouette. Preserve the actual framebuffer/opaque
+        // depth proof, and require the overlay mask to never invent interior
+        // contours on the selected geometry.
+        const auto verifyIrregularOutline=[&]()->int{
+            auto rock=std::make_shared<black::MeshData>();
+            for(const auto point:std::array<ev::Point3,6>{{{-.7,-.5,.9},{.4,-.65,.91},
+                {.7,.1,.92},{.3,.65,.90},{-.6,.4,.91},{0,0,.86}}}){
+                const auto world=ev::detail::Unproject(point,*invDepth);
+                if(!world)return 168;
+                rock->vertices.push_back({{float(world->x),float(world->y),float(world->z)},{.7f,.6f,.5f}});
+            }
+            rock->indices={0,1,5,1,2,5,2,3,5,3,4,5,4,0,5};
+            auto pocket=makeQuad(-.10,.10,-.10,.10,.80);
+            if(!pocket)return 168;
+            black::Scene rockScene;
+            const auto rockHandle=rockScene.Add(black::MeshInstance{rock});
+            if(!rockHandle||!renderer.Render(rockScene))return 168;
+            std::vector<std::uint8_t> bare,obstructed,rockRestored;
+            if(!renderer.LastVerificationFramePixels(bare)||bare.empty())return 168;
+            eo::Source selectedRock{rock,black::math::Identity(),std::nullopt};
+            const auto silhouette=eo::Build(std::span{&selectedRock,1},depthFrame);
+            const auto bareDepth=renderer.LastEditorDepthFrameV1();
+            if(!bareDepth.pixels||silhouette.edgePixels==0)return 168;
+            const auto bareMask=eo::Build(std::span{&selectedRock,1},depthFrame,{},
+                eo::DepthImage{*bareDepth.pixels,bareDepth.width,bareDepth.height,bareDepth.rowFloats});
+            if(!bareMask.depthTested||bareMask.edgePixels==0)return 168;
+            const auto patch=rockScene.Add(black::MeshInstance{pocket});
+            if(!patch||!renderer.Render(rockScene)||!renderer.LastVerificationFramePixels(obstructed)||
+               obstructed==bare)return 168;
+            const auto patchDepth=renderer.LastEditorDepthFrameV1();
+            if(!patchDepth.pixels||std::abs(sample(patchDepth,0,0)-.8f)>2e-5f)return 168;
+            const auto mask=eo::Build(std::span{&selectedRock,1},depthFrame,{},
+                eo::DepthImage{*patchDepth.pixels,patchDepth.width,patchDepth.height,patchDepth.rowFloats});
+            std::size_t fragments=0;
+            for(std::size_t i=0;i<mask.edge.size();++i)fragments+=bool(mask.edge[i]&&!silhouette.edge[i]);
+            if(!mask.depthTested||mask.occludedSamples==0||mask.filledPixels>=bareMask.filledPixels||
+               fragments!=0||mask.edgePixels==0||mask.edge!=bareMask.edge)return 168;
+            if(!rockScene.Remove(patch)||!renderer.Render(rockScene)||
+               !renderer.LastVerificationFramePixels(rockRestored)||rockRestored!=bare)return 168;
+            bootLog<<"EDITOR_IRREGULAR_OUTLINE_PROBE PASS real framebuffer changed and restored "
+                   <<bare.size()<<" bytes; silhouette="<<silhouette.edgePixels
+                   <<" occludedSamples="<<mask.occludedSamples<<" internalFragments="<<fragments<<"\n"<<std::flush;
+            if(!renderer.Render(depthScene)||!renderer.LastVerificationFramePixels(rockRestored)||rockRestored!=depthOn)return 168;
+            return 0;
+        };
         // Real rendering-mode proof: actual opaque depth, hidden-object
         // removal/restoration, and native line rasterization (no screen overlay).
         using Mode=black::EditorViewportModeV1;
         bool visibilityDirty=false;
         black::app::SceneEditorWindow visibilityEditor(instance,hwnd,depthScene,visibilityDirty);
-        if(!visibilityEditor.Open(false))return 150;
+        const auto visibilityFail=[&](const char* reason){bootLog<<"EDITOR_DISPLAY_POLICY_PROBE fail: "<<reason<<" "<<renderer.LastError()<<"\n"<<std::flush;return 150;};
+        if(!visibilityEditor.Open(false))return visibilityFail("open");
         auto visibilityPrefs=black::app::editor_preferences::Settings::Legacy();
         visibilityPrefs.objectTags=true;visibilityPrefs.xray=true;
         if(!visibilityEditor.ApplyPreferences(visibilityPrefs)||
-           !visibilityEditor.SetObjectTags(frontHandle,{black::app::object_tags::CustomIcon::Rock,{L"foreground"}}))return 150;
+           !visibilityEditor.SetObjectTags(frontHandle,{black::app::object_tags::CustomIcon::Rock,{L"foreground"}}))return visibilityFail("preferences/tags");
         visibilityEditor.EnablePresentationSync(true);
         const auto revision=depthScene.Revision();
         const auto renderedStamp=visibilityEditor.CapturePresentation(depthFrame);
-        if(visibilityEditor.SetViewportRenderMode(renderer,static_cast<Mode>(99)))return 150;
-        if(!visibilityEditor.SetViewportRenderMode(renderer,Mode::VertexColor)||
-           visibilityEditor.CurrentPickCoverage()!=ev::PickCoverage::Geometry||
-           black::app::editor_presentation::SameStamp(renderedStamp,visibilityEditor.CapturePresentation(depthFrame))||
-           !renderer.Render(depthScene)||
-           !visibilityEditor.PublishPresentedFrame(visibilityEditor.CapturePresentation(depthFrame),renderer.Diagnostics().frameSerial,depthFrame,renderer.LastEditorDepthFrameV1()))return 150;
+        if(visibilityEditor.SetViewportRenderMode(renderer,static_cast<Mode>(99)))return visibilityFail("invalid mode accepted");
+        if(!visibilityEditor.SetViewportRenderMode(renderer,Mode::VertexColor))return visibilityFail("vertex color mode");
+        if(visibilityEditor.CurrentPickCoverage()!=ev::PickCoverage::Geometry||
+           black::app::editor_presentation::SameStamp(renderedStamp,visibilityEditor.CapturePresentation(depthFrame)))return visibilityFail("mode/presentation stamp");
+        if(!renderer.Render(depthScene))return visibilityFail("vertex color render");
+        if(!visibilityEditor.PublishPresentedFrame(visibilityEditor.CapturePresentation(depthFrame),renderer.Diagnostics().frameSerial,depthFrame,renderer.LastEditorDepthFrameV1()))return visibilityFail("publish frame");
         auto rawDepth=renderer.LastEditorDepthFrameV1();std::vector<std::uint8_t> raw,hidden,wire;
         if(!rawDepth.pixels||std::abs(sample(rawDepth,-.45,.42)-.8f)>2e-5f||
             !renderer.LastVerificationFramePixels(raw)||raw.empty())return 151;
@@ -3549,6 +3596,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
           !renderer.LastVerificationFramePixels(depthOff)||depthOff!=depthOn)return 155;
         bootLog<<"EDITOR_DISPLAY_POLICY_PROBE PASS actual tagged hide/show and re-entry, stale deferred click denied, mode-specific picking and exact rear/front selection\n"<<std::flush;
         bootLog<<"EDITOR_VIEWPORT_MODE_PROBE PASS real unlit mesh depth, exact hidden-handle filtering, hidden transform and framebuffer restore\n"<<std::flush;
+        if(const int outlineResult=verifyIrregularOutline();outlineResult!=0)return outlineResult;
         renderer.SetEditorFrameCompletionV1(false);
         if(!renderer.Render(depthScene)||renderer.LastEditorDepthFrameV1().pixels||
            !renderer.LastVerificationFramePixels(depthOff)||depthOff!=depthOn||sample(d,-.3,.3)!=tl)return 140;

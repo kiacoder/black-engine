@@ -73,7 +73,8 @@ inline double Edge(Pixel a,Pixel b,Pixel p) noexcept {
     return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x);
 }
 inline bool RasterTriangle(Mask& out,Pixel a,Pixel b,Pixel c,const Budget& budget,
-                           const DepthImage* depth=nullptr,double za=0,double zb=0,double zc=0) noexcept {
+                           const DepthImage* depth=nullptr,double za=0,double zb=0,double zc=0,
+                           std::span<std::uint8_t> geometry={}) noexcept {
     const double area=Edge(a,b,c);
     if(std::abs(area)<1e-8)return true;
     const int left=(std::max)(0,int(std::floor((std::min)({a.x,b.x,c.x}))));
@@ -98,6 +99,10 @@ inline bool RasterTriangle(Mask& out,Pixel a,Pixel b,Pixel c,const Budget& budge
         }
         const double e0=Edge(b,c,p),e1=Edge(c,a,p),e2=Edge(a,b,p);
         if(sign*e0<-1e-8||sign*e1<-1e-8||sign*e2<-1e-8)continue;
+        // Preserve the projected union before testing depth. Depth can hide
+        // a source sample, but it does not change the mesh silhouette.
+        const auto index=std::size_t(y)*out.width+x;
+        if(!geometry.empty())geometry[index]=1;
         if(depth){
             const auto actual=depth->pixels[std::size_t(sy)*depth->rowFloats+sx];
             const double projected=(e0*za+e1*zb+e2*zc)/area;
@@ -107,7 +112,7 @@ inline bool RasterTriangle(Mask& out,Pixel a,Pixel b,Pixel c,const Budget& budge
                 ++out.occludedSamples;continue;
             }
         }
-        out.coverage[std::size_t(y)*out.width+x]=1;
+        out.coverage[index]=1;
     }
     return true;
 }
@@ -115,7 +120,7 @@ inline bool RasterTriangle(Mask& out,Pixel a,Pixel b,Pixel c,const Budget& budge
 // near/far and viewport edges. This prevents screen-spanning artifacts when
 // a selected mesh crosses the eye or near plane.
 inline bool RasterClipped(Mask& out,const Clip& a,const Clip& b,const Clip& c,const Budget& budget,
-                          const DepthImage* depth=nullptr) noexcept {
+                          const DepthImage* depth=nullptr,std::span<std::uint8_t> geometry={}) noexcept {
     std::array<Clip,12> buffer{},scratch{};
     buffer[0]=a;buffer[1]=b;buffer[2]=c;unsigned count=3;
     for(unsigned plane=0;plane<7&&count;++plane){
@@ -135,7 +140,7 @@ inline bool RasterClipped(Mask& out,const Clip& a,const Clip& b,const Clip& c,co
     for(unsigned i=1;i+1<count;++i){
         if(buffer[0][3]<=0||buffer[i][3]<=0||buffer[i+1][3]<=0)continue;
         if(!RasterTriangle(out,Screen(buffer[0],out),Screen(buffer[i],out),Screen(buffer[i+1],out),budget,
-            depth,buffer[0][2]/buffer[0][3],buffer[i][2]/buffer[i][3],buffer[i+1][2]/buffer[i+1][3]))return false;
+            depth,buffer[0][2]/buffer[0][3],buffer[i][2]/buffer[i][3],buffer[i+1][2]/buffer[i+1][3],geometry))return false;
     }
     return true;
 }
@@ -185,6 +190,10 @@ inline Mask Build(std::span<const Source> sources,const GizmoFrame& frame,const 
     out.coverage.assign(n,0);out.edge.assign(n,0);
     const auto* testedDepth=depth.Valid(frame.viewport)?&depth:nullptr;
     out.depthTested=testedDepth!=nullptr;
+    // At most maxDimension^2 extra bytes, allocated only in depth-tested
+    // mode. Keep X-ray, thumbnails and invalid-depth fallback unchanged.
+    std::vector<std::uint8_t> geometry;
+    if(testedDepth)geometry.assign(n,0);
     const auto vp=detail::MultiplyDouble(frame.view,frame.projection);
     for(const auto& row:vp)for(double v:row)if(!std::isfinite(v)){out.reason=Reason::Invalid;return out;}
     std::uint64_t vertices=0;
@@ -207,17 +216,22 @@ inline Mask Build(std::span<const Source> sources,const GizmoFrame& frame,const 
             const auto a=mesh->indices[i],b=mesh->indices[i+1],c=mesh->indices[i+2];
             if(a>=projected.size()||b>=projected.size()||c>=projected.size()){out.reason=Reason::Invalid;break;}
             ++out.triangles;
-            if(!RasterClipped(out,projected[a],projected[b],projected[c],budget,testedDepth)){out.reason=Reason::Budget;break;}
+            if(!RasterClipped(out,projected[a],projected[b],projected[c],budget,testedDepth,geometry)){out.reason=Reason::Budget;break;}
         }
         if(out.reason!=Reason::None)break;
     }
     if(out.reason!=Reason::None){
         // No partial contour may masquerade as a complete silhouette.
-        std::fill(out.coverage.begin(),out.coverage.end(),0);
+        std::fill(out.coverage.begin(),out.coverage.end(),std::uint8_t{0});
         out.depthTested=false;out.kind=Kind::Bounds;DrawBounds(out,sources,vp);
     }else{
-        // Outer one-sample contour of the union, with no triangulation seams
-        // or fabricated border where geometry extends beyond the viewport.
+        // A visible seed can ink only the outer projected geometry boundary.
+        // Depth-rejected interior pixels (LOD/raster mismatch, self-depth or
+        // foreground occlusion) may remove visible seeds, never add contours
+        // inside the selected shape. This deliberately does not trace the
+        // silhouette of an occluding object across the selected surface.
+        // Real source holes and separate selected components are preserved.
+        const auto& silhouette=geometry.empty()?out.coverage:geometry;
         for(unsigned y=0;y<out.height;++y)for(unsigned x=0;x<out.width;++x){
             const auto i=std::size_t(y)*out.width+x;
             if(!out.coverage[i])continue;
@@ -226,7 +240,7 @@ inline Mask Build(std::span<const Source> sources,const GizmoFrame& frame,const 
                 const int px=int(x)+dx,py=int(y)+dy;
                 if(px>=0&&py>=0&&px<int(out.width)&&py<int(out.height)){
                     const auto neighbor=std::size_t(py)*out.width+px;
-                    if(!out.coverage[neighbor])out.edge[neighbor]=1;
+                    if(!silhouette[neighbor])out.edge[neighbor]=1;
                 }
             }
         }

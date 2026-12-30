@@ -18,10 +18,10 @@
 
 | Verified snapshot | Scale or result |
 | --- | ---: |
-| Project code, shaders, tests and tooling (physical lines) | **339,081** |
-| All tracked text, including docs, fixtures, vendor and generated data | **576,983 lines** |
-| Markdown documentation and wiki | **697 files / 43,749 lines** |
-| Complete tracked source tree, including assets and research | **2,962 files / 126.02 MB** |
+| Project code, shaders, tests and tooling (physical lines) | **339,175** |
+| All tracked text, including docs, fixtures, vendor and generated data | **577,129 lines** |
+| Markdown documentation and wiki | **697 files / 43,801 lines** |
+| Complete tracked source tree, including assets and research | **2,962 files / 126.03 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |

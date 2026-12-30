@@ -1,5 +1,5 @@
 {
-  "asOf": "2026-12-29",
+  "asOf": "2026-12-30",
   "findings": [
     {
       "id": "A7-CPU-03",
@@ -86,7 +86,7 @@
       "area": "APP",
       "severity": "medium",
       "title": "Selection outline leaks across the surface of an irregular rock",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -374,7 +374,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "CPU skinning recomputes palette cofactors for every vertex",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -382,7 +382,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "LOD transition copies both meshes four times per call",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -526,7 +526,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "PerspectiveFovRH silently returns zero matrix on invalid input",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {

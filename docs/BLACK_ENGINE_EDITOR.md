@@ -607,3 +607,28 @@ Incremental managed V8 encoding (no wire-format change): Save Current, Save As a
 ### Ahura — 2026-12-29 — Background file opening and level activation
 
 2026-12-29 local main: File Open, managed level activation and recovery open now use isolated background CPU staging and UI-timer publication. Read, validate, decode and dirty departing-level encoding occur off-thread; the current scene stays visible until the fully staged result is committed on the UI thread. A changed scene/metadata/project revision or active drag discards stale results; overlapping document jobs and close are refused. Native tests verified old scene visible before publication, dirty departing scene retained, stale switch and open rejected after live edit, malformed open preserves original, and modeless manager/recovery actions. WARP timer-dispatched reference scene, standalone V5, managed V8 level switch, cold open and recovery each restored exact 3,720,804-byte framebuffer; native editor, 8/8 CTests and Horizon preflight passed. GPU upload/renderer activation, UI refresh and old-object release still occur on UI thread; no full-Horizon latency or physical GPU qualification. No source project changed.
+
+### 30 December 2026 - irregular selection silhouette (#10)
+
+The CPU-projected mesh union was depth-filtered before edge extraction, so
+rejected interior samples could manufacture orange contours. Now preserve
+the projected union (one extra byte per bounded sample only in depth-tested
+mode); visible seeds may draw only the union boundary, not the boundary of
+an occluder or depth disagreement. Actual source holes and x-ray/thumbnail
+behavior remain; no depth threshold relaxation. Synthetic irregular source:
+694 original edges, old masked 794 (100 interior fragments), fixed masked
+694 (zero fragments); 676 rejected depth samples retained. Native MSVC
+18,106 gizmo checks, viewport CTest and focused strict GCC ASan/UBSan passed.
+
+Full editor-render probes passed on D3D12 WARP and native D3D12/Vulkan
+with explicit NVIDIA hint and supported editor configuration
+BLACK_ENGINE_GPU_CULLING=0. The irregular scene rendered a real inner
+foreground patch and restored 3,720,804 framebuffer bytes exactly; all
+three probes reported 2,612 silhouette pixels, 9,211 rejected samples, zero
+interior fragments. Original camera/rock not replayed; evidence is a
+controlled actual-render fixture, not every LOD case. Earlier default
+GPU-culling-enabled WARP run failed the supported vertex-color mode gate
+(exit 150); the scoped outline proof passed before that unrelated mode
+check. Explicit supported mode then passed the full existing probe.
+No change to the renderer's depth tolerance, source geometry or gizmo.
+Hosted qualification remains separate. [Issue #10](https://github.com/kiacoder/black-engine/issues/10).

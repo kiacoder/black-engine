@@ -1027,6 +1027,38 @@ int main(){
     std::fill(depths.begin(),depths.end(),selectedDepth);
     auto exact=outline::Build(std::span{&quadSource,1},f,{},depthImage);
     Check(exact.depthTested&&exact.coverage==mask.coverage&&exact.edge==mask.edge,"equal depth does not erase selected surface");
+    // A close foreground patch entirely inside an otherwise visible mesh
+    // must not paint an orange cutout contour across the selected surface.
+    // These are actual depth-rejected samples, not missing source geometry.
+    const auto cx=unsigned(atCenter->pixel.x),cy=unsigned(atCenter->pixel.y);
+    for(unsigned y=cy-4;y<=cy+4;++y)for(unsigned x=cx-4;x<=cx+4;++x)
+        depths[std::size_t(y)*pitch+x]=selectedDepth-.0001f;
+    const auto fragmented=outline::Build(std::span{&quadSource,1},f,{},depthImage);
+    Check(fragmented.depthTested&&fragmented.occludedSamples>0&&!fragmented.coverage[index],
+          "internal depth discrepancy still removes covered samples");
+    Check(fragmented.edge==mask.edge,"internal depth discrepancy must not manufacture outline fragments");
+    bool subset=true;
+    for(std::size_t i=0;i<partial.edge.size();++i)
+        if(partial.edge[i]&&!mask.edge[i])subset=false;
+    Check(subset,"partial visibility retains only source silhouette edges");
+    std::fill(depths.begin(),depths.end(),selectedDepth);
+    // Irregular sloping source: robust contour under a depth-only pocket.
+    auto rock=std::make_shared<MeshData>();
+    rock->vertices={{{-.7f,-.5f,.5f},{1,1,1}},{{.4f,-.65f,.5f},{1,1,1}},
+        {{.7f,.1f,.5f},{1,1,1}},{{.3f,.65f,.5f},{1,1,1}},{{-.6f,.4f,.5f},{1,1,1}},
+        {{0,0,.4f},{1,1,1}}};
+    rock->indices={0,1,5,1,2,5,2,3,5,3,4,5,4,0,5};
+    GizmoFrame flatFrame{math::Identity(),math::Identity(),{0,0,256,256}};
+    outline::Source selectedRock{rock,math::Identity(),{}};
+    const auto rockXray=outline::Build(std::span{&selectedRock,1},flatFrame);
+    std::vector<float> rockDepth(256*256,1);
+    for(unsigned y=115;y<141;++y)for(unsigned x=115;x<141;++x)rockDepth[y*256+x]=.35f;
+    const auto rockVisible=outline::Build(std::span{&selectedRock,1},flatFrame,{},outline::DepthImage{rockDepth,256,256,256});
+    Check(rockVisible.occludedSamples>0&&rockVisible.filledPixels<rockXray.filledPixels&&
+        rockVisible.edge==rockXray.edge,"irregular static source preserves its silhouette despite depth-only pocket");
+    std::fill(rockDepth.begin(),rockDepth.end(),.3f);
+    const auto rockHidden=outline::Build(std::span{&selectedRock,1},flatFrame,{},outline::DepthImage{rockDepth,256,256,256});
+    Check(rockHidden.kind==outline::Kind::None&&rockHidden.edgePixels==0,"fully occluded irregular source has no ghost outline");
     auto invalidDepth=depthImage;invalidDepth.rowFloats=dw-1;
     auto xray=outline::Build(std::span{&quadSource,1},f,{},invalidDepth);
     Check(!xray.depthTested&&xray.edge==mask.edge,"invalid depth rejects whole snapshot and falls back");

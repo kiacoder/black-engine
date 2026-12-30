@@ -1,5 +1,14 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - selection contour repair
+
+Editor outline boundaries are derived from the projected source union before
+depth rejection. Synthetic regression: 100 interior fragments to zero,
+with hidden samples still rejected. Complete local editor-render probes
+passed on D3D12 WARP and D3D12/Vulkan native supported editor mode;
+controlled irregular framebuffer restoration exact. Hosted qualification
+pending; see [editor guide](BLACK_ENGINE_EDITOR.md).
+
 ## 30 December 2026 - Black Echo live voice reflections
 
 Up to eight taps per voice use opt-in caller-owned history, fractional
