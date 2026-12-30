@@ -247,6 +247,64 @@ int ReflectionDevice() {
     std::cout << "PASS: geometry-derived reflection PCM accepted and drained by real shared output\n";
     return 0;
 }
+
+// Opt-in: geometry-derived taps travel through the ordinary SPSC voice
+// queue and are mixed live, including an explicit release and tail drain.
+int LiveReflectionDevice() {
+    constexpr std::uint32_t rate=48000;
+    std::array<float,rate/5> clip{};
+    constexpr std::size_t pulse=rate/100;
+    for(std::size_t i=0;i<pulse;++i) {
+        const double env=std::sin(std::numbers::pi_v<double>*double(i)/double(pulse-1));
+        clip[i]=static_cast<float>(.06*env*env*std::sin(2*std::numbers::pi_v<double>*880*double(i)/rate));
+    }
+    MixerV1 mixer;AudioControlV1 controls;ValidatedPcmClipV1 token;
+    PreparedSpatialListenerV1 listener;
+    if(!mixer.Prepare(rate,2)||!ValidatePcmClipV1({clip,rate,PcmChannelsV1::Mono},token)||
+       !PrepareSpatialListenerV1({},listener)) return 1;
+    std::vector<float> history(mixer.RequiredReflectionStorageFloats());
+    if(!mixer.PrepareReflections(history)) return 1;
+    SpatialEmitterV1 emitter;emitter.position={2,0,0};emitter.nearDistance=50;emitter.farDistance=100;
+    emitter.loop=true;emitter.transitionMilliseconds=30;
+    std::array<AcousticReflectorV1,2> walls{{
+        {{-8,-2,-12},{8,2,-12},.8f,.8f},
+        {{-8,-2,20},{8,2,20},.6f,.5f}}};
+    WasapiPlaybackV1 result;
+    std::atomic<bool> done{false};
+    std::thread owner([&]{result=StreamWasapiV1(mixer,controls);done.store(true,std::memory_order_release);});
+    using namespace std::chrono_literals;
+    const auto deadline=std::chrono::steady_clock::now()+3s;
+    while(!controls.StreamRunning()&&!done.load(std::memory_order_acquire)&&
+          std::chrono::steady_clock::now()<deadline) std::this_thread::sleep_for(5ms);
+    bool accepted=controls.StreamRunning();
+    constexpr unsigned updates=6;
+    if(accepted) {
+        for(unsigned i=0;i<updates;++i) {
+            walls[0].minimum.z=walls[0].maximum.z=-12.0f-float(i);
+            SpatialEvaluationV1 direct;ReflectionEvaluationV1 paths;
+            if(!EvaluateSpatialEmitterV1(listener,emitter,direct)||
+               !EvaluateFirstReflectionsV1(listener,emitter,walls,{},paths)||paths.count!=2) {accepted=false;break;}
+            direct.voice.reflectionCount=static_cast<std::uint32_t>(paths.count);
+            for(std::size_t j=0;j<paths.count;++j) direct.voice.reflections[j]=paths.paths[j].tap;
+            accepted=(i==0 ? controls.TryStart(0,token,direct.voice) : controls.TrySetParams(0,direct.voice))&&accepted;
+            std::this_thread::sleep_for(100ms);
+        }
+        accepted=controls.TryRelease(0)&&accepted;
+        // Longer than the max allowed tap delay plus decay guard.
+        std::this_thread::sleep_for(320ms);
+    }
+    controls.RequestStop();owner.join();
+    std::cout << "live reflection stage=" << WasapiStageNameV1(result.stage)
+              << " frames=" << result.submittedFrames << " commands=" << result.commandsApplied
+              << '/' << result.commandsRejected << " drained=" << result.drained << '\n';
+    if(result.endpointUnavailable) return 77;
+    if(!accepted||!result||!result.drained||!result.stoppedByRequest||
+       result.commandsApplied!=updates+1||result.commandsRejected!=0||
+       result.mixedFrames!=result.submittedFrames||result.submittedFrames<rate/2||mixer.ActiveVoiceCount()!=0)
+        return 1;
+    std::cout << "PASS: live queued reflection updates and release on real shared output\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -256,7 +314,8 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--spatial") return SpatialDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--occlusion") return SpatialDevice(true);
     if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection]\n"; return 2; }
+    if (argc == 2 && std::string_view(argv[1]) == "--live-reflection") return LiveReflectionDevice();
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

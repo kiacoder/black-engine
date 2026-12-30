@@ -44,6 +44,17 @@ private:
 };
 [[nodiscard]] bool ValidatePcmClipV1(PcmClipViewV1 clip, ValidatedPcmClipV1& output) noexcept;
 
+// Shared first-reflection tap contract: amplitude gains per output channel,
+// delay relative to direct arrival, with optional high-band attenuation.
+inline constexpr std::size_t kMaxReflectionTapsV1=8;
+inline constexpr double kMaxReflectionDelaySecondsV1=0.25;
+struct ReflectionTapV1 {
+    double delaySeconds=0;
+    float leftGain=0,rightGain=0;
+    float highFrequencyGain=1;
+};
+[[nodiscard]] bool IsValidReflectionTapV1(ReflectionTapV1 tap) noexcept;
+
 enum class PanLawV1 : std::uint8_t { LinearBalance, EqualPower };
 struct VoiceParamsV1 {
     float gain = 1.0f; // [0, kMaxVoiceGainV1]
@@ -55,8 +66,10 @@ struct VoiceParamsV1 {
     float playbackRate = 1.0f; // source frames per output frame
     std::uint32_t transitionMilliseconds = 0; // SetParams only; zero preserves immediate updates
     float highFrequencyGain = 1.0f; // [0,1], relative high-band gain, 1 bypasses exactly
+    std::uint32_t reflectionCount=0;
+    std::array<ReflectionTapV1,kMaxReflectionTapsV1> reflections{};
 };
-[[nodiscard]] bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept;
+[[nodiscard]] bool IsValidVoiceParamsV1(const VoiceParamsV1& params) noexcept;
 
 // Handles belong to the issuing mixer. Finished/stopped/prepared-away handles
 // cannot refer to a subsequently started voice in the same slot.
@@ -84,6 +97,10 @@ public:
     [[nodiscard]] bool Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcept;
     [[nodiscard]] std::uint32_t SampleRate() const noexcept { return sampleRate_; }
     [[nodiscard]] std::uint32_t Capacity() const noexcept { return capacity_; }
+    // Optional caller-owned, exclusive writable mono history, bound only
+    // while no voices are active. Prepare detaches it. Empty disables it.
+    [[nodiscard]] std::size_t RequiredReflectionStorageFloats() const noexcept;
+    [[nodiscard]] bool PrepareReflections(std::span<float> storage) noexcept;
     [[nodiscard]] std::uint32_t ActiveVoiceCount() const noexcept { return activeVoiceCount_; }
 
     // Validates format, bounds and every sample (finite normalized [-1,1]).
@@ -96,7 +113,9 @@ public:
                                       VoiceHandleV1& handle) noexcept;
     [[nodiscard]] bool IsActive(VoiceHandleV1 handle) const noexcept;
     [[nodiscard]] bool SetParams(VoiceHandleV1 handle, VoiceParamsV1 params) noexcept;
-    [[nodiscard]] bool Stop(VoiceHandleV1 handle) noexcept;
+    [[nodiscard]] bool Stop(VoiceHandleV1 handle) noexcept; // immediate, drops tail
+    // End dry playback now; drain already emitted reflection history.
+    [[nodiscard]] bool Release(VoiceHandleV1 handle) noexcept;
     void StopAll() noexcept;
 
     // Overwrites interleaved stereo float PCM, at most kMaxBlockFramesV1.
@@ -106,11 +125,15 @@ public:
     // or output overlapping an active source clip fail without modifying
     // output or advancing ANY voice. Render allocates nothing and takes no
     // locks. Optional linear gain/rate transitions and fractional sample
-    // interpolation and a first-order high-band attenuation reference;
+    // interpolation, first-order high-band attenuation and optional live wet taps;
     // no device I/O, sample-rate conversion, or room reverberation.
     [[nodiscard]] bool Render(std::span<float> stereoOutput) noexcept;
 
 private:
+    struct LiveTap {
+        double frames=0,left=0,right=0,high=1,low=0;
+        double targetFrames=0,targetLeft=0,targetRight=0,targetHigh=1;
+    };
     struct Voice {
         PcmClipViewV1 clip{};
         double phase = 0;
@@ -127,10 +150,17 @@ private:
         double lowLeft = 0.0;
         double lowRight = 0.0;
         std::uint32_t rampRemaining = 0;
+        std::array<LiveTap,kMaxReflectionTapsV1> taps{};
+        std::size_t tapSlots=0,targetSlots=0,historyWrite=0,historyWritten=0;
+        std::uint32_t tapRampRemaining=0,tailFramesRemaining=0;
+        bool draining=false;
         bool loop = false;
         bool active = false;
     };
-    void ApplyParams(Voice& voice, VoiceParamsV1 params, bool immediate) noexcept;
+    void ApplyParams(Voice& voice, const VoiceParamsV1& params, bool immediate) noexcept;
+    void ApplyReflections(Voice& voice, const VoiceParamsV1& params, bool immediate) noexcept;
+    void MixReflections(Voice& voice,std::uint32_t slot,float mono,double& left,double& right) noexcept;
+    void BeginTail(Voice& voice) noexcept;
     [[nodiscard]] std::uint32_t FindFreeSlot() const noexcept;
     void PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoiceParamsV1 params,
                       VoiceHandleV1& handle) noexcept;
@@ -141,6 +171,8 @@ private:
     std::uint32_t capacity_ = 0;
     std::uint32_t activeVoiceCount_ = 0;
     double lowpassAlpha_ = 0.0;
+    std::span<float> reflectionStorage_{};
+    std::size_t reflectionStride_=0;
 };
 
 } // namespace black::echo

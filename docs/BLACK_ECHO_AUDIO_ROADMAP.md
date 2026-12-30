@@ -266,11 +266,55 @@ submitted/drained, two path delays 64.3825 and 110.933 ms with nonzero
 wet energy 0.25554 (sum of squared samples). This verifies reference
 processing and playback, not live reflection integration or listening quality.
 
+## Live voice reflection routing and tails (30 December 2026)
+
+MixerV1 optionally binds exclusive caller-owned reflection history through
+PrepareReflections while no voices are active. Required floats equal
+capacity times (ceil(rate/4)+2); at 48 kHz and 64 voices this is 768,128
+floats / 3,072,512 bytes. Prepare detaches history. No history is required
+for the exact legacy dry path. With history configured, per-slot written
+counts avoid stale reads without clearing a large bank at voice launch.
+Input clips and output spans cannot alias the bank. Caller keeps memory
+alive until the owner stops using it.
+
+VoiceParamsV1 carries up to eight validated reflection taps, passed
+atomically through the ordinary bounded SPSC command queue. The voice
+records its emitted sample before direct attenuation, with a mono average
+for stereo emission, applies fractional reflection delay and independent
+high-band filtering, and accumulates wet plus dry before the final clip.
+Adding/removing/updating indexed taps ramps delay, gains and high-band
+coefficients over the requested frame count (new tap gain starts at zero;
+removed taps ramp to zero). Identical target updates do not restart ramps.
+Changing tap delay interpolates the read position rather than crossfading
+two full delay banks; callers should supply consistent slot ordering.
+This is not phase-continuous room simulation or arbitrary path-identity
+tracking.
+
+Natural completion and explicit Release stop dry emission and drain up to
+the maximum current/target echo delay plus a 20 ms one-pole decay guard
+and one sample. Release keeps the handle/logical ID active until the tail
+ends; parameter changes during drain are rejected. Stop/StopAll remain
+immediate and drop tails. The drain guard intentionally truncates negligible
+filter residue; stream termination still uses the explicit stream-stop contract.
+Rendering and control remain allocation-free and bounded; no hard real-time
+budget claim.
+
+12,576 synthetic checks passed strict GCC exception-disabled, ASan/UBSan
+and TSan: stale history rejection, alias rejection, fractional impulses,
+exact max-delay tail, stereo dry/mono-wet separation, live tap transitions,
+block partition equality, independent voices and queued release/ID reuse.
+Both native and CPU-only Windows Release passed 2/2 CTests (10 no-device
+WASAPI contracts). Opt-in .\build\Release\black_echo_wasapi_tests.exe
+--live-reflection applied six geometry-derived start/update commands plus
+release, submitted/drained 49,632 frames on a real shared endpoint with
+7 applied / 0 rejected controls. This proves live route/endpoint completion,
+not acoustic measurement, subjective quality or automatic Scene ECS binding.
+
 ## Status
 
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,
-parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion and
-standalone first-reflection geometry/delay are implemented. Automatic device
-recovery, asset decoding/streaming, anti-aliased conversion, live voice
-reflection integration, scene integration, Linux/browser device output,
-HRTF, room reverberation and GPU propagation remain separate milestones.
+parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion,
+first-reflection geometry and live voice echo routing/tails are implemented.
+Automatic device recovery, asset decoding/streaming, anti-aliased conversion,
+scene binding, Linux/browser device output, HRTF, room reverberation and
+GPU propagation remain separate milestones.

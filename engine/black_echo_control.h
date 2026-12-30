@@ -35,6 +35,7 @@ public:
                                 VoiceParamsV1 params = {}) noexcept;
     [[nodiscard]] bool TrySetParams(std::uint32_t id, VoiceParamsV1 params) noexcept;
     [[nodiscard]] bool TryStop(std::uint32_t id) noexcept;
+    [[nodiscard]] bool TryRelease(std::uint32_t id) noexcept;
     [[nodiscard]] bool TryStopAll() noexcept;
     void RequestStop() noexcept { stop_.store(true, std::memory_order_release); }
     [[nodiscard]] bool StopRequested() const noexcept { return stop_.load(std::memory_order_acquire); }
@@ -48,7 +49,7 @@ public:
     }
 
 private:
-    enum class Kind : std::uint8_t { Start, Params, Stop, StopAll };
+    enum class Kind : std::uint8_t { Start, Params, Stop, StopAll, Release };
     struct Command {
         Kind kind = Kind::StopAll;
         std::uint32_t id = 0;

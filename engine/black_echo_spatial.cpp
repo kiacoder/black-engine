@@ -239,10 +239,7 @@ bool ReflectionDelayV1::SetTaps(std::span<const ReflectionTapV1> taps) noexcept 
     std::array<TapState,kMaxReflectionTapsV1> candidate{};
     for(std::size_t i=0;i<taps.size();++i) {
         const auto& tap=taps[i];
-        if(!std::isfinite(tap.delaySeconds)||tap.delaySeconds<0||tap.delaySeconds>kMaxReflectionDelaySecondsV1||
-           !std::isfinite(tap.leftGain)||tap.leftGain<0||tap.leftGain>kMaxVoiceGainV1||
-           !std::isfinite(tap.rightGain)||tap.rightGain<0||tap.rightGain>kMaxVoiceGainV1||
-           !UnitGain(tap.highFrequencyGain)) return false;
+        if(!IsValidReflectionTapV1(tap)) return false;
         candidate[i]={tap.delaySeconds*sampleRate_,0,tap.leftGain,tap.rightGain,tap.highFrequencyGain};
     }
     taps_=candidate;count_=taps.size();

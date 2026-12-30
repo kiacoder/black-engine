@@ -56,18 +56,10 @@ struct AcousticEvaluationV1 {
 // defines a two-sided finite planar rectangle, the other two have positive
 // extent. Gains are amplitude coefficients, not power.
 inline constexpr std::size_t kMaxReflectionSurfacesV1=256;
-inline constexpr std::size_t kMaxReflectionTapsV1=8;
-inline constexpr double kMaxReflectionDelaySecondsV1=0.25;
 struct AcousticReflectorV1 {
     math::Vec3 minimum{}, maximum{};
     float reflectivity=0.5f; // [0,1] broadband amplitude
     float highFrequencyGain=1.0f; // [0,1] relative high-band gain
-};
-
-struct ReflectionTapV1 {
-    double delaySeconds=0; // excess delay relative to direct arrival
-    float leftGain=0,rightGain=0;
-    float highFrequencyGain=1;
 };
 
 struct ReflectionPathV1 {
@@ -136,7 +128,7 @@ private:
 // Standalone wet-only mono-to-stereo streaming delay reference. Caller owns
 // the mutable history exclusively; no allocation in Prepare or Render.
 // Replacing taps is immediate and resets their filter state (not smoothed).
-// Does not yet automatically attach to individual MixerV1 voices.
+// Standalone reference; MixerV1 also accepts these taps through VoiceParamsV1.
 class ReflectionDelayV1 final {
 public:
     ReflectionDelayV1()=default;

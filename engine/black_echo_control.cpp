@@ -24,6 +24,9 @@ bool AudioControlV1::TrySetParams(std::uint32_t id, VoiceParamsV1 params) noexce
 bool AudioControlV1::TryStop(std::uint32_t id) noexcept {
     return id < kMaxVoicesV1 && Push({Kind::Stop,id,{},{}});
 }
+bool AudioControlV1::TryRelease(std::uint32_t id) noexcept {
+    return id < kMaxVoicesV1 && Push({Kind::Release,id,{},{}});
+}
 bool AudioControlV1::TryStopAll() noexcept {
     return Push({});
 }
@@ -48,6 +51,9 @@ AudioControlReceiptV1 AudioControlV1::ApplyPending(MixerV1& mixer) noexcept {
             case Kind::Stop:
                 applied = mixer.Stop(voiceIds_[cmd.id]);
                 if (applied) voiceIds_[cmd.id] = {};
+                break;
+            case Kind::Release:
+                applied = mixer.Release(voiceIds_[cmd.id]);
                 break;
             case Kind::StopAll:
                 mixer.StopAll();

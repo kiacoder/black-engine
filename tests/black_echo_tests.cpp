@@ -63,7 +63,7 @@ void SilenceAndValidation() {
     CHECK(!mixer.Start({samples, kRate, static_cast<PcmChannelsV1>(3)}, {}, handle));
     CHECK(!mixer.Start(Mono({}), {}, handle));
     CHECK(!mixer.Start(Stereo(samples), {}, handle));
-    for (const VoiceParamsV1 p : {VoiceParamsV1{-1, 0, false}, {kMaxVoiceGainV1 + 1, 0, false},
+    for (const VoiceParamsV1& p : {VoiceParamsV1{-1, 0, false}, {kMaxVoiceGainV1 + 1, 0, false},
                                  {nan, 0, false}, {inf, 0, false}, {1, -2, false}, {1, 2, false},
                                  {1, nan, false}, {1, inf, false}}) {
         CHECK(!mixer.Start(Mono(samples), p, handle));
@@ -895,6 +895,124 @@ void ReflectionDelayStreaming() {
     for(std::size_t i=0;i<input.size();++i)
         CHECK(full[2*i]==(i==2000?1:0)&&full[2*i+1]==full[2*i]);
 }
+
+void LiveVoiceReflections() {
+    constexpr std::uint32_t rate=8000;
+    MixerV1 mixer;
+    VoiceHandleV1 voice{};
+    CHECK(mixer.Prepare(rate,2));
+    CHECK(mixer.RequiredReflectionStorageFloats()==4004);
+    std::array<float,4004> history{};history.fill(9);
+    std::array<float,4> sample{1,0,0,0};
+    PcmClipViewV1 clip{sample,rate,PcmChannelsV1::Mono};
+    VoiceParamsV1 p;
+    p.gain=.25f;p.reflectionCount=1;p.reflections[0]={2.5/rate,.5f,.25f,1};
+    CHECK(!mixer.Start(clip,p,voice));
+    CHECK(!mixer.PrepareReflections(std::span<float>(history).first(4003)));
+    CHECK(mixer.PrepareReflections(history));
+    CHECK(mixer.Start(clip,p,voice));
+    CHECK(!mixer.PrepareReflections({}));
+    std::array<float,16> out{};
+    CHECK(mixer.Render(out));
+    CHECK((out==std::array<float,16>{.25f,.25f,0,0,.25f,.125f,.25f,.125f,0,0,0,0,0,0,0,0}));
+    CHECK(mixer.IsActive(voice)); // clip finished, still draining wet history
+    CHECK(!mixer.Release(voice)&&!mixer.SetParams(voice,p));
+    CHECK(mixer.Stop(voice)&&!mixer.IsActive(voice));
+    // No stale slot data, and no output mutation if destination aliases history.
+    constexpr std::array<float,1> silent{0};
+    PcmClipViewV1 silence{silent,rate,PcmChannelsV1::Mono};
+    CHECK(mixer.Start(silence,p,voice));
+    CHECK(!mixer.Render(std::span<float>(history).first(16)));
+    CHECK(mixer.Render(out)&&std::all_of(out.begin(),out.end(),[](float v){return v==0;}));
+    CHECK(mixer.Stop(voice));
+    CHECK(!mixer.Start({std::span<const float>(history).first(4),rate,PcmChannelsV1::Mono},p,voice));
+    auto bad=p;bad.reflectionCount=9;CHECK(!mixer.Start(clip,bad,voice));
+    bad=p;bad.reflections[0].delaySeconds=.251;CHECK(!mixer.Start(clip,bad,voice));
+    bad=p;bad.reflections[0].highFrequencyGain=-1;CHECK(!mixer.Start(clip,bad,voice));
+    // Natural end retains late echo even after the dry clip has ended.
+    p.reflections[0]={.25,1,1,1};
+    constexpr std::array<float,1> impulse{.5f};
+    CHECK(mixer.Start({impulse,rate,PcmChannelsV1::Mono},p,voice));
+    std::array<float,4400> tail{};
+    CHECK(mixer.Render(tail));
+    for(std::size_t i=0;i<tail.size()/2;++i) {
+        const float expect=i==0?.125f:(i==2000?.5f:0);
+        CHECK(tail[2*i]==expect&&tail[2*i+1]==expect);
+    }
+    CHECK(!mixer.IsActive(voice));
+    // Explicit release of a looping source sends only its already-emitted
+    // history down the wet path; hard Stop and StopAll keep old semantics.
+    p.loop=true;p.reflections[0]={4.0/rate,1,0,1};
+    CHECK(mixer.Start({impulse,rate,PcmChannelsV1::Mono},p,voice));
+    CHECK(mixer.Render(std::span<float>(out).first(2))&&out[0]==.125f);
+    CHECK(mixer.Release(voice)&&mixer.IsActive(voice));
+    CHECK(mixer.Render(out));
+    CHECK((out==std::array<float,16>{0,0,0,0,0,0,.5f,0,0,0,0,0,0,0,0,0}));
+    mixer.StopAll();CHECK(mixer.ActiveVoiceCount()==0);
+    // Warm history from a dry voice can be enabled later, and stereo dry
+    // channel identity is preserved while wet history is mono average.
+    constexpr std::array<float,2> stereo{1,-.5f};
+    p={1,0,true};
+    CHECK(mixer.Start({stereo,rate,PcmChannelsV1::Stereo},p,voice));
+    CHECK(mixer.Render(std::span<float>(out).first(2))&&out[0]==1&&out[1]==-.5f);
+    p.gain=0;p.reflectionCount=1;p.reflections[0]={1.0/rate,1,1,1};
+    CHECK(mixer.SetParams(voice,p)&&mixer.Render(out)&&out[0]==.25f&&out[1]==.25f);
+    CHECK(mixer.Stop(voice));
+
+    // Sample-cadence tap fade-in/out and unchanged target behavior.
+    p={0,0,true};
+    CHECK(mixer.Start({impulse,rate,PcmChannelsV1::Mono},p,voice));
+    p.reflectionCount=1;p.reflections[0]={0,1,1,1};p.transitionMilliseconds=1;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(std::span<float>(out).first(8)));
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(std::span<float>(out).subspan(8)));
+    for(std::size_t i=0;i<8;++i) CHECK(out[2*i]==.5f*float(i+1)/8&&out[2*i]==out[2*i+1]);
+    p.reflectionCount=0;CHECK(mixer.SetParams(voice,p)&&mixer.Render(out));
+    for(std::size_t i=0;i<8;++i) CHECK(out[2*i]==.5f*float(7-i)/8);
+    CHECK(mixer.Stop(voice));
+
+    // Moving tap, gain/filter ramp and wet history are block invariant.
+    MixerV1 split;std::array<float,4004> otherHistory{};
+    CHECK(split.Prepare(rate,2)&&split.PrepareReflections(otherHistory));
+    VoiceHandleV1 other;
+    p={.25f,0,true};p.reflectionCount=1;p.reflections[0]={2.5/rate,.5f,.2f,.4f};
+    CHECK(mixer.Start(clip,p,voice)&&split.Start(clip,p,other));
+    p.reflections[0]={8.25/rate,.1f,.5f,.8f};p.transitionMilliseconds=4;
+    CHECK(mixer.SetParams(voice,p)&&split.SetParams(other,p));
+    std::array<float,512> all{},parts{};
+    CHECK(mixer.Render(all)&&split.Render(std::span<float>(parts).first(42)));
+    CHECK(split.Render(std::span<float>(parts).subspan(42))&&all==parts);
+    mixer.StopAll();split.StopAll();
+    // Two simultaneous voices use disjoint ring storage even when slot reused.
+    p={0,0,true};p.reflectionCount=1;p.reflections[0]={1.0/rate,1,0,1};
+    CHECK(mixer.Start({impulse,rate,PcmChannelsV1::Mono},p,voice));
+    constexpr std::array<float,1> negative{-.25f};
+    p.reflections[0]={2.0/rate,0,1,1};
+    CHECK(mixer.Start({negative,rate,PcmChannelsV1::Mono},p,other));
+    CHECK(mixer.Render(out));
+    CHECK(out[0]==0&&out[1]==0&&out[2]==.5f&&out[3]==0&&out[4]==.5f&&out[5]==-.25f);
+    mixer.StopAll();
+    // Queued release occupies logical ID until tail drains, then permits reuse.
+    ValidatedPcmClipV1 token;
+    CHECK(ValidatePcmClipV1({impulse,rate,PcmChannelsV1::Mono},token));
+    AudioControlV1 controls;
+    p={0,0,true};p.reflectionCount=1;p.reflections[0]={4.0/rate,.5f,.5f,1};
+    CHECK(controls.TryStart(3,token,p));
+    auto receipt=controls.ApplyPending(mixer);CHECK(receipt.applied==1);
+    CHECK(mixer.Render(std::span<float>(out).first(2)));
+    CHECK(controls.TryRelease(3)&&controls.TryStart(3,token,p));
+    receipt=controls.ApplyPending(mixer);CHECK(receipt.applied==1&&receipt.rejected==1);
+    CHECK(mixer.Render(tail)&&mixer.ActiveVoiceCount()==0);
+    CHECK(controls.TryStart(3,token,p));
+    receipt=controls.ApplyPending(mixer);CHECK(receipt.applied==1&&receipt.rejected==0);
+    CHECK(controls.TryStop(3));
+    receipt=controls.ApplyPending(mixer);CHECK(receipt.applied==1&&mixer.ActiveVoiceCount()==0);
+    CHECK(mixer.PrepareReflections({}));
+    CHECK(!mixer.Start(clip,p,voice));
+    CHECK(mixer.Prepare(rate,2)&&mixer.RequiredReflectionStorageFloats()==4004);
+    CHECK(!mixer.Start(clip,p,voice)); // Prepare detaches history
+}
 } // namespace
 
 int main() {
@@ -913,6 +1031,7 @@ int main() {
     HighBandFilter();
     ReflectionGeometry();
     ReflectionDelayStreaming();
+    LiveVoiceReflections();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

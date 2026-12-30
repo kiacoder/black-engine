@@ -505,3 +505,15 @@ both Windows 2/2 CTests passed. Actual shared endpoint accepted/drained
 64.3825 and 110.933 ms. No native scene integration, live voice reflection
 routing or measured acoustic quality yet. Next: per-voice reflection
 history, safe tap transitions and tail lifetime.
+
+## Black Echo live voice reflection routing (2026-12-30)
+
+Integrated optional caller-owned reflection history with MixerV1 voice
+lifecycle and the SPSC queue. Eight fractional taps per voice, sample-cadence
+delay/gain/filter interpolation, warm history with stale-read guards,
+normal dry completion and Release preserve bounded echo tails while Stop
+remains immediate. 12,576 CPU numeric/control checks, strict GCC
+exception-disabled, ASan/UBSan, TSan and both Windows audio CTests passed.
+Actual --live-reflection device smoke: 49,632 frames drained, 7 controls
+applied/0 rejected. No acoustic capture, automatic scene binding or full
+room simulation. Next: bounded room reverberation and scene integration.

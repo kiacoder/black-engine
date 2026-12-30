@@ -1,5 +1,14 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - Black Echo live voice reflections
+
+Up to eight taps per voice use opt-in caller-owned history, fractional
+delay/gain/filter transitions and independent wet paths. Natural end and
+Release drain the reflection tail, while Stop remains immediate. 12,576
+CPU checks and native/portable Windows CTests passed; live shared output
+drained 49,632 frames, 7 commands applied and no rejects. Native Scene
+binding and late room reverb remain separate. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 30 December 2026 - Black Echo first-reflection reference
 
 Finite planar image-source paths support up to eight earliest arrivals,
