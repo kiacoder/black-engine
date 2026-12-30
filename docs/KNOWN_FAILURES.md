@@ -2,7 +2,7 @@
 
 ## Current editor and project scope (2026-12-29)
 
-- APP-OUTLINE-20261229-01 (reported, medium): newly observed selection-outline artifact on complex opaque rock geometry: stray orange interior outline segments, not only the external silhouette. Visual report retained for reproduction; root cause and fix are pending. The [public issue register](PUBLIC_ISSUES.md) is the current issue index.
+- APP-OUTLINE-20261229-01 (medium, scoped repair verified): source-union silhouette now survives depth rejection without interior fragments. Published at 8874d8a; controlled irregular fixture passed CPU, native D3D12/Vulkan and WARP, with all 6/6 triggered hosted workflows green. The user's exact rock/camera was not replayed; broader physical interaction remains unqualified. The [public issue register](PUBLIC_ISSUES.md) is the current issue index.
 - Native project authoring now supports V5 standalone and V7/V8 managed projects, bounded hierarchy and material editing, background save/open/recovery and checked portable asset import. This is not universal scene import/cook, global asset identity, general asynchronous GPU streaming or production qualification. Project storage hashes protect accidental corruption, not authenticity. Automatic recovery requires eligible idle time; no arbitrary process-crash/power-cut qualification or guarantee of continuously busy autosave is claimed.
 - Local native and software WARP checks passed for the documented editor fixtures, but the complete physical-GPU interaction and full-tool accessibility matrix is open. The local RTX first-frame success only establishes the launch/render scope. [Editor details](BLACK_ENGINE_EDITOR.md) · [benchmark boundaries](PUBLIC_BENCHMARKS.md).
 

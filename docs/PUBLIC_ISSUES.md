@@ -4,11 +4,11 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 178 open/untriaged, 9 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 39 published verified.
+**228 registered**: 178 open/untriaged, 8 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 40 published verified.
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
-APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression reproduced 100 interior fragments; after repair zero, with 676 rejected depth samples unchanged. Native supported editor mode (GPU culling disabled) full probes passed D3D12 WARP, D3D12 and Vulkan with 2612 silhouette pixels, 9211 rejected samples, zero interior fragments and exact restoration of 3720804 framebuffer bytes. The original user rock/camera was not independently replayed. Hosted qualification pending.
+APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression reproduced 100 interior fragments; after repair zero, with 676 rejected depth samples unchanged. Native supported editor mode (GPU culling disabled) full probes passed D3D12 WARP, D3D12 and Vulkan with 2612 silhouette pixels, 9211 rejected samples, zero interior fragments and exact restoration of 3720804 framebuffer bytes. The original user rock/camera was not independently replayed. Published at 8874d8a; all 6/6 triggered hosted workflows passed on 30 December 2026 (Windows, Linux GCC/Clang, sanitizer, interchange, integrity and Pages). Original rock/camera remains unreplayed; controlled irregular-mesh acceptance is verified.
 
 ## APP (17)
 
@@ -24,7 +24,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A8-EDIT-HIER-01 | medium | local-verified | enhancement | Nested scene editing needs broader authoring qualification |
 | A8-PLAT-LINUX-02 | medium | open | review | Linux presentation probes cover one pixel and narrow headless compositors |
 | A8-PLAT-MOBILE-01 | medium | open | enhancement | macOS, Android, and iOS native renderers are not implemented or qualified |
-| APP-OUTLINE-20261229-01 | medium | local-verified | bug | Selection outline leaks across the surface of an irregular rock |
+| APP-OUTLINE-20261229-01 | medium | fixed | bug | Selection outline leaks across the surface of an irregular rock |
 | A7-CPU-08 | low | open | bug | Executable path discovery, text diagnostics and application structure |
 | A8-INPUT-PAD-01 | low | open | review | Physical controller behavior remains unqualified |
 | A9-DEEP-022 | low | local-verified | bug | Project Horizon manifest header floats are not validated finite or in range |

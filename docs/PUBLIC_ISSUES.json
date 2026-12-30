@@ -86,7 +86,7 @@
       "area": "APP",
       "severity": "medium",
       "title": "Selection outline leaks across the surface of an irregular rock",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
