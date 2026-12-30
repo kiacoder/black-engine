@@ -8,7 +8,7 @@ Temporary scene, tile and overlay queues now transfer draws rather than copy; mo
 
 ## 30 December 2026 - 2D world-transform cache
 
-Optional caller-owned cache reuses exact static world transforms across sprite collections, preserves logical hierarchy budgets and invalidates on scene changes. Measured 20 static frames with 4,096 sprites and 64 ancestors: 24.6257 to 6.05986 ms median CPU collection, exact prepared data. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md); hosted checks pending. No GPU FPS or changing-scene speed claim.
+Optional caller-owned cache reuses exact static world transforms across sprite collections, preserves logical hierarchy budgets and invalidates on scene changes. Measured 20 static frames with 4,096 sprites and 64 ancestors: 24.6257 to 6.05986 ms median CPU collection, exact prepared data. [World cache evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md); exact c9dcc03 passed all eight hosted workflows. No GPU FPS or changing-scene speed claim.
 
 ## 30 December 2026 - recoverable 2D scene collection
 
