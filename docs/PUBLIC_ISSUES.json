@@ -414,7 +414,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "glTF static scene import re-decodes shared textures per node instance",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {

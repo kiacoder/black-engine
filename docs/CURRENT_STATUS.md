@@ -8,7 +8,7 @@ Adaptive exact name indexes improve large resource/pass registration while prese
 
 ## 31 December 2026 - repeated glTF static primitive material cache
 
-Immutable per-import material reuse eliminates repeated texture decoding for instances of the same primitive, with per-instance geometry, transforms and logical budgets unchanged. Five Windows and five GCC tests, scoped ASan/UBSan passed. 64 repeated textured instances, median 811.796 to 13.3737 ms, seven byte-identical A/B pairs. [Evidence and limits](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); hosted qualification pending.
+Immutable per-import material reuse eliminates repeated texture decoding for instances of the same primitive, with per-instance geometry, transforms and logical budgets unchanged. Five Windows and five GCC tests, scoped ASan/UBSan passed. 64 repeated textured instances, median 811.796 to 13.3737 ms, seven byte-identical A/B pairs. [Evidence and limits](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); exact d2de0a5 hosted qualification 8/8 passed.
 
 ## 31 December 2026 - 2D reference raster inner loop
 
