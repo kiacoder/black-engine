@@ -345,6 +345,9 @@ static const std::uint32_t kBlackHorizonHdrToneFragSpirv[] =
 static const std::uint32_t kBlackHorizonHdrSceneCompositeFragSpirv[] =
 #include "generated/black_horizon_hdr_scene_composite_frag.h"
 ;
+static const std::uint32_t kDisplayAdjustmentFragSpirv[] =
+#include "generated/black_display_adjustment_frag.h"
+;
 static const std::uint32_t kBlackHorizonHdrSceneSpatialAAFragSpirv[] =
 #include "generated/black_horizon_hdr_scene_spatial_aa_frag.h"
 ;
@@ -2770,6 +2773,12 @@ public:
                    std::memcmp(text, black::horizon::shaders::kCubeLod1PixelGlsl, length) == 0) {
             spirv = kBlackHorizonCubeLod1FragSpirv;
             spirvWords = sizeof(kBlackHorizonCubeLod1FragSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Pixel &&
+                   length == std::strlen(black::horizon::shaders::kDisplayAdjustmentPixelGlsl) &&
+                   std::memcmp(text, black::horizon::shaders::kDisplayAdjustmentPixelGlsl, length) == 0) {
+            spirv = kDisplayAdjustmentFragSpirv;
+            spirvWords = sizeof(kDisplayAdjustmentFragSpirv) / sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Pixel &&
                    length == std::strlen(black::horizon::shaders::kHdrSceneCompositePixelGlsl) &&

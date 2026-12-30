@@ -117,6 +117,7 @@
 /black_horizon_hdr_radiance_frag.h
 /black_horizon_hdr_scene_bloom_frag.h
 /black_horizon_hdr_scene_composite_frag.h
+/black_display_adjustment_frag.h
 /black_horizon_hdr_scene_filmic_frag.h
 /black_horizon_hdr_scene_spatial_aa_frag.h
 /black_horizon_hdr_tone_frag.h

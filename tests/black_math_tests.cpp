@@ -1,4 +1,5 @@
 #include "black_math.h"
+#include "display_adjustment.h"
 #include "render_extent.h"
 #include "render_scene_orientation.h"
 #include <bit>
@@ -25,6 +26,33 @@ bool Near(float a, float b, float epsilon = 1e-4f) { return std::fabs(a - b) <= 
 
 int main(int argc, char** argv) {
     using namespace black::math;
+    {
+        using namespace black;
+        using Pixel=std::array<std::uint8_t,4>;
+        for(unsigned i=0;i<256;++i){
+            const Pixel pixel{static_cast<std::uint8_t>(i),static_cast<std::uint8_t>(255-i),
+                static_cast<std::uint8_t>(i*37u),static_cast<std::uint8_t>(i*11u)};
+            Pixel output{};
+            Check(ApplyDisplayAdjustmentRgba8V1({},pixel,output)&&output==pixel,
+                "neutral display adjustment is byte exact including alpha");
+            Check(ApplyDisplayAdjustmentRgba8V1({1.f,1.f,0.f},pixel,output)&&
+                output[0]==output[1]&&output[1]==output[2]&&output[3]==pixel[3],
+                "display saturation zero maps to grayscale and preserves alpha");
+            Check(ApplyDisplayAdjustmentRgba8V1({0.f,2.f,2.f},pixel,output)&&
+                output==Pixel{0,0,0,pixel[3]},"zero brightness preserves alpha");
+        }
+        Pixel output{7,8,9,10};
+        const auto unchanged=output;
+        for(const auto invalid:{DisplayAdjustmentV1{-1.f,1.f,1.f},
+            DisplayAdjustmentV1{1.f,2.01f,1.f},DisplayAdjustmentV1{1.f,1.f,std::numeric_limits<float>::quiet_NaN()},
+            DisplayAdjustmentV1{std::numeric_limits<float>::infinity(),1.f,1.f}}){
+            Check(!ApplyDisplayAdjustmentRgba8V1(invalid,{17,30,90,123},output)&&
+                  output==unchanged,"invalid display profile preserves output");
+        }
+        // Saturation, contrast then brightness: independent hand-computed case.
+        Check(ApplyDisplayAdjustmentRgba8V1({.5f,0.f,2.f},{255,0,0,42},output)&&
+              output==Pixel{64,64,64,42},"display adjustment operation order");
+    }
 
     {
         using black::rhi::Api;

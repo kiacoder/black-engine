@@ -1,6 +1,7 @@
 #pragma once
 
 #include "black_math.h"
+#include "display_adjustment.h"
 #include "scene.h"
 #include "skin_gpu.h"
 #include "black_horizon_gi_region_layout.h"
@@ -685,6 +686,15 @@ public:
     bool SetOffscreenReplayV1(bool enabled) noexcept;
     // Diagnostic: identical tone-map draw into RGBA8, optionally copy to WSI.
     bool SetReplayToneTargetV1(bool enabled, bool present, bool splitSubmission=false) noexcept;
+    // Final SDR UNORM display adjustment for ordinary native D3D12/Vulkan
+    // offscreen presentation (HDR tone-mapped or already encoded SDR).
+    // Default neutral is the original presentation path.
+    // Unsupported or invalid active profiles preserve the previous setting.
+    // No readback is enabled. Swap-chain verification (if separately enabled)
+    // captures the adjusted frame; linear HDR verification remains pre-tone.
+    bool SupportsDisplayAdjustmentV1() const noexcept;
+    DisplayAdjustmentResultV1 SetDisplayAdjustmentV1(const DisplayAdjustmentV1& profile);
+    DisplayAdjustmentV1 GetDisplayAdjustmentV1() const noexcept;
     void SetVerificationReadbackEnabled(bool enabled) noexcept;
     bool LastVerificationFramePixels(std::vector<std::uint8_t>& output) const;
     // BLACK_ENGINE_VERIFY_LINEAR_HDR=1 at initialization; capture raw

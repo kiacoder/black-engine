@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "7763f1f0657a562556bdb640f6fc55e54abf78a3",
-      "bytes": 828595,
-      "reason": "Reviewed renderer blob: reported raster precision, strict shadow receiver uniform layout and exact material-family draw counters. Storage caps unchanged."
+      "oid": "cff25e1b214bc4dd3e37dad27fafb687d69ea5ae",
+      "bytes": 839681,
+      "reason": "Reviewed renderer blob: opt-in post-tone-map SDR display adjustment and direct SDR alternative, explicit frame graph transitions, transactional setting changes and neutral bypass. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
@@ -71,9 +71,9 @@
     },
     {
       "path": "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
-      "oid": "78200fdf08b1cc345288b1083efffcb25598d181",
-      "bytes": 707721,
-      "reason": "Reviewed exact 127-snapshot DXBC archive: 24 intentional compiled shader changes, 103 unchanged byte-exact, deterministic ZIP LZMA preserves exact two-member SHA-256 extraction. Storage caps unchanged."
+      "oid": "fb8acbfcba7ab84086ddad3e4c98b05339f9e866",
+      "bytes": 708004,
+      "reason": "Reviewed exact 128-snapshot DXBC archive: one new final SDR display adjustment shader, 127 prior source-matched entries reused; deterministic two-member SHA-256 extraction verified. Storage caps unchanged."
     },
     {
       "path": "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz",
@@ -314,6 +314,7 @@
     "engine/shaders/black_horizon_gi_world_two_bounce_comp.spv": ["8199bb643d21d5566e3405114a6c0c8dcf9df705", 36532],
     "engine/shaders/black_horizon_hdr_radiance_frag.spv": ["c94990226a37af3550f123b5e2fe48ef9a02f267", 528],
     "engine/shaders/black_horizon_hdr_scene_bloom_frag.spv": ["57060aebd353c7970216bab8277575089a93169e", 19204],
+    "engine/shaders/black_display_adjustment_frag.spv": ["5894a5d1a10f75de89b7aa682b562d369ccab415", 1996],
     "engine/shaders/black_horizon_hdr_scene_composite_frag.spv": ["a46a79531ad51926e104bd75f030639ef579e922", 1624],
     "engine/shaders/black_horizon_hdr_scene_filmic_frag.spv": ["a316493c955d4725a1eda2d7d41fe5ce53a177f7", 10776],
     "engine/shaders/black_horizon_hdr_scene_spatial_aa_frag.spv": ["0c01b8257ce2f77f175dab533373d5ebcd3ae477", 9012],
@@ -424,7 +425,7 @@
     "engine/shaders/black_scene_planar_geometric_frag.spv": ["10281268609e8b11cf0134af6eb0ead1acd23abc", 11752],
     "engine/shaders/black_scene_planar_mapped_frag.spv": ["a4ed7c9125dbb9469cfcc2c3a5b331964acbda1a", 13252],
     "engine/shaders/black_scene_sun_visibility_frag.spv": ["b5d228ae79237109355c8a44d96aa58c7a16d515", 26916],
-    "engine/shaders/generated/.gitignore": ["3790094fc7acc0a44d95074f8d2500fedc35062c", 9736],
+    "engine/shaders/generated/.gitignore": ["8d09b458f97a9670bb532927c29a0348b1e491a0", 9769],
     "engine/shaders/generated/black_bvg_live_queue_bias_cap_source.h": ["fae1dad1966ad08fe8c12c9684a05fea2d4a9c89", 29224],
     "engine/shaders/generated/black_bvg_live_queue_classify_source.h": ["3a761a3757e1dae64189a192efa77435996b870c", 6994],
     "engine/shaders/generated/black_bvg_live_queue_compact_classify_source.h": ["28497c1eca00699c18511ba04791d94c18405be5", 18529],
@@ -443,7 +444,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": ["8903c47076992adf98fdd5bb979fe07a272cbf6a", 7269],
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["78200fdf08b1cc345288b1083efffcb25598d181", 707721],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["fb8acbfcba7ab84086ddad3e4c98b05339f9e866", 708004],
     "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
     "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],

@@ -698,6 +698,12 @@ struct Renderer::Impl {
     rhi::PipelineHandle hdrCompositePipeline{};
     rhi::BufferHandle hdrCompositeVertices{};
     rhi::BufferHandle hdrCompositeIndices{};
+    DisplayAdjustmentV1 displayAdjustment_{};
+    rhi::ShaderHandle displayAdjustmentShader_{};
+    rhi::PipelineHandle displayAdjustmentPipeline_{};
+    rhi::BufferHandle displayAdjustmentVertices_{};
+    rhi::BufferHandle displayAdjustmentIndices_{};
+    rhi::TextureHandle displayAdjustmentTarget_{};
     rhi::SwapChainHandle swapChain;
     rhi::TextureHandle depth;
     rhi::ShaderHandle vertexShader;
@@ -2746,6 +2752,10 @@ void main() {
                               static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         }
         if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        // Native offscreen SDR retains its ordinary copy path while allowing
+        // opt-in sampling of the already encoded scene color.
+        if(offscreenFrameGraphEnabled&&!hdrSceneGraphEnabled)
+            colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
@@ -9923,6 +9933,7 @@ void main() {
         const auto cpuFrameGraphPrepStart = cpuProfileNow();
         FrameGraph graph;
         FrameGraphResource colorResource{}, depthResource{}, swapChainResource{};
+        FrameGraphResource displayAdjustmentResource{},toneOutputResource{};
         FrameGraphResource weatherColorResource{},weatherDepthResource{},weatherCacheResource{};
         FrameGraphResource planetaryTransportResource{},planetaryTransportDepthResource{};
         FrameGraphResource aerialCacheResource{},aerialCacheDepthResource{};
@@ -9938,7 +9949,18 @@ void main() {
         FrameGraphPass atmosphereTransmittancePass{};
         FrameGraphPass atmosphereMultiplePass{};
         FrameGraphPass atmosphereSkyPass{};
-        FrameGraphPass scenePass{}, compositePass{},temporalPass{};
+        FrameGraphPass scenePass{}, compositePass{},temporalPass{},displayAdjustmentPass{};
+        const bool displayAdjustmentActive=!NeutralDisplayAdjustmentV1(displayAdjustment_);
+        if(displayAdjustmentActive){
+            if(!SupportsDisplayAdjustment()||!displayAdjustmentVertices_||!displayAdjustmentPipeline_)
+                return Fail("Active display adjustment requires the ordinary native offscreen presentation graph");
+            if(hdrSceneGraphEnabled&&!displayAdjustmentTarget_){
+                displayAdjustmentTarget_=CreateDisplayAdjustmentTarget();
+                if(!displayAdjustmentTarget_)return Fail("Display adjustment resize: "+device->LastError());
+            }
+            if(!hdrSceneGraphEnabled&&!displayAdjustmentIndices_)
+                return Fail("Missing SDR display adjustment index buffer");
+        }
         FrameGraphResource temporalOutResource{},temporalInResource{},temporalDepthResource{};
         const bool temporalActive=temporalResolveEnabled_;
         if(temporalActive&&(!weatherHdrEnabled_||offscreenReplay_||replayToneTargetEnabled_))
@@ -10049,6 +10071,7 @@ void main() {
                 static_cast<std::uint16_t>(hdrSceneGraphEnabled
                     ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
             if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+            if(!hdrSceneGraphEnabled)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
             rhi::TextureDesc depthGraphDesc;
             depthGraphDesc.width = width;
             depthGraphDesc.height = height;
@@ -10058,7 +10081,7 @@ void main() {
                 depthGraphDesc.usage |= static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
             rhi::TextureDesc swapChainGraphDesc = colorDesc;
             swapChainGraphDesc.format = rhi::TextureFormat::RGBA8_Unorm;
-            swapChainGraphDesc.usage = static_cast<std::uint16_t>(hdrSceneGraphEnabled
+            swapChainGraphDesc.usage = static_cast<std::uint16_t>(hdrSceneGraphEnabled||displayAdjustmentActive
                 ? rhi::TextureUsage::RenderTarget : rhi::TextureUsage::CopyDestination);
 
             std::string allocatorError;
@@ -10083,6 +10106,18 @@ void main() {
             swapChainResourceDesc.hasInitialUsage = true;
             swapChainResourceDesc.initialUsage = FrameGraphUsage::Present;
             swapChainResource = graph.CreateResource("swap-chain", swapChainResourceDesc);
+            toneOutputResource=swapChainResource;
+            if(displayAdjustmentActive&&hdrSceneGraphEnabled){
+                FrameGraphResourceDesc displayDesc{};
+                displayDesc.texture.width=width;displayDesc.texture.height=height;
+                displayDesc.texture.format=rhi::TextureFormat::RGBA8_Unorm;
+                displayDesc.texture.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|
+                    static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+                displayDesc.transient=false;
+                displayAdjustmentResource=graph.CreateResource("tone-mapped-display-unorm",displayDesc);
+                if(!displayAdjustmentResource)return Fail("Display adjustment graph resource");
+                toneOutputResource=displayAdjustmentResource;
+            }
             if (weatherHdrEnabled_) {
                 FrameGraphResourceDesc weatherColorDesc{};
                 weatherColorDesc.texture.width=width;
@@ -10245,7 +10280,7 @@ void main() {
                 compositePass=graph.AddPass("hdr-tone-map",{
                     {weatherColorResource,FrameGraphUsage::ShaderRead},
                     {depthResource,FrameGraphUsage::DepthAttachmentWrite},
-                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                    {toneOutputResource,FrameGraphUsage::ColorAttachmentWrite}
                 },{scenePass});
             } else if (weatherHdrEnabled_) {
                 std::vector<FrameGraphUse> weatherUses{
@@ -10330,23 +10365,37 @@ void main() {
                     compositePass=graph.AddPass("hdr-tone-map",{
                         {temporalOutResource,FrameGraphUsage::ShaderRead},
                         {depthResource,FrameGraphUsage::DepthAttachmentWrite},
-                        {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                        {toneOutputResource,FrameGraphUsage::ColorAttachmentWrite}
                     },{temporalPass});
                 }else compositePass=graph.AddPass("hdr-tone-map",{
                     {weatherColorResource,FrameGraphUsage::ShaderRead},
                     {depthResource,FrameGraphUsage::DepthAttachmentWrite},
-                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                    {toneOutputResource,FrameGraphUsage::ColorAttachmentWrite}
                 },{weatherPass});
             } else if (hdrSceneGraphEnabled) {
                 compositePass = graph.AddPass("hdr-tone-map", {
                     {colorResource, FrameGraphUsage::ShaderRead},
-                    {swapChainResource, FrameGraphUsage::ColorAttachmentWrite}}, {scenePass});
+                    {toneOutputResource, FrameGraphUsage::ColorAttachmentWrite}}, {scenePass});
+            } else if(displayAdjustmentActive){
+                compositePass=graph.AddPass("sdr-display-adjustment",{
+                    {colorResource,FrameGraphUsage::ShaderRead},
+                    {depthResource,FrameGraphUsage::DepthAttachmentWrite},
+                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                },{scenePass});
             } else {
                 compositePass = graph.AddPass("composite-copy", {
                     {colorResource, FrameGraphUsage::CopySource},
                     {swapChainResource, FrameGraphUsage::CopyDestination}}, {scenePass});
             }
             expectedOrder.push_back(compositePass);
+            if(displayAdjustmentActive&&hdrSceneGraphEnabled){
+                displayAdjustmentPass=graph.AddPass("sdr-display-adjustment",{
+                    {displayAdjustmentResource,FrameGraphUsage::ShaderRead},
+                    {depthResource,FrameGraphUsage::DepthAttachmentWrite},
+                    {swapChainResource,FrameGraphUsage::ColorAttachmentWrite}
+                },{compositePass});
+                expectedOrder.push_back(displayAdjustmentPass);
+            }
 
             std::string graphError;
             const auto resolveStart=std::chrono::steady_clock::now();
@@ -10805,6 +10854,8 @@ void main() {
             std::vector<rhi::TextureHandle> graphResources(graph.ResourceCount());
             graphResources[colorResource.index] = frameColor;
             graphResources[depthResource.index] = depth;
+            if(displayAdjustmentActive&&hdrSceneGraphEnabled)
+                graphResources[displayAdjustmentResource.index]=displayAdjustmentTarget_;
             if(temporalActive){
                 graphResources[temporalOutResource.index]=temporalHistory_[temporalWrite];
                 graphResources[temporalDepthResource.index]=temporalDepth_;
@@ -11850,6 +11901,9 @@ void main() {
                        !device->TransitionTexture(commandList,depth,rhi::TextureState::DepthAttachment)||
                        !device->BeginTextureRenderPass(commandList,replayToneTarget_,depth,black))
                         return Fail("Replay offscreen tone-map pass: "+device->LastError());
+                }else if(displayAdjustmentActive){
+                    if(!device->BeginTextureRenderPass(commandList,displayAdjustmentTarget_,depth,black))
+                        return Fail("HDR composite display target: "+device->LastError());
                 }else if (!device->BeginRenderPass(commandList,swapChain,depth,black))
                     return Fail("HDR composite swap-chain pass: " + device->LastError());
                 device->SetViewport(commandList,width,height);
@@ -11869,11 +11923,18 @@ void main() {
                        !device->CopyTextureToSwapChain(commandList,replayToneTarget_,swapChain))
                         return Fail("Replay tone target present copy: "+device->LastError());
                 }
+            } else if(displayAdjustmentActive){
+                if(!RecordDisplayAdjustment(commandList,frameColor))return false;
             } else {
                 if (!device->CopyTextureToSwapChain(commandList, frameColor, swapChain))
                     return Fail(device->LastError());
             }
             if (!graphExecution->EndPass(compositePass, graphError)) return Fail(graphError);
+            if(displayAdjustmentActive&&hdrSceneGraphEnabled){
+                if(!graphExecution->BeginPass(displayAdjustmentPass,graphError))return Fail(graphError);
+                if(!RecordDisplayAdjustment(commandList,displayAdjustmentTarget_))return false;
+                if(!graphExecution->EndPass(displayAdjustmentPass,graphError))return Fail(graphError);
+            }
             if (!graphExecution->Complete(graphError)) return Fail(graphError);
             for(const auto& t:graphExecution->Timings())
                 std::printf("GRAPH_CPU_TIMING scope=%u ns=%llu\n",unsigned(t.scope),
@@ -13028,6 +13089,8 @@ void main() {
         }
         if(replayToneTarget_)device->Destroy(replayToneTarget_);
         replayToneTarget_={};
+        if(displayAdjustmentTarget_)device->Destroy(displayAdjustmentTarget_);
+        displayAdjustmentTarget_={};
         if (!device->ResizeSwapChain(w, h)) return Fail(device->LastError());
         width = w;
         height = h;
@@ -13058,11 +13121,120 @@ void main() {
                            static_cast<std::uint16_t>(hdrSceneGraphEnabled
                                ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
         if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        // Native offscreen SDR retains its ordinary copy path while allowing
+        // opt-in sampling of the already encoded scene color.
+        if(offscreenFrameGraphEnabled&&!hdrSceneGraphEnabled)
+            colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         if (offscreenFrameGraphEnabled) {
             std::string allocatorError;
             if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
         }
         return true;
+    }
+
+    bool SupportsDisplayAdjustment() const noexcept {
+        return initialized&&device&&offscreenFrameGraphEnabled&&
+            !offscreenReplay_&&!replayToneTargetEnabled_&&
+            (device->BackendName()=="Direct3D 12"||device->Api()==rhi::Api::Vulkan);
+    }
+
+    bool RecordDisplayAdjustment(rhi::CommandListHandle commandList,rhi::TextureHandle source) {
+        const float black[4]={0.f,0.f,0.f,1.f};
+        if(!device->BeginRenderPass(commandList,swapChain,depth,black))
+            return Fail("SDR display adjustment pass: "+device->LastError());
+        device->SetViewport(commandList,width,height);
+        device->SetPipeline(commandList,displayAdjustmentPipeline_);
+        const auto identity=math::Identity();
+        device->SetPushConstants(commandList,identity.values.data(),64);
+        device->BindVertexBuffer(commandList,displayAdjustmentVertices_,sizeof(MeshVertex));
+        device->BindIndexBuffer(commandList,hdrSceneGraphEnabled?hdrCompositeIndices:displayAdjustmentIndices_);
+        if(!device->BindSampledColorTextureV1(commandList,source))
+            return Fail("SDR display adjustment binding: "+device->LastError());
+        device->DrawIndexed(commandList,3);
+        device->EndRenderPass(commandList);
+        return true;
+    }
+
+    rhi::TextureHandle CreateDisplayAdjustmentTarget() {
+        rhi::TextureDesc desc{};
+        desc.width=width;desc.height=height;
+        desc.format=rhi::TextureFormat::RGBA8_Unorm;
+        desc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|
+            static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        return device->CreateTexture(desc);
+    }
+
+    DisplayAdjustmentResultV1 SetDisplayAdjustment(const DisplayAdjustmentV1& profile) {
+        using Result=DisplayAdjustmentResultV1;
+        if(!ValidDisplayAdjustmentV1(profile))return Result::invalidProfile;
+        if(profile==displayAdjustment_)return Result::applied;
+        if(NeutralDisplayAdjustmentV1(profile)){
+            if(device){
+                if(displayAdjustmentVertices_)device->Destroy(displayAdjustmentVertices_);
+                if(displayAdjustmentIndices_)device->Destroy(displayAdjustmentIndices_);
+                if(displayAdjustmentTarget_)device->Destroy(displayAdjustmentTarget_);
+            }
+            displayAdjustmentVertices_={};displayAdjustmentIndices_={};displayAdjustmentTarget_={};
+            displayAdjustment_=profile;return Result::applied;
+        }
+        if(!SupportsDisplayAdjustment())return Result::unsupported;
+        // Atomically publish a complete usable profile. Resources retired on an
+        // update remain fence-owned by the RHI; no GPU or CPU pixel wait here.
+        if(!displayAdjustmentPipeline_){
+            const char* source=device->ShaderLanguage()=="hlsl"
+                ? horizon::shaders::kDisplayAdjustmentPixelHlsl
+                : horizon::shaders::kDisplayAdjustmentPixelGlsl;
+            const auto shader=device->CreateShader(rhi::ShaderStage::Pixel,source,
+                std::strlen(source),"PSMain","ps_5_0");
+            if(!shader){Fail("Display adjustment shader: "+device->LastError());return Result::resourceFailure;}
+            auto desc=baseGraphicsPipelineDesc_;
+            desc.renderTargetFormats[0]=rhi::TextureFormat::RGBA8_Unorm;
+            desc.pixelShader=shader;desc.depthTest=false;desc.depthWrite=false;
+            desc.sampledColorTextureV1=true;
+            const auto createdPipeline=device->CreatePipeline(desc);
+            if(!createdPipeline){
+                const auto error=device->LastError();device->Destroy(shader);
+                Fail("Display adjustment pipeline: "+error);return Result::resourceFailure;
+            }
+            displayAdjustmentShader_=shader;displayAdjustmentPipeline_=createdPipeline;
+        }
+        std::array<MeshVertex,3> triangle{};
+        triangle[0].position[0]=-1.f;triangle[0].position[1]=-1.f;
+        triangle[1].position[0]=3.f;triangle[1].position[1]=-1.f;
+        triangle[2].position[0]=-1.f;triangle[2].position[1]=3.f;
+        for(auto& v:triangle){
+            v.color[0]=profile.brightness;v.color[1]=profile.contrast;v.color[2]=profile.saturation;
+        }
+        rhi::BufferDesc vertices{};
+        vertices.sizeBytes=sizeof(triangle);
+        vertices.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Vertex);
+        vertices.residency=rhi::MemoryResidency::HostVisible;
+        vertices.initialData=triangle.data();
+        const auto replacement=device->CreateBuffer(vertices);
+        if(!replacement){Fail("Display adjustment profile buffer: "+device->LastError());return Result::resourceFailure;}
+        if(hdrSceneGraphEnabled&&!displayAdjustmentTarget_){
+            displayAdjustmentTarget_=CreateDisplayAdjustmentTarget();
+            if(!displayAdjustmentTarget_){
+                const auto error=device->LastError();device->Destroy(replacement);
+                Fail("Display adjustment target: "+error);return Result::resourceFailure;
+            }
+        }
+        if(!hdrSceneGraphEnabled&&!displayAdjustmentIndices_){
+            const std::array<std::uint32_t,3> indices{0,1,2};
+            rhi::BufferDesc indexDesc{};
+            indexDesc.sizeBytes=sizeof(indices);
+            indexDesc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::Index);
+            indexDesc.residency=rhi::MemoryResidency::HostVisible;
+            indexDesc.initialData=indices.data();
+            displayAdjustmentIndices_=device->CreateBuffer(indexDesc);
+            if(!displayAdjustmentIndices_){
+                const auto error=device->LastError();device->Destroy(replacement);
+                Fail("Display adjustment indices: "+error);return Result::resourceFailure;
+            }
+        }
+        if(displayAdjustmentVertices_)device->Destroy(displayAdjustmentVertices_);
+        displayAdjustmentVertices_=replacement;
+        displayAdjustment_=profile;return Result::applied;
     }
 
     // Renderer is a library: failures are data and never block the message
@@ -13223,16 +13395,27 @@ void Renderer::SetReplayReadbackModeV1(ReplayReadbackModeV1 mode,unsigned delayM
     impl_->replayReadbackMode_=mode;impl_->replayReadbackDelayMs_=(std::min)(delayMs,renderer_detail::ReplayDiagnosticDelayBudgetV1::MaxMilliseconds);
 }
 bool Renderer::SetOffscreenReplayV1(bool enabled) noexcept {
+    if(enabled&&!NeutralDisplayAdjustmentV1(impl_->displayAdjustment_))return false;
     if(enabled&&(!impl_->device||impl_->device->Api()!=rhi::Api::Vulkan||
                 !impl_->hdrSceneGraphEnabled||!impl_->offscreenFrameGraphEnabled))return false;
     impl_->offscreenReplay_=enabled;impl_->replayToneTargetEnabled_=false;impl_->replaySplitPresent_=false;return true;
 }
 bool Renderer::SetReplayToneTargetV1(bool enabled,bool present,bool splitSubmission) noexcept {
+    if(enabled&&!NeutralDisplayAdjustmentV1(impl_->displayAdjustment_))return false;
     if(splitSubmission&&(!enabled||!present))return false;
     if(enabled&&(!impl_->device||impl_->device->Api()!=rhi::Api::Vulkan||
                  !impl_->hdrSceneGraphEnabled||!impl_->offscreenFrameGraphEnabled))return false;
     impl_->replayToneTargetEnabled_=enabled;impl_->replaySplitPresent_=splitSubmission;
     impl_->offscreenReplay_=enabled&&(!present||splitSubmission);return true;
+}
+bool Renderer::SupportsDisplayAdjustmentV1() const noexcept {
+    return impl_&&impl_->SupportsDisplayAdjustment();
+}
+DisplayAdjustmentResultV1 Renderer::SetDisplayAdjustmentV1(const DisplayAdjustmentV1& profile) {
+    return impl_->SetDisplayAdjustment(profile);
+}
+DisplayAdjustmentV1 Renderer::GetDisplayAdjustmentV1() const noexcept {
+    return impl_->displayAdjustment_;
 }
 void Renderer::SetVerificationReadbackEnabled(bool enabled) noexcept {
     impl_->verificationReadbackEnabled = enabled;

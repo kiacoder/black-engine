@@ -1,11 +1,11 @@
 {
   "compiler": "shaderc v2022.3 ndk-r27-beta1\nspirv-tools v2022.4 ndk-r27-beta1\nglslang ndk-r27-beta1\n\nTarget: SPIR-V 1.0",
   "d3d12Archive": {
-    "currentEntries": 127,
+    "currentEntries": 128,
     "currentWithoutExactArchiveEntry": [],
-    "exactMatches": 127,
+    "exactMatches": 128,
     "fallbackSourceSha256": {},
-    "publishedEntries": 127,
+    "publishedEntries": 128,
     "scope": "archive_integrity_only; exact source match gates the existing runtime compiler fallback",
     "supersededArchiveEntries": []
   },
@@ -397,6 +397,8 @@
     "engine/shaders/black_cloud_solar_compute_sources.h": "7120ba2fa75b276303d261370bd9dc560f11a4b540b69c5c36a5508cf049dde2",
     "engine/shaders/black_cloud_solar_lookup.comp": "f05c46a9df03b9bfe344442d751a84f191e65a53392a156049a7f97a6e06dbd0",
     "engine/shaders/black_cloud_solar_lookup_comp.spv": "0d5dbc1f59a1e959d949f2143e1e62ac014e100f2a6f5a9140aafc9018443f42",
+    "engine/shaders/black_display_adjustment.frag": "f180f9c0fae41d8f75f2f56d303f53287da78d5e250d9d93f83ecbb5d7b41cbb",
+    "engine/shaders/black_display_adjustment_frag.spv": "1c5170429b02a732d554eeeeb43bb5e7e8ab36be788817e0c8de588a3d22f9c7",
     "engine/shaders/black_fp32_replay_probe.comp": "fe43339c39a73099a03de57670c7e48487d83ba336b41d9479f59094d4533813",
     "engine/shaders/black_fp32_replay_probe.frag": "433410fb9582671f8386ecc12485da9a55784f93c8dd3bc39f5d1db5ee977c6d",
     "engine/shaders/black_fp32_replay_probe_comp.spv": "af82911763a2fff1a7e90dfa37cb00504e477379fd229838de7de3f610731cec",
@@ -673,7 +675,7 @@
     "engine/shaders/black_horizon_sampled_frag.spv": "46b2d8d4c48d12ebc12a611d63350cb2a546955ae00534988a9c96aecf77988b",
     "engine/shaders/black_horizon_sampled_layout.frag": "0e17a9ffcfcfe11f2016104a5b6b04c2c49e5c5a4ed6462b6972c633a9e42fdd",
     "engine/shaders/black_horizon_sampled_layout_frag.spv": "3ed3a58a98f501754b869012d86679bc4f50790dd90480413aeb38c817eb92f4",
-    "engine/shaders/black_horizon_sampled_sources.h": "9d8603742201c112b88829a8a4f385fc6d11ffb509590db776d4ee56ac4b849c",
+    "engine/shaders/black_horizon_sampled_sources.h": "62f9f32473902e38c0cfef5c35735c5a608444bd336b389bac54ef358c8fb3a5",
     "engine/shaders/black_horizon_shadow_atlas_receiver_pixel.frag": "e97468e544fb97840ba071d1cd9f5158caf8ed9dc43f17c698d73c5805f9ad12",
     "engine/shaders/black_horizon_shadow_atlas_receiver_pixel_frag.spv": "0eaf10e05d2c27ca958bbbdcc827ecf3128ade76a2b227b483e2c287234e137e",
     "engine/shaders/black_horizon_shadow_clipmap_pixel.frag": "10964191f6bed8056815e6feb10997c97f11ece84db467c357af9c30bc5da8dd",
@@ -880,7 +882,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": "a3bc7305caacfe857c33ed8e2351d49b199f27a5f9d22d26f6796d4f75813c45",
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": "329de7f1656827dd31c7d76eef4ad734bd7b52ea22a10b86a0504b6d91fecb2c",
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": "92417f4a0d4a7f10c13fa163367a442de172d58ca26ed809f905249f17b7541c",
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "f7a34f29bf3bc6185eccb2c164b58854cb52cfcd89c533ea0404c1977bc6f482",
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "675d7193618f09ae07010f3f2f108b7e3be9a17326dbaf4ae14eeab4b1118738",
     "engine/shaders/generated/black_geometry_buffer_source.h": "bd40333369c4e1cbf8fdbb847da45403c04c5676773e6bc620f4495a2499d3f3",
     "engine/shaders/generated/black_geometry_resolve_source.h": "10c6afc3a174b96c5bf5fac4e21f0a4677a4bf415906e52b3e728ea5d763ba0e",
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": "118d462bc4264ad8fd5e0c7bac3ca8d6284234e677821d67607fdaed555d82f2",
@@ -982,6 +984,7 @@
     "tools/compile_cloud_history_shader.py": "014dfb6bddc6926626295acd00bc93fe98292ff5706daecae1434800a1724289",
     "tools/compile_clustered_lighting_shader.py": "dfa1ef588fb6a1141f20a9eec0de60044012884e53ec7e641d31918ade748096",
     "tools/compile_d3d12_builtin_bytecode.py": "6dac0e40851058809ac2a255390cfb2995063e0554aea48daa57908763a4c858",
+    "tools/compile_display_adjustment_shader.py": "3613ce0bd141ba730ebf4001d90d220d392364ef78f565b15990c98f48cacfa4",
     "tools/compile_fp32_replay_probe.py": "5a3c2ce70613c8a8e299ddff127828dfdac1ecad41d4461c708cae021d4e300d",
     "tools/compile_geometry_buffer_shader.py": "10a2c328ebc0c1ddeea39788b03fa6d362aeb0a6d4677db2a534510408b2478b",
     "tools/compile_geometry_resolve_shader.py": "5e750feb3d39f3e8545d3251754f70310eff549d94f3700a1a2305f2a6103823",
@@ -1529,6 +1532,19 @@
       ],
       "result": "pass",
       "scope": "archive_integrity_only"
+    },
+    "tools/compile_display_adjustment_shader.py": {
+      "checked": [
+        "engine/shaders/black_display_adjustment.frag",
+        "engine/shaders/black_display_adjustment_frag.spv"
+      ],
+      "reads": [
+        "engine/shaders/black_display_adjustment.frag",
+        "engine/shaders/black_display_adjustment_frag.spv",
+        "engine/shaders/black_horizon_sampled_sources.h"
+      ],
+      "result": "pass",
+      "scope": "compiler"
     },
     "tools/compile_fp32_replay_probe.py": {
       "checked": [
@@ -3222,6 +3238,15 @@
       "header": "black_cloud_solar_lookup_comp.h",
       "source": "engine/shaders/black_cloud_solar_lookup.comp",
       "sourceSha256": "f05c46a9df03b9bfe344442d751a84f191e65a53392a156049a7f97a6e06dbd0"
+    },
+    "engine/shaders/black_display_adjustment_frag.spv": {
+      "binarySha256": "1c5170429b02a732d554eeeeb43bb5e7e8ab36be788817e0c8de588a3d22f9c7",
+      "compilerVerifiedBy": [
+        "tools/compile_display_adjustment_shader.py"
+      ],
+      "header": "black_display_adjustment_frag.h",
+      "source": "engine/shaders/black_display_adjustment.frag",
+      "sourceSha256": "f180f9c0fae41d8f75f2f56d303f53287da78d5e250d9d93f83ecbb5d7b41cbb"
     },
     "engine/shaders/black_fp32_replay_probe_comp.spv": {
       "binarySha256": "af82911763a2fff1a7e90dfa37cb00504e477379fd229838de7de3f610731cec",

@@ -4,9 +4,9 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 171 open/untriaged, 3 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 52 published verified.
+**228 registered**: 171 open/untriaged, 0 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 55 published verified.
 
-Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are locally verified pending hosted checks: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is locally verified pending hosted checks: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md).
+Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -64,7 +64,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A3-PHYS-01 | medium | open | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
 | A3-STEP-01 | medium | fixed | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
-| A4-F-08 | medium | local-verified | bug | Bone keys are removed by exact double equality |
+| A4-F-08 | medium | fixed | bug | Bone keys are removed by exact double equality |
 | A5-F-29 | medium | fixed | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
 | A5-F-32 | medium | fixed | enhancement | CPU skinning recomputes palette cofactors for every vertex |
@@ -91,12 +91,12 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | BE-038 | medium | open | bug | Float precision: 1e-5 epsilons, half-float loss, no NaN guard in core math |
 | BE-069 | medium | open | enhancement | Physics 2D experimental — box collision only, no production solver |
 | CORE-01 | medium | fixed | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
-| CORE-02 | medium | local-verified | bug | Some valid PNG files are rejected as corrupt |
+| CORE-02 | medium | fixed | bug | Some valid PNG files are rejected as corrupt |
 | CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
 | A10-ASSET-GLTF-01 | low | open | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
 | A4-F-09 | low | open | bug | Geometry cache calls samples.front()/back() before checking emptiness |
 | A4-F-21 | low | open | enhancement | using namespace rhi leaks out of public headers |
-| A4-F-22 | low | local-verified | bug | PNG structural errors are reported as checksum mismatches |
+| A4-F-22 | low | fixed | bug | PNG structural errors are reported as checksum mismatches |
 | A4-F-23 | low | open | enhancement | Shadowed names and mixed-precedence conditions in numeric code |
 | A5-F-38 | low | open | enhancement | RenderQueue2D::prepare copies and stable-sorts the whole draw list every call |
 | A5-F-41 | low | open | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
@@ -286,3 +286,4 @@ These public discussions may overlap registered records; do not count them as ex
 - [Selection outline fragments across irregular rock surfaces (closed: verified repair)](https://github.com/kiacoder/black-engine/issues/10)
 - [Black Echo audio primitive and lifecycle evaluation](https://github.com/kiacoder/black-engine/issues/15)
 - [Editor lifetime-bound command provenance evaluation (closed: verified implementation)](https://github.com/kiacoder/black-engine/issues/16)
+- [Renderer-owned SDR display adjustment (cross-project proposal #17)](https://github.com/kiacoder/black-engine/issues/17) · [implementation and qualification](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md)

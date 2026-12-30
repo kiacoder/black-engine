@@ -13,3 +13,7 @@ The decoder previously classified all zlib-wrapper and DEFLATE failures as check
 Before repair, GCC Release reproduced five failing regression assertions, including the valid fixture. After repair, strict GCC Release (-Wall -Wextra -Wpedantic -Werror) and ASan/UBSan focused runs passed. The existing stored/fixed/dynamic DEFLATE, filtering, transparency, CRC and interlace fixtures remain intact. No physical GPU work is required by this CPU decoder.
 
 Native Windows Release rebuilt PNG, OBJ/MTL and parser-negative tests; strict named CTest receipt 3/3 passed, no skips or omissions. These are scoped local repairs pending hosted qualification.
+
+## Hosted qualification
+
+All eight push workflows passed on exact 26da731c35ded4de981b39470dc5691fd20cb0c7: Windows, Linux, scene interchange, repository integrity, CPU parser sanitizers, browser WASM, standalone physics and Pages. Both scoped records have qualifying hosted evidence.

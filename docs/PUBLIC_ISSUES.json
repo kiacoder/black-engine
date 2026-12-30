@@ -350,7 +350,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Bone keys are removed by exact double equality",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -566,7 +566,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Some valid PNG files are rejected as corrupt",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -606,7 +606,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "PNG structural errors are reported as checksum mismatches",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {

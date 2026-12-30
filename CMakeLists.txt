@@ -1044,6 +1044,20 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_hdr_scene_vulkan COMMAND renderer_hdr_scene_verify vulkan-hdr)
         add_test(NAME renderer_hdr_material_vulkan COMMAND renderer_hdr_scene_verify vulkan-material)
 
+        add_executable(renderer_display_adjustment_tests tests/renderer_display_adjustment_tests.cpp)
+        target_compile_features(renderer_display_adjustment_tests PRIVATE cxx_std_23)
+        target_compile_definitions(renderer_display_adjustment_tests PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+        target_link_libraries(renderer_display_adjustment_tests PRIVATE black_renderer black_rhi user32 gdi32)
+        add_test(NAME renderer_display_adjustment_warp COMMAND renderer_display_adjustment_tests warp)
+        add_test(NAME renderer_display_adjustment_warp_filmic COMMAND renderer_display_adjustment_tests warp filmic)
+        add_test(NAME renderer_display_adjustment_warp_sdr COMMAND renderer_display_adjustment_tests warp sdr)
+        add_test(NAME renderer_display_adjustment_warp_unsupported COMMAND renderer_display_adjustment_tests warp unsupported)
+        add_test(NAME renderer_display_adjustment_d3d12 COMMAND renderer_display_adjustment_tests d3d12)
+        add_test(NAME renderer_display_adjustment_vulkan COMMAND renderer_display_adjustment_tests vulkan)
+        add_test(NAME renderer_display_adjustment_vulkan_filmic COMMAND renderer_display_adjustment_tests vulkan filmic)
+        add_test(NAME renderer_display_adjustment_d3d12_sdr COMMAND renderer_display_adjustment_tests d3d12 sdr)
+        add_test(NAME renderer_display_adjustment_vulkan_sdr COMMAND renderer_display_adjustment_tests vulkan sdr)
+
         # H3.6B-006: isolated process for new opt-in live weather path,
         # real D3D12/Vulkan swaps, camera movement, three-frame UBO reuse.
         add_executable(renderer_h36b_weather_live_tests tests/renderer_h36b_weather_live_tests.cpp)

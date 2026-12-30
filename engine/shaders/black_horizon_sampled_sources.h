@@ -248,6 +248,33 @@ void main() {
     outColor = vec4(linear / (vec3(1.0) + linear), 1.0);
 }
 )BH";
+// Final SDR display adjustment. The input is the materialized RGBA8_UNORM
+// tone-map output; integer pixel loads avoid resampling and sRGB decoding.
+// Fullscreen vertex RGB carries brightness, contrast and saturation.
+inline constexpr char kDisplayAdjustmentPixelHlsl[] = R"BH(
+struct PixelInput { float4 position : SV_POSITION; nointerpolation float3 color : COLOR; };
+Texture2D<float4> displayColor : register(t0);
+float4 PSMain(PixelInput input) : SV_TARGET {
+    float4 src = displayColor.Load(int3(int2(input.position.xy),0));
+    float luma = dot(src.rgb,float3(0.2126,0.7152,0.0722));
+    float3 adjusted = luma + (src.rgb-luma)*input.color.b;
+    adjusted = ((adjusted-0.5)*input.color.g+0.5)*input.color.r;
+    return float4(saturate(adjusted),src.a);
+}
+)BH";
+inline constexpr char kDisplayAdjustmentPixelGlsl[] = R"BH(#version 450
+layout(location=0) flat in vec3 fragColor;
+layout(location=0) out vec4 outColor;
+layout(set=0,binding=0) uniform sampler2D displayColor;
+void main() {
+    vec4 src = texelFetch(displayColor,ivec2(gl_FragCoord.xy),0);
+    float luma = dot(src.rgb,vec3(0.2126,0.7152,0.0722));
+    vec3 adjusted = luma + (src.rgb-luma)*fragColor.b;
+    adjusted = ((adjusted-0.5)*fragColor.g+0.5)*fragColor.r;
+    outColor = vec4(clamp(adjusted,0.0,1.0),src.a);
+}
+)BH";
+
 // Edge-aware, tone-mapped spatial reconstruction. Opt-in; not temporal AA.
 inline constexpr char kHdrSceneSpatialAAPixelHlsl[] = R"BH(struct PixelInput { float4 position : SV_POSITION; float3 color : COLOR; };
 Texture2D<float4> sceneHdr : register(t0);
