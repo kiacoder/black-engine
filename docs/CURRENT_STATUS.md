@@ -8,7 +8,7 @@ Unpinned indexed LRU heap and dense pending list retain exact tie, state and bud
 
 ## 31 December 2026 - refinement prefetch map construction
 
-Shared per-node sorted child pages eliminate redundant per-cluster allocation and sorting with exact CSR output. Windows and fresh GCC tests, strict GCC and scoped ASan/UBSan passed; 18.6–26.8% lower isolated CPU construction time across three packings. [Evidence and limits](BLACK_ENGINE_CORE_REFINEMENT_PREFETCH_2026-12-31.md); hosted qualification pending.
+Shared per-node sorted child pages eliminate redundant per-cluster allocation and sorting with exact CSR output. Windows and fresh GCC tests, strict GCC and scoped ASan/UBSan passed; 18.6–26.8% lower isolated CPU construction time across three packings. [Evidence and limits](BLACK_ENGINE_CORE_REFINEMENT_PREFETCH_2026-12-31.md); exact 33e32aa hosted qualification 9/9 passed.
 
 ## 31 December 2026 - geometry cache sample bounds audit
 

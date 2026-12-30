@@ -16,4 +16,8 @@ GCC 15.2 -O3, exact original builder extracted from 438a162 (including original 
 | 4096 | 290 | 24.4021 ms | 19.0799 ms | 21.8% | 2413 | 412 |
 | 16384 | 63 | 22.3072 ms | 18.1566 ms | 18.6% | 1110 | 239 |
 
-The old path held 544 nonempty temporary per-cluster lists for each packing. The staged-ID counts compare the old filtered temporary lists with the new shared node list (including own-page IDs prior to final filtering); they exclude final CSR and vector capacity, and are not measured heap or process RSS. Timings apply only to this controlled builder workload, not general load time, renderer FPS or GPU streaming performance. Hosted qualification pending.
+The old path held 544 nonempty temporary per-cluster lists for each packing. The staged-ID counts compare the old filtered temporary lists with the new shared node list (including own-page IDs prior to final filtering); they exclude final CSR and vector capacity, and are not measured heap or process RSS. Timings apply only to this controlled builder workload, not general load time, renderer FPS or GPU streaming performance. Hosted qualification completed (see below).
+
+## Hosted qualification
+
+Exact published main 33e32aa098f3aa397ef6950eb6ac2db05ed09f22: all nine push workflows succeeded, checked 2026-12-31 03:25 Tehran. Repository integrity 52862463705; Pages 52862463554; standalone CPU physics 52862463582; WASM 52862463935; Linux CPU research 52862463794; CPU parser sanitizers 52862463644; Windows CPU smoke 52862463933; scene interchange SDK/cache 52862463562; software graphics qualification 52862463578. Software graphics is not physical GPU qualification.
