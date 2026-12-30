@@ -9,12 +9,12 @@ namespace black::echo {
 // Windows shared-mode default output. This synchronous finite-stream
 // foundation is intended for a dedicated audio-owner thread, not the editor
 // render/UI thread. Caller must serialize all mixer operations. It does not
-// change device selection, system volume, mute or persistent session settings.
+// change device selection, system volume, system mute or persistent session settings.
 enum class WasapiStageV1 : std::uint8_t {
     Complete, InvalidRequest, ComInitialization, DeviceEnumerator, Endpoint,
     ActivateClient, EventCreation, InitializeStream, ConfigureEvent, BufferSize,
     RenderService, Padding, AcquireBuffer, Mix, ReleaseBuffer, Start, Wait,
-    Deadline, Stop
+    Deadline, Stop, Reset
 };
 
 struct WasapiPlaybackV1 {
@@ -30,9 +30,11 @@ struct WasapiPlaybackV1 {
     std::uint64_t packets = 0;
     std::uint64_t events = 0;
     std::uint64_t emptyPaddingWhileStreaming = 0; // diagnostic, not measured underruns
-    bool drained = false; // shared software queue observed empty
+    bool drained = false; // shared queue observed empty (may be reset; see discardedFrames)
     bool endpointUnavailable = false;
     bool stoppedByRequest = false;
+    bool cancelledBeforeStart = false; // no Start call after cancellation was observed
+    std::uint64_t discardedFrames = 0; // Reset confirmed queued frames discarded, not played
     std::uint64_t commandsApplied = 0;
     std::uint64_t commandsRejected = 0;
     [[nodiscard]] explicit operator bool() const noexcept {
@@ -57,7 +59,9 @@ inline constexpr std::uint32_t kMaxWasapiPlaybackSecondsV1 = 600;
 // The producer may enqueue commands concurrently, but must not touch the mixer.
 // Shutdown stops submitting after any in-flight packet, drains the shared queue
 // (bounded watchdog), stops all voices, releases the endpoint and publishes
-// StreamRunning=false. No auto-reopen. Pending commands may be abandoned.
+// Finished (rejects new controls). Before Start, cancellation discards/reset
+// any initial buffered packet rather than starting audible playback.
+// No auto-reopen. Pending commands may be abandoned.
 // The caller owns thread creation, result publication and joining. All clips
 // referenced by queued/active commands must remain alive through the join.
 [[nodiscard]] WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer,

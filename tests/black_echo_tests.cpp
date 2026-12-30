@@ -1146,9 +1146,161 @@ void LiveRoomReverb() {
     CHECK(!mixer.RoomReverbTailActive());
     CHECK(mixer.Prepare(rate,2)&&!mixer.Start(clip,p,voice)); // Prepare detaches.
 }
+void MasterOutputAndMute() {
+    const std::array<float,2> samples{.75f,-.5f};
+    const PcmClipViewV1 clip{samples,8000,PcmChannelsV1::Stereo};
+    MixerV1 left,right;
+    CHECK(!left.SetOutputGain({.5f,0})&&!left.SetOutputMuted(true));
+    CHECK(left.Prepare(8000,2)&&right.Prepare(8000,2));
+    VoiceHandleV1 a{},b{};
+    CHECK(left.Start(clip,{1,0,true},a)&&right.Start(clip,{1,0,true},b));
+    CHECK(left.SetOutputGain({0,1})&&right.SetOutputGain({0,1}));
+    std::array<float,16> all{},parts{};
+    CHECK(left.Render(all));
+    CHECK(right.Render(std::span(parts).first(6)));
+    CHECK(right.Render(std::span(parts).subspan(6)));
+    CHECK(all==parts);
+    for(std::size_t frame=0;frame<8;++frame) {
+        const float gain=float(7-frame)/8.f;
+        CHECK(all[2*frame]==samples[0]*gain);
+        CHECK(all[2*frame+1]==samples[1]*gain);
+    }
+    CHECK(left.SetOutputGain({.5f,0}));
+    CHECK(!left.SetOutputGain({-1,0})&&!left.SetOutputGain({1.01f,0})&&
+          !left.SetOutputGain({std::numeric_limits<float>::quiet_NaN(),0})&&
+          !left.SetOutputGain({1,1001}));
+    CHECK(!left.SetOutputMuted(true,1001)&&left.TargetOutputGain()==.5f&&!left.OutputMuted());
+    CHECK(left.SetOutputMuted(true)&&left.OutputMuted());
+    CHECK(left.SetOutputGain({.25f,500}));
+    CHECK(left.Render(all)&&std::all_of(all.begin(),all.end(),[](float v){return v==0&&!std::signbit(v);}));
+    CHECK(left.IsActive(a)&&left.TargetOutputGain()==.25f);
+    CHECK(left.SetOutputMuted(false,1));
+    CHECK(left.Render(all));
+    for(std::size_t frame=0;frame<8;++frame) {
+        const float gain=.25f*float(frame+1)/8.f;
+        CHECK(all[2*frame]==samples[0]*gain);
+        CHECK(all[2*frame+1]==samples[1]*gain);
+    }
+    // A gain transition follows silent rendered time, not active voice count.
+    left.StopAll();CHECK(left.SetOutputGain({1,1}));
+    CHECK(left.Render(all));
+    CHECK(left.Start(clip,{1,0,true},a));
+    std::array<float,2> pair{};
+    CHECK(left.Render(pair)&&(pair==samples));
+    CHECK(left.Start(clip,{1,0,true},b));
+    CHECK(left.SetOutputGain({.5f,0}));
+    CHECK(left.Render(pair)&&(pair==samples)); // before, not after, final hard clipping
+    left.StopAll();CHECK(left.SetOutputMuted(true));
+    CHECK(left.Prepare(8000,2)&&!left.OutputMuted()&&left.TargetOutputGain()==1.f);
+}
+
+void MutedWetTimeline() {
+    constexpr std::uint32_t rate=8000;
+    MixerV1 a,b;
+    CHECK(a.Prepare(rate,1)&&b.Prepare(rate,1));
+    std::vector<float> ar(a.RequiredReflectionStorageFloats()),br(b.RequiredReflectionStorageFloats());
+    std::vector<float> aw(a.RequiredRoomReverbStorageFloats()),bw(b.RequiredRoomReverbStorageFloats());
+    CHECK(a.PrepareReflections(ar)&&b.PrepareReflections(br)&&
+          a.PrepareRoomReverb(aw)&&b.PrepareRoomReverb(bw));
+    CHECK(a.SetRoomReverb({1,.2f,.75f,0})&&b.SetRoomReverb({1,.2f,.75f,0}));
+    const std::array<float,1> pulse{.5f};
+    VoiceParamsV1 p;p.reflectionCount=1;p.reflections[0]={.01,.5f,.5f,1};p.reverbSend=1;
+    VoiceHandleV1 va{},vb{};
+    CHECK(a.Start({pulse,rate,PcmChannelsV1::Mono},p,va)&&
+          b.Start({pulse,rate,PcmChannelsV1::Mono},p,vb));
+    std::array<float,2> oneA{},oneB{};
+    CHECK(a.Render(oneA)&&b.Render(oneB)&&oneA==oneB);
+    CHECK(a.SetOutputMuted(true));
+    std::array<float,192> muted{},reference{};
+    CHECK(a.Render(muted)&&b.Render(reference));
+    CHECK(std::all_of(muted.begin(),muted.end(),[](float v){return v==0;}));
+    CHECK(std::any_of(reference.begin(),reference.end(),[](float v){return v!=0;}));
+    CHECK(a.RoomReverbTailActive()==b.RoomReverbTailActive());
+    CHECK(a.SetOutputMuted(false,0));
+    std::array<float,1024> resumed{},same{};
+    CHECK(a.Render(resumed)&&b.Render(same)&&resumed==same);
+    CHECK(std::any_of(same.begin(),same.end(),[](float v){return v!=0;}));
+}
+
+void MasterControlAndSessionContracts() {
+    const std::array<float,1> samples{.5f};
+    ValidatedPcmClipV1 token{};
+    CHECK(ValidatePcmClipV1(Mono(samples),token));
+    MixerV1 mixer;CHECK(mixer.Prepare(kRate,2));
+    AudioControlV1 control;
+    CHECK(control.SessionState()==AudioSessionStateV1::Unclaimed);
+    CHECK(control.TryClaimStreamFromOwner()&&!control.TryClaimStreamFromOwner());
+    CHECK(control.SessionState()==AudioSessionStateV1::Starting);
+    control.SetStreamRunningFromOwner(true);
+    CHECK(control.StreamRunning());
+    CHECK(control.TryStart(0,token,{1,0,true}));
+    CHECK(control.ApplyPending(mixer).applied==1);
+    for(std::uint32_t i=0;i<kAudioControlCapacityV1;++i) CHECK(control.TrySetParams(0,{1,0,true}));
+    CHECK(!control.TrySetOutputGain({.25f,0}));
+    CHECK(control.TrySetOutputMuted(true)); // mailbox is independent of FIFO capacity
+    const auto receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==kAudioControlBatchV1+1&&receipt.rejected==0&&mixer.OutputMuted());
+    std::array<float,2> mixed{};
+    CHECK(mixer.Render(mixed)&&(mixed==std::array<float,2>{0,0}));
+    for(std::uint32_t i=1;i<kAudioControlCapacityV1/kAudioControlBatchV1;++i)
+        CHECK(control.ApplyPending(mixer).applied==kAudioControlBatchV1);
+    CHECK(control.TrySetOutputGain({.5f,0})&&control.TrySetOutputMuted(false,0));
+    CHECK(control.ApplyPending(mixer).applied==2);
+    CHECK(mixer.Render(mixed)&&(mixed==std::array<float,2>{.25f,.25f}));
+    CHECK(control.TrySetOutputMuted(false,0)&&control.ApplyPending(mixer).applied==0);
+    CHECK(!control.TrySetOutputMuted(false,1001)&&!control.TrySetOutputGain({2,0}));
+    control.FinishStreamFromOwner();
+    CHECK(!control.StreamRunning()&&control.StopRequested()&&control.SessionState()==AudioSessionStateV1::Finished);
+    CHECK(!control.TryClaimStreamFromOwner()&&!control.TryStart(0,token)&&!control.TrySetOutputMuted(true));
+    control.SetStreamRunningFromOwner(true);CHECK(!control.StreamRunning());
+    // Simulated owner lifecycles, no device or endpoint failure claim.
+    for(unsigned i=0;i<140;++i) {
+        AudioControlV1 session;
+        CHECK(session.TryClaimStreamFromOwner()&&!session.TryClaimStreamFromOwner());
+        if(i%3==0) session.RequestStop();
+        else if(i%3==1) {session.SetStreamRunningFromOwner(true);CHECK(session.StreamRunning());session.RequestStop();}
+        // Third lane represents terminal owner failure before any ready state.
+        session.FinishStreamFromOwner();
+        CHECK(session.SessionState()==AudioSessionStateV1::Finished&&!session.StreamRunning());
+        CHECK(session.StopRequested()&&!session.TryStopAll()&&!session.TryClaimStreamFromOwner());
+    }
+}
+
+void ConcurrentMuteMailbox() {
+    const std::array<float,1> samples{.5f};
+    ValidatedPcmClipV1 token;
+    CHECK(ValidatePcmClipV1(Mono(samples),token));
+    MixerV1 mixer;AudioControlV1 controls;
+    CHECK(mixer.Prepare(kRate,1)&&controls.TryStart(0,token,{1,0,true}));
+    CHECK(controls.ApplyPending(mixer).applied==1);
+    std::atomic<bool> done{false},ok{true};
+    std::jthread producer([&]{
+        for(unsigned i=0;i<4000;++i) {
+            if(!controls.TrySetOutputMuted(i%2==0)) ok.store(false,std::memory_order_relaxed);
+        }
+        if(!controls.TrySetOutputMuted(true)) ok.store(false,std::memory_order_relaxed);
+        done.store(true,std::memory_order_release);
+    });
+    bool valid=true;
+    std::array<float,2> pair{};
+    do {
+        const auto receipt=controls.ApplyPending(mixer);
+        valid=receipt.rejected==0&&mixer.Render(pair)&&
+            pair[0]==pair[1]&&(pair[0]==0.f||pair[0]==.5f)&&valid;
+    } while(!done.load(std::memory_order_acquire));
+    producer.join();
+    CHECK(valid&&ok.load(std::memory_order_relaxed));
+    CHECK(controls.ApplyPending(mixer).rejected==0);
+    CHECK(mixer.OutputMuted()&&mixer.Render(pair)&&(pair==std::array<float,2>{0,0}));
+}
+
 } // namespace
 
 int main() {
+    ConcurrentMuteMailbox();
+    MasterOutputAndMute();
+    MutedWetTimeline();
+    MasterControlAndSessionContracts();
     SilenceAndValidation();
     EndAndMix();
     LoopStopAndReuse();

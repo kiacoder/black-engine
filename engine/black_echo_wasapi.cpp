@@ -53,6 +53,7 @@ const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept {
         case WasapiStageV1::Wait: return "wait for audio event";
         case WasapiStageV1::Deadline: return "playback deadline";
         case WasapiStageV1::Stop: return "stop stream";
+        case WasapiStageV1::Reset: return "reset unstarted stream";
     }
     return "unknown";
 }
@@ -61,13 +62,19 @@ namespace {
 WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
                              AudioControlV1* control) noexcept {
     const bool continuous = control != nullptr;
+    // A reused or concurrently claimed queue cannot terminate the real owner.
+    if (continuous && !control->TryClaimStreamFromOwner()) {
+        WasapiPlaybackV1 result;
+        result.result=static_cast<std::int32_t>(E_INVALIDARG);
+        return result;
+    }
     struct OwnerState {
         AudioControlV1* control;
         MixerV1& mixer;
         ~OwnerState() {
             if (control) {
                 mixer.StopAll();
-                control->SetStreamRunningFromOwner(false);
+                control->FinishStreamFromOwner();
             }
         }
     } owner{control,mixer};
@@ -82,12 +89,14 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
         result.sampleRate > kMaxSampleRateV1 || (!continuous && (frameCount == 0 ||
         frameCount > std::uint64_t(result.sampleRate) * kMaxWasapiPlaybackSecondsV1)))
         return fail(WasapiStageV1::InvalidRequest, E_INVALIDARG);
-    if (continuous && control->StopRequested()) {
-        result.stage = WasapiStageV1::Complete;
-        result.stoppedByRequest = true;
-        result.drained = true;
+    const auto cancelledWithoutStarting = [&]() noexcept {
+        result.stage=WasapiStageV1::Complete;
+        result.stoppedByRequest=true;
+        result.cancelledBeforeStart=true;
+        result.drained=true; // no queued packet, or reset already confirmed empty
         return result;
-    }
+    };
+    if (continuous && control->StopRequested()) return cancelledWithoutStarting();
 
     // Event outlives the initialized client; COM outlives every interface.
     ComApartment apartment;
@@ -103,6 +112,7 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
         result.endpointUnavailable = hr == HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
         return fail(WasapiStageV1::Endpoint, hr);
     }
+    if (continuous && control->StopRequested()) return cancelledWithoutStarting();
     ComPtr<IAudioClient> client;
     hr = endpoint->Activate(__uuidof(IAudioClient), CLSCTX_INPROC_SERVER, nullptr,
                             reinterpret_cast<void**>(client.GetAddressOf()));
@@ -126,6 +136,7 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
     constexpr DWORD flags = AUDCLNT_STREAMFLAGS_EVENTCALLBACK |
         AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY |
         AUDCLNT_STREAMFLAGS_NOPERSIST;
+    if (continuous && control->StopRequested()) return cancelledWithoutStarting();
     hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED, flags, 0, 0, &format, nullptr);
     if (FAILED(hr)) return fail(WasapiStageV1::InitializeStream, hr);
     hr = client->SetEventHandle(event.value);
@@ -186,13 +197,21 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
             available, frameCount - result.submittedFrames));
     };
     const UINT32 initial = nextFrames(bufferFrames);
-    if (continuous && initial == 0) {
-        result.stage = WasapiStageV1::Complete;
-        result.stoppedByRequest = true;
-        result.drained = true;
-        return result;
-    }
+    if (continuous && initial == 0) return cancelledWithoutStarting();
     if (!submit(initial)) return result;
+
+    // Cancellation may arrive while initializing or rendering the first packet.
+    // If already observed here, discard the unstarted queue rather than play it.
+    if (continuous && control->StopRequested()) {
+        hr=client->Reset();
+        if (FAILED(hr)) return fail(WasapiStageV1::Reset,hr);
+        UINT32 padding=0;
+        hr=client->GetCurrentPadding(&padding);
+        if (FAILED(hr)) return fail(WasapiStageV1::Padding,hr);
+        if (padding!=0) return fail(WasapiStageV1::Reset,E_UNEXPECTED);
+        result.discardedFrames=result.submittedFrames;
+        return cancelledWithoutStarting();
+    }
 
     ActiveStream stream{client.Get()};
     hr = client->Start();

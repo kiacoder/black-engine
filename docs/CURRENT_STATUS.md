@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - Black Echo master output and stream lifecycle
+
+Independent master gain/mute and explicit stream ownership address the reuse proposal, with 46,232 local CPU checks and two successful Windows endpoint sessions. Physical device-loss and measured acoustic latency remain open. [Evidence and benchmark](BLACK_ECHO_NEURO_REUSE_2026-12-30.md).
+
 ## 30 December 2026 - Black Echo PCM WAV input
 
 Bounded classic RIFF/WAVE integer PCM import (mono/stereo, 8/16/24/32-bit, 8 to 192 kHz) feeds the same-rate mixer. 6,135 local checks pass strict GCC, ASan/UBSan and MSVC Windows CPU-only audio tests. RF64, compression, resampling, streaming and editor persistence are not included. [Evidence and Arena integration review](BLACK_ECHO_WAV_IMPORT_2026-12-30.md).

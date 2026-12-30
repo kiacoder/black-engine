@@ -4,6 +4,8 @@
 
 Black Echo has locally qualified classic integer PCM WAV file/memory import ([evidence](../docs/BLACK_ECHO_WAV_IMPORT_2026-12-30.md)), a portable CPU reference mixer, native Windows finite and continuous WASAPI playback, equal-power stereo positioning, velocity/Doppler, material-box direct occlusion, up to eight first-reflection taps per voice, and a shared four-delay late-room reverb bus. These are bounded first-party reference features, not universal physical acoustics.
 
+Master output gain, sample-based ramps, coalesced digital mute and explicit continuous-stream ownership are also available. [Output control and lifecycle verification](../docs/BLACK_ECHO_NEURO_REUSE_2026-12-30.md). A digital mute cannot retract frames already sent to hardware.
+
 ## Live environmental audio
 
 1. Prepare MixerV1, optionally bind caller-owned reflection history and room reverb storage, then validate immutable PCM clips.

@@ -31,6 +31,12 @@ bool IsValidVoiceParamsV1(const VoiceParamsV1& params) noexcept {
            std::isfinite(params.reverbSend)&&params.reverbSend>=0&&params.reverbSend<=1;
 }
 
+bool IsValidOutputGainParamsV1(OutputGainParamsV1 params) noexcept {
+    return std::isfinite(params.gain) && params.gain >= 0.0f &&
+           params.gain <= 1.0f &&
+           params.transitionMilliseconds <= kMaxTransitionMillisecondsV1;
+}
+
 namespace {
 std::size_t ChannelCount(PcmChannelsV1 channels) noexcept {
     switch (channels) {
@@ -194,6 +200,9 @@ bool MixerV1::Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcep
     reflectionStorage_={};reflectionStride_=0;room_.Detach();
     sampleRate_ = sampleRate;
     capacity_ = maxVoices;
+    outputMuted_ = false;
+    outputGain_ = targetOutputGain_ = 1.0;
+    outputRampRemaining_ = 0;
     // Matched exponential one-pole split, nominal 1 kHz cutoff. The dry
     // path remains exact when highFrequencyGain==1, with warm filter state.
     lowpassAlpha_ = -std::expm1(-6.2831853071795864769 * 1000.0 / double(sampleRate));
@@ -448,6 +457,37 @@ void MixerV1::StopAll() noexcept {
     room_.ResetHistory();
 }
 
+void MixerV1::BeginOutputGainTransition(std::uint32_t milliseconds) noexcept {
+    outputRampRemaining_ = (sampleRate_ * milliseconds + 999u) / 1000u;
+    if (outputRampRemaining_ == 0) outputGain_ = targetOutputGain_;
+}
+
+void MixerV1::AdvanceOutputGain() noexcept {
+    if (outputRampRemaining_ == 0) return;
+    outputGain_ += (targetOutputGain_ - outputGain_) / double(outputRampRemaining_);
+    if (--outputRampRemaining_ == 0) outputGain_ = targetOutputGain_;
+}
+
+bool MixerV1::SetOutputGain(OutputGainParamsV1 params) noexcept {
+    if (capacity_ == 0 || !IsValidOutputGainParamsV1(params)) return false;
+    targetOutputGain_ = params.gain;
+    if (!outputMuted_) BeginOutputGainTransition(params.transitionMilliseconds);
+    return true;
+}
+
+bool MixerV1::SetOutputMuted(bool muted, std::uint32_t unmuteMilliseconds) noexcept {
+    if (capacity_ == 0 || unmuteMilliseconds > kMaxTransitionMillisecondsV1) return false;
+    if (muted == outputMuted_) return true;
+    outputMuted_ = muted;
+    if (muted) {
+        outputGain_ = 0.0;
+        outputRampRemaining_ = 0;
+    } else {
+        BeginOutputGainTransition(unmuteMilliseconds);
+    }
+    return true;
+}
+
 bool MixerV1::Render(std::span<float> output) noexcept {
     if (capacity_ == 0 || output.size() % 2 != 0 ||
         output.size() / 2 > kMaxBlockFramesV1) return false;
@@ -460,6 +500,9 @@ bool MixerV1::Render(std::span<float> output) noexcept {
         if (voice.active && Overlaps(output, voice.clip.samples)) return false;
     }
     if (activeVoiceCount_ == 0&&!room_.NeedsProcessing()) {
+        // Output control follows rendered time even during a silent block.
+        const auto advancing = std::min<std::size_t>(output.size()/2, outputRampRemaining_);
+        for(std::size_t i=0;i<advancing;++i) AdvanceOutputGain();
         std::fill(output.begin(), output.end(), 0.0f);
         return true;
     }
@@ -530,8 +573,17 @@ bool MixerV1::Render(std::span<float> output) noexcept {
             }
         }
         room_.MixSample(std::clamp(roomInput,-1.0,1.0),left,right);
-        output[frame * 2] = static_cast<float>(std::clamp(left, -1.0, 1.0));
-        output[frame * 2 + 1] = static_cast<float>(std::clamp(right, -1.0, 1.0));
+        AdvanceOutputGain();
+        if (outputMuted_ || outputGain_ == 0.0) {
+            output[frame * 2] = output[frame * 2 + 1] = 0.0f;
+        } else {
+            // Keep the historical unity path arithmetically identical.
+            if (outputGain_ != 1.0) {
+                left *= outputGain_; right *= outputGain_;
+            }
+            output[frame * 2] = static_cast<float>(std::clamp(left, -1.0, 1.0));
+            output[frame * 2 + 1] = static_cast<float>(std::clamp(right, -1.0, 1.0));
+        }
     }
     return true;
 }

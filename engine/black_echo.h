@@ -113,6 +113,15 @@ struct VoiceParamsV1 {
 };
 [[nodiscard]] bool IsValidVoiceParamsV1(const VoiceParamsV1& params) noexcept;
 
+// Engine master output gain applied after direct/wet summation, before final
+// hard clipping. This is a linear PCM control, not a loudness or hearing
+// safety guarantee and not the OS/device volume.
+struct OutputGainParamsV1 {
+    float gain = 1.0f; // [0,1]
+    std::uint32_t transitionMilliseconds = 0;
+};
+[[nodiscard]] bool IsValidOutputGainParamsV1(OutputGainParamsV1 params) noexcept;
+
 // Handles belong to the issuing mixer. Finished/stopped/prepared-away handles
 // cannot refer to a subsequently started voice in the same slot.
 struct VoiceHandleV1 {
@@ -151,6 +160,16 @@ public:
     [[nodiscard]] bool SetRoomReverb(RoomReverbParamsV1 params) noexcept {return room_.SetParams(params);}
     [[nodiscard]] bool RoomReverbTailActive() const noexcept {return room_.TailActive();}
     [[nodiscard]] std::uint32_t ActiveVoiceCount() const noexcept { return activeVoiceCount_; }
+
+    // Owner only, between renders. Mute is exact zero at the next mixed
+    // frame, including reflections and reverb; playback and wet history
+    // still advance. Unmute starts from zero and uses the requested transition.
+    // Gain edits while muted change the stored unmute target, not output.
+    // Prepare resets to legacy unity/unmuted; StopAll preserves output policy.
+    [[nodiscard]] bool SetOutputGain(OutputGainParamsV1 params) noexcept;
+    [[nodiscard]] bool SetOutputMuted(bool muted, std::uint32_t unmuteMilliseconds=0) noexcept;
+    [[nodiscard]] bool OutputMuted() const noexcept { return outputMuted_; }
+    [[nodiscard]] float TargetOutputGain() const noexcept { return static_cast<float>(targetOutputGain_); }
 
     // Validates format, bounds and every sample (finite normalized [-1,1]).
     // Start is a control operation, not a render-time clip validation step.
@@ -215,12 +234,17 @@ private:
     void PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoiceParamsV1 params,
                       VoiceHandleV1& handle) noexcept;
     void Deactivate(Voice& voice) noexcept;
+    void BeginOutputGainTransition(std::uint32_t milliseconds) noexcept;
+    void AdvanceOutputGain() noexcept;
 
     std::array<Voice, kMaxVoicesV1> voices_{};
     std::uint32_t sampleRate_ = 0;
     std::uint32_t capacity_ = 0;
     std::uint32_t activeVoiceCount_ = 0;
     double lowpassAlpha_ = 0.0;
+    double outputGain_ = 1.0, targetOutputGain_ = 1.0;
+    std::uint32_t outputRampRemaining_ = 0;
+    bool outputMuted_ = false;
     std::span<float> reflectionStorage_{};
     std::size_t reflectionStride_=0;
     RoomReverbV1 room_{};

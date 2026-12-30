@@ -1886,7 +1886,7 @@ Source: [BLACK_ECHO_AUDIO_ROADMAP.md](BLACK_ECHO_AUDIO_ROADMAP.md).
 - [ ] **FORGE-ECHO-005** **Review / reconcile:** Real-time device abstraction is separate: WASAPI on Windows, a native Linux backend, and browser AudioWorklet. The CPU reference remains testable without headphones or sound hardware.
 #### 2. Playback and sound design
 
-- [ ] **FORGE-ECHO-006** **Review / reconcile:** Device negotiation, clock/latency telemetry, buffering, underrun counters, pause and recovery.
+- [ ] **FORGE-ECHO-006** **Partial:** Windows shared endpoint negotiation, buffering, single-use ownership and cancellation are verified; measured latency/underruns, pause and physical device recovery remain open. [Evidence](BLACK_ECHO_NEURO_REUSE_2026-12-30.md).
 - [ ] **FORGE-ECHO-007** **Review / reconcile:** Streaming/decoding on workers; WAV, then optional Ogg/FLAC with license review. Resampling and pitch, smooth control ramps, per-bus gain, filters and limiter.
 - [ ] **FORGE-ECHO-008** **Review / reconcile:** Stable scene sound-source IDs, asset references, playback settings and persistent project serialization. Scene transport and undo/redo never mutate live callback state directly.
 #### 3. Three-dimensional audio

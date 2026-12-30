@@ -45,8 +45,27 @@ void Contracts() {
     AudioControlV1 control;
     control.RequestStop();
     const auto stopped=StreamWasapiV1(mixer,control);
-    Check(stopped && stopped.stoppedByRequest && stopped.mixedFrames==0 &&
+    Check(stopped && stopped.stoppedByRequest && stopped.cancelledBeforeStart &&
+          stopped.mixedFrames==0 && stopped.discardedFrames==0 &&
+          control.SessionState()==AudioSessionStateV1::Finished &&
           !control.StreamRunning(), "pre-stopped continuous stream does not open endpoint");
+    Check(mixer.Start({data,48000,PcmChannelsV1::Mono},{},voice), "new voice after stopped stream");
+    const auto reused=StreamWasapiV1(mixer,control);
+    Check(!reused && reused.stage==WasapiStageV1::InvalidRequest &&
+          mixer.IsActive(voice), "reused finished queue rejected without mutating mixer");
+    AudioControlV1 claimed;
+    Check(claimed.TryClaimStreamFromOwner(), "claim manually");
+    const auto duplicate=StreamWasapiV1(mixer,claimed);
+    Check(!duplicate && duplicate.stage==WasapiStageV1::InvalidRequest &&
+          mixer.IsActive(voice) && claimed.SessionState()==AudioSessionStateV1::Starting,
+          "duplicate owner rejected without ending incumbent");
+    claimed.FinishStreamFromOwner();
+    MixerV1 unprepared;
+    AudioControlV1 terminal;
+    const auto failure=StreamWasapiV1(unprepared,terminal);
+    Check(!failure && failure.stage==WasapiStageV1::InvalidRequest &&
+          terminal.SessionState()==AudioSessionStateV1::Finished &&
+          !terminal.TrySetOutputMuted(true), "terminal failure closes control session");
     std::cout << (failures ? "FAIL " : "PASS ") << checks
               << " WASAPI contract checks (no endpoint opened)\n";
 }
@@ -326,9 +345,61 @@ int LiveRoomReverbDevice() {
     std::cout << "PASS: live algorithmic room reverb rendered and drained on shared endpoint\n";
     return 0;
 }
+// Actual low-level, short diagnostic tone. No changes to system volume/mute.
+// Two fresh queue lifetimes on the same prepared/reprepared mixer; not a
+// physical endpoint disconnection or a captured acoustic measurement.
+int OutputControlsDevice() {
+    constexpr std::uint32_t rate=48000;
+    std::array<float,rate/10> clip{};
+    for(std::size_t i=0;i<clip.size();++i)
+        clip[i]=static_cast<float>(.02*std::sin(2.0*std::numbers::pi_v<double>*440.0*double(i)/rate));
+    ValidatedPcmClipV1 token;
+    MixerV1 mixer;
+    if(!ValidatePcmClipV1({clip,rate,PcmChannelsV1::Mono},token)) return 1;
+    using namespace std::chrono_literals;
+    for(unsigned sessionIndex=0;sessionIndex<2;++sessionIndex) {
+        AudioControlV1 controls;
+        if(!mixer.Prepare(rate,2)||!controls.TryStart(0,token,{1,0,true})||
+           !controls.TrySetOutputMuted(true)) return 1;
+        WasapiPlaybackV1 result;
+        std::atomic<bool> done{false};
+        std::thread owner([&]{
+            result=StreamWasapiV1(mixer,controls);
+            done.store(true,std::memory_order_release);
+        });
+        const auto readyDeadline=std::chrono::steady_clock::now()+3s;
+        while(!controls.StreamRunning()&&!done.load(std::memory_order_acquire)&&
+              std::chrono::steady_clock::now()<readyDeadline) std::this_thread::sleep_for(5ms);
+        bool accepted=controls.StreamRunning();
+        if(accepted) {
+            accepted=controls.TrySetOutputGain({.5f,15})&&controls.TrySetOutputMuted(false,30);
+            std::this_thread::sleep_for(250ms);
+            accepted=controls.TrySetOutputMuted(true)&&accepted;
+            std::this_thread::sleep_for(100ms);
+        }
+        controls.RequestStop();
+        owner.join();
+        std::cout<<"output controls session="<<sessionIndex+1<<" stage="<<WasapiStageNameV1(result.stage)
+                 <<" frames="<<result.submittedFrames<<" mixed="<<result.mixedFrames
+                 <<" commands="<<result.commandsApplied<<'/'<<result.commandsRejected
+                 <<" drained="<<result.drained<<" finished="<<(controls.SessionState()==AudioSessionStateV1::Finished)
+                 <<" buffer="<<result.endpointBufferFrames
+                 <<" reported_latency_100ns="<<result.streamLatency100ns
+                 <<" empty_padding_observations="<<result.emptyPaddingWhileStreaming<<'\n';
+        if(result.endpointUnavailable) return 77;
+        if(!accepted||!result||!result.stoppedByRequest||result.cancelledBeforeStart||
+           result.commandsApplied!=5||result.commandsRejected!=0||
+           result.submittedFrames<rate/5||result.submittedFrames!=result.mixedFrames||
+           controls.SessionState()!=AudioSessionStateV1::Finished||
+           !mixer.OutputMuted()||mixer.ActiveVoiceCount()!=0||controls.TrySetOutputMuted(false)) return 1;
+    }
+    std::cout<<"PASS: two explicit shared endpoint sessions with master gain/mute and fresh controls\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string_view(argv[1]) == "--output-controls") return OutputControlsDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--device") return Device(48000);
     if (argc == 2 && std::string_view(argv[1]) == "--device-44100") return Device(44100);
     if (argc == 2 && std::string_view(argv[1]) == "--continuous") return Continuous();
@@ -337,7 +408,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--live-reflection") return LiveReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--room-reverb") return LiveRoomReverbDevice();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb]\n"; return 2; }
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb|--output-controls]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }
