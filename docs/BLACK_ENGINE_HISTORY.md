@@ -491,3 +491,17 @@ CPU-only Windows 2/2 audio CTests. Real Windows occlusion smoke completed
 52,896 frames, 7 blocked/6 clear positions, 14 commands applied/0 rejected
 and queue drain. No acoustic capture, full scene geometry, reflection,
 reverberation or GPU claim. Next: first-reflection path and delay reference.
+
+## Black Echo first-order reflection reference (2026-12-30)
+
+Prior spatial 1b30892 passed 11/11 hosted workflows (Windows 91/91).
+Published Doppler and occlusion through bc9cbdd and started separate CI.
+Added finite planar image-source paths with material transmission over
+both legs, earliest eight arrivals, excess delay capped at 250 ms,
+fractional streaming wet delay and independent band filtering.
+10,296 CPU checks, strict GCC exception-disabled, ASan/UBSan, TSan and
+both Windows 2/2 CTests passed. Actual shared endpoint accepted/drained
+36,000 frames of a geometry-derived diagnostic PCM clip, two path delays
+64.3825 and 110.933 ms. No native scene integration, live voice reflection
+routing or measured acoustic quality yet. Next: per-voice reflection
+history, safe tap transitions and tail lifetime.

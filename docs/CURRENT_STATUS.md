@@ -1,5 +1,14 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - Black Echo first-reflection reference
+
+Finite planar image-source paths support up to eight earliest arrivals,
+material loss along both legs, directional panning and fractional wet-only
+delay through 250 ms. 10,296 CPU checks and native/portable Windows CTests
+passed; geometry-derived diagnostic playback drained 36,000 frames with
+two echoes delayed 64.3825 and 110.933 ms. Live per-voice echo rendering and
+scene binding remain next. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 30 December 2026 - Black Echo direct-path acoustics
 
 Finite listener-emitter segment clipping against up to 4,096 authored

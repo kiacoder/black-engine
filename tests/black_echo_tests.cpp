@@ -762,6 +762,139 @@ void HighBandFilter() {
     CHECK(receipt.applied==1&&receipt.rejected==0&&mixer.Render(out));
     CHECK(std::abs(out[0]-.5*std::sqrt(.5))<1e-7);
 }
+
+void ReflectionGeometry() {
+    PreparedSpatialListenerV1 listener;
+    SpatialListenerV1 pose;
+    SpatialEmitterV1 emitter;emitter.position={2,0,0};emitter.nearDistance=20;emitter.farDistance=100;
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    AcousticReflectorV1 wall{{-10,-2,-3},{10,2,-3},.5f,.8f};
+    std::array<AcousticReflectorV1,1> surfaces{wall};
+    ReflectionEvaluationV1 value;
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==1&&value.eligibleCount==1);
+    const auto path=value.paths[0];
+    const double length=2*std::sqrt(10.0),delay=(length-2)/343;
+    CHECK((path.bounce==std::array<double,3>{1,0,-3}));
+    CHECK(std::abs(path.travelMetres-length)<1e-12&&std::abs(path.tap.delaySeconds-delay)<1e-12);
+    CHECK(std::abs(path.tap.leftGain-.5*std::sqrt(.475))<1e-7&&
+          std::abs(path.tap.rightGain-.5*std::sqrt(.525))<1e-7&&path.tap.highFrequencyGain==.8f);
+    // Loss on only the first leg; reflection energy uses total travel and
+    // both actual acoustic segments, not the direct line.
+    AcousticOccluderV1 obstruction{{0,-1,-2},{1,1,-1},6,12};
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,
+          std::span<const AcousticOccluderV1>(&obstruction,1),value)&&value.count==1);
+    const double thickness=std::sqrt(10.0)/3;
+    CHECK(std::abs(value.paths[0].tap.leftGain-path.tap.leftGain*std::pow(10.,-6*thickness/20))<1e-7);
+    CHECK(std::abs(value.paths[0].tap.highFrequencyGain-.8*std::pow(10.,-12*thickness/20))<1e-7);
+    // Same geometry reversed has identical path delay and reflected energy.
+    pose.position=emitter.position;emitter.position={};CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==1);
+    CHECK(value.paths[0].tap.delaySeconds==path.tap.delaySeconds&&value.paths[0].tap.leftGain==path.tap.rightGain);
+    pose.position={};emitter.position={2,0,0};CHECK(PrepareSpatialListenerV1(pose,listener));
+    surfaces[0]={{2,-2,-3},{10,2,-3},.5f,.8f}; // finite reflector misses bounce
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==0);
+    surfaces[0]={{1,-2,-3},{1,2,3},.5f,1}; // opposite sides
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==0);
+    surfaces[0]={{0,-2,-3},{0,2,3},.5f,1}; // listener lies on plane
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==0);
+    surfaces[0]=wall;emitter.farDistance=5;emitter.nearDistance=1;
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==0);
+    emitter.farDistance=500;emitter.nearDistance=20;
+    surfaces[0]={{-10,-2,-100},{10,2,-100},.5f,1}; // delay beyond 250 ms budget
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==0);
+    // Sort nearest valid paths; equal-length candidates preserve input order.
+    std::array<AcousticReflectorV1,12> many{};
+    for(std::size_t i=0;i<many.size();++i) {
+        const float z=-float(12-i);many[i]={{-10,-2,z},{10,2,z},.5f,1};
+    }
+    many[9]=many[10];
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,many,{},value)&&
+          value.count==kMaxReflectionTapsV1&&value.eligibleCount==many.size());
+    CHECK(value.paths[0].surfaceIndex==11&&value.paths[1].surfaceIndex==9&&value.paths[2].surfaceIndex==10);
+    for(std::size_t i=1;i<value.count;++i) CHECK(value.paths[i-1].travelMetres<=value.paths[i].travelMetres);
+    const auto kept=value;
+    surfaces[0]=wall;surfaces[0].maximum.z=-2;
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==kept.count);
+    surfaces[0]=wall;surfaces[0].maximum.x=surfaces[0].minimum.x;
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==kept.count);
+    surfaces[0]=wall;surfaces[0].reflectivity=2;
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==kept.count);
+    surfaces[0]=wall;surfaces[0].highFrequencyGain=std::numeric_limits<float>::quiet_NaN();
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==kept.count);
+    std::array<AcousticReflectorV1,kMaxReflectionSurfacesV1+1> excess{};
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,excess,{},value)&&value.count==kept.count);
+    surfaces[0]=wall;obstruction.broadLossDbPerMetre=-1;
+    CHECK(!EvaluateFirstReflectionsV1(listener,emitter,surfaces,
+          std::span<const AcousticOccluderV1>(&obstruction,1),value)&&value.count==kept.count);
+    // A real generated reflection tap feeds the streaming delay renderer.
+    CHECK(EvaluateFirstReflectionsV1(listener,emitter,surfaces,{},value)&&value.count==1);
+    ReflectionDelayV1 render;
+    std::array<float,kRate/4+2> history{};
+    CHECK(render.Prepare(kRate,history));
+    auto tap=value.paths[0].tap;tap.highFrequencyGain=1;
+    CHECK(render.SetTaps(std::span<const ReflectionTapV1>(&tap,1)));
+    std::array<float,1024> impulse{};impulse[0]=1;
+    std::array<float,2048> wet{};
+    CHECK(render.Render(impulse,wet));
+    const double frame=delay*kRate;const auto whole=static_cast<std::size_t>(frame);
+    const double frac=frame-double(whole);
+    for(std::size_t i=0;i<impulse.size();++i) {
+        const double weight=i==whole ? 1-frac : (i==whole+1 ? frac : 0);
+        CHECK(std::abs(wet[2*i]-weight*tap.leftGain)<1e-7&&
+              std::abs(wet[2*i+1]-weight*tap.rightGain)<1e-7);
+    }
+}
+
+void ReflectionDelayStreaming() {
+    ReflectionDelayV1 delay,split;
+    CHECK(ReflectionDelayV1::RequiredHistoryFrames(0)==0);
+    CHECK(ReflectionDelayV1::RequiredHistoryFrames(192000)==48002);
+    CHECK(ReflectionDelayV1::RequiredHistoryFrames(8001)==2003);
+    std::array<float,2002> a{},b{};
+    CHECK(!delay.Prepare(7999,a)&&!delay.Prepare(8001,a));
+    CHECK(delay.Prepare(8000,a)&&split.Prepare(8000,b));
+    std::array<ReflectionTapV1,2> taps{{{2.5/8000,.5f,.25f,1},{5.0/8000,0,.5f,1}}};
+    CHECK(delay.SetTaps(taps)&&split.SetTaps(taps));
+    std::array<float,8> impulse{1,0,0,0,0,0,0,0};
+    std::array<float,16> wet{};
+    CHECK(delay.Render(impulse,wet));
+    CHECK((wet==std::array<float,16>{0,0,0,0,.25f,.125f,.25f,.125f,0,0,0,.5f,0,0,0,0}));
+    // Compare wrap and partition on 4,096 frames, more than two ring lengths.
+    CHECK(delay.Prepare(8000,a)&&split.Prepare(8000,b));
+    taps[0]={.25,.25f,.5f,.1f};taps[1]={.12525,.5f,.25f,1};
+    CHECK(delay.SetTaps(taps)&&split.SetTaps(taps));
+    std::array<float,4096> input{};
+    for(std::size_t i=0;i<input.size();++i) input[i]=float(int(i%17)-8)/8;
+    std::array<float,8192> full{},parts{};
+    CHECK(delay.Render(input,full));
+    CHECK(split.Render(std::span<const float>(input).first(13),std::span<float>(parts).first(26)));
+    CHECK(split.Render(std::span<const float>(input).subspan(13,2001),std::span<float>(parts).subspan(26,4002)));
+    CHECK(split.Render(std::span<const float>(input).subspan(2014),std::span<float>(parts).subspan(4028)));
+    CHECK(full==parts);
+    // Invalid block is transactional, next valid sample remains in lockstep.
+    std::array<float,2> invalid{0,std::numeric_limits<float>::quiet_NaN()};
+    std::array<float,4> untouched{7,7,7,7};
+    CHECK(!delay.Render(invalid,untouched)&&untouched[0]==7&&untouched[3]==7);
+    CHECK(!delay.Render(impulse,std::span<float>(a).first(16)));
+    CHECK(!delay.Render(std::span<const float>(a).first(8),wet));
+    CHECK(!delay.Render(std::span<const float>(wet).first(8),wet));
+    auto bad=taps;bad[0].delaySeconds=.251;CHECK(!delay.SetTaps(bad));
+    bad=taps;bad[1].highFrequencyGain=-1;CHECK(!delay.SetTaps(bad));
+    bad=taps;bad[0].leftGain=std::numeric_limits<float>::infinity();CHECK(!delay.SetTaps(bad));
+    CHECK(delay.Render(impulse,wet));
+    std::array<float,16> expected{};
+    CHECK(split.Render(impulse,expected)&&wet==expected);
+    CHECK(delay.SetTaps({})&&delay.Render(impulse,wet));
+    CHECK(std::all_of(wet.begin(),wet.end(),[](float v){return v==0;}));
+    CHECK(delay.Prepare(8000,a));
+    // Max delay at ring wrap: one impulse exactly at sample 2000.
+    ReflectionTapV1 last{.25,1,1,1};
+    CHECK(delay.SetTaps(std::span<const ReflectionTapV1>(&last,1)));
+    input.fill(0);input[0]=1;
+    CHECK(delay.Render(input,full));
+    for(std::size_t i=0;i<input.size();++i)
+        CHECK(full[2*i]==(i==2000?1:0)&&full[2*i+1]==full[2*i]);
+}
 } // namespace
 
 int main() {
@@ -778,6 +911,8 @@ int main() {
     DopplerReference();
     AcousticDirectPath();
     HighBandFilter();
+    ReflectionGeometry();
+    ReflectionDelayStreaming();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

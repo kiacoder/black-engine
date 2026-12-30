@@ -226,11 +226,51 @@ Opt-in .\build\Release\black_echo_wasapi_tests.exe --occlusion exercised
 This proves stream completion and parameter delivery, not acoustic capture,
 subjective quality, or native Scene integration.
 
+## First-order specular reflection and delay reference (30 December 2026)
+
+EvaluateFirstReflectionsV1 uses a bounded image-source construction over
+up to 256 finite axis-aligned planar rectangles. Source and listener must
+be on the same side, the bounce point must lie in the authored rectangle,
+and the total path must be in audible range. Both finite reflection legs
+use the same box transmission/extra-high-band loss as direct occlusion.
+Per-surface amplitude reflectivity and high-band loss multiply material
+transmission; distance attenuation uses the whole path and equal-power
+panning uses the direction of the bounce point. Arrival delay is excess
+travel distance relative to the direct arrival, divided by 343 m/s.
+Return up to eight earliest audible paths within 250 ms excess delay,
+stable by input order for ties, with an explicit eligible count. Invalid
+surface/material inputs fail transactionally; no dynamic BVH or mesh
+extraction, diffraction, multiple bounces or reflected-path Doppler.
+
+ReflectionDelayV1 is a standalone streaming mono-to-stereo wet-only delay
+reference with caller-owned history (ceil(rate/4)+2 floats; 12,002 at 48 kHz).
+Fractional taps use linear interpolation and independent high-band states;
+mix saturates once after adding all taps. Prepare clears history; SetTaps
+validates/replaces the entire bounded set and resets filter state. A block
+is at most 4,096 frames, invalid samples and overlapping storage reject
+before any mutation, and no allocation occurs inside processing. Live
+per-voice reflections, delay/gain crossfades and tail lifetime handling
+are not yet integrated with MixerV1. The direct signal must be mixed by
+the caller; no room reverberation or full acoustic simulation.
+
+Strict GCC exception-disabled, ASan/UBSan and TSan passed 10,296 synthetic
+checks, including exact specular points and travel times, both-leg material
+loss, finite-surface rejection, sorted path capacity, geometry-driven
+fractional impulse response, exact 250 ms ring wrap, partition parity and
+invalid-state preservation. Native and CPU-only Windows each passed
+2/2 CTests including the 10 WASAPI contract checks. The opt-in
+.\build\Release\black_echo_wasapi_tests.exe --reflection diagnostic rendered
+a short geometry-derived stereo PCM clip through the wet delay reference
+and played it on an actual shared Windows endpoint: 36,000 frames
+submitted/drained, two path delays 64.3825 and 110.933 ms with nonzero
+wet energy 0.25554 (sum of squared samples). This verifies reference
+processing and playback, not live reflection integration or listening quality.
+
 ## Status
 
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,
-parameter smoothing, Doppler and CPU geometry-proxy direct-path occlusion
-are implemented. Automatic device recovery, asset decoding/streaming,
-anti-aliased conversion, scene integration, Linux/browser device output,
-HRTF, acoustic reflections, room reverberation and GPU propagation remain
-separate milestones.
+parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion and
+standalone first-reflection geometry/delay are implemented. Automatic device
+recovery, asset decoding/streaming, anti-aliased conversion, live voice
+reflection integration, scene integration, Linux/browser device output,
+HRTF, room reverberation and GPU propagation remain separate milestones.

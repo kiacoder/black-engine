@@ -198,6 +198,55 @@ int SpatialDevice(bool acoustic=false) {
                             "PASS: moving mono emitter, positional voice controls, real shared output\n");
     return 0;
 }
+
+// Opt-in: geometry-derived wet-only streaming delay rendered into a bounded
+// diagnostic PCM clip, then played through the actual shared endpoint.
+// This is not yet a live per-voice reflection path or acoustic capture.
+int ReflectionDevice() {
+    constexpr std::uint32_t rate=48000;
+    constexpr std::size_t frames=rate*3/4,pulse=rate/100;
+    PreparedSpatialListenerV1 listener;
+    SpatialEmitterV1 emitter;
+    emitter.position={2,0,0};emitter.nearDistance=50;emitter.farDistance=100;
+    const std::array<AcousticReflectorV1,2> walls{{
+        {{-8,-2,-12},{8,2,-12},.8f,.8f},
+        {{-8,-2,20},{8,2,20},.6f,.5f}}};
+    ReflectionEvaluationV1 paths;
+    if(!PrepareSpatialListenerV1({},listener)||
+       !EvaluateFirstReflectionsV1(listener,emitter,walls,{},paths)||paths.count!=2) return 1;
+    std::array<ReflectionTapV1,2> taps{paths.paths[0].tap,paths.paths[1].tap};
+    std::vector<float> input(frames),output(2*frames),history(ReflectionDelayV1::RequiredHistoryFrames(rate));
+    for(std::size_t i=0;i<pulse;++i) {
+        const double env=std::sin(std::numbers::pi_v<double>*double(i)/double(pulse-1));
+        input[rate/20+i]=static_cast<float>(.06*env*env*std::sin(2*std::numbers::pi_v<double>*880*double(i)/rate));
+    }
+    ReflectionDelayV1 delay;
+    if(!delay.Prepare(rate,history)||!delay.SetTaps(taps)) return 1;
+    for(std::size_t offset=0;offset<frames;) {
+        const auto count=std::min(kMaxBlockFramesV1,frames-offset);
+        if(!delay.Render(std::span<const float>(input).subspan(offset,count),
+                         std::span<float>(output).subspan(2*offset,2*count))) return 1;
+        offset+=count;
+    }
+    double wetEnergy=0;
+    for(float sample:output) wetEnergy+=double(sample)*sample;
+    if(!(wetEnergy>0)) return 1;
+    for(std::size_t i=0;i<frames;++i) {
+        output[2*i]+=input[i]*.5f;output[2*i+1]+=input[i]*.5f;
+    }
+    MixerV1 mixer;VoiceHandleV1 voice;
+    if(!mixer.Prepare(rate,1)||!mixer.Start({output,rate,PcmChannelsV1::Stereo},{},voice)) return 1;
+    const auto result=PlayWasapiV1(mixer,frames);
+    std::cout << "reflection stage=" << WasapiStageNameV1(result.stage)
+              << " frames=" << result.submittedFrames << " paths=" << paths.count
+              << " delays_ms=" << taps[0].delaySeconds*1000 << '/' << taps[1].delaySeconds*1000
+              << " wet_energy=" << wetEnergy << " drained=" << result.drained << '\n';
+    if(result.endpointUnavailable) return 77;
+    if(!result||!result.drained||result.mixedFrames!=frames||result.submittedFrames!=frames||mixer.IsActive(voice))
+        return 1;
+    std::cout << "PASS: geometry-derived reflection PCM accepted and drained by real shared output\n";
+    return 0;
+}
 } // namespace
 
 int main(int argc, char** argv) {
@@ -206,7 +255,8 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--continuous") return Continuous();
     if (argc == 2 && std::string_view(argv[1]) == "--spatial") return SpatialDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--occlusion") return SpatialDevice(true);
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion]\n"; return 2; }
+    if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

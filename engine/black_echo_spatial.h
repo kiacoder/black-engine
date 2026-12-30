@@ -52,6 +52,37 @@ struct AcousticEvaluationV1 {
     float highFrequencyGain=1;
 };
 
+// First-order specular reflection proxies: one equal min/max coordinate
+// defines a two-sided finite planar rectangle, the other two have positive
+// extent. Gains are amplitude coefficients, not power.
+inline constexpr std::size_t kMaxReflectionSurfacesV1=256;
+inline constexpr std::size_t kMaxReflectionTapsV1=8;
+inline constexpr double kMaxReflectionDelaySecondsV1=0.25;
+struct AcousticReflectorV1 {
+    math::Vec3 minimum{}, maximum{};
+    float reflectivity=0.5f; // [0,1] broadband amplitude
+    float highFrequencyGain=1.0f; // [0,1] relative high-band gain
+};
+
+struct ReflectionTapV1 {
+    double delaySeconds=0; // excess delay relative to direct arrival
+    float leftGain=0,rightGain=0;
+    float highFrequencyGain=1;
+};
+
+struct ReflectionPathV1 {
+    std::array<double,3> bounce{};
+    double travelMetres=0;
+    std::uint32_t surfaceIndex=0;
+    ReflectionTapV1 tap{};
+};
+
+struct ReflectionEvaluationV1 {
+    std::array<ReflectionPathV1,kMaxReflectionTapsV1> paths{};
+    std::size_t count=0; // earliest paths, ties in input order
+    std::size_t eligibleCount=0; // includes valid audible paths beyond tap capacity
+};
+
 class PreparedSpatialListenerV1 {
 public:
     [[nodiscard]] explicit operator bool() const noexcept { return valid_; }
@@ -65,6 +96,10 @@ private:
                                          SpatialEvaluationV1&) noexcept;
     friend bool EvaluateAcousticEmitterV1(const PreparedSpatialListenerV1&,SpatialEmitterV1,
                                           std::span<const AcousticOccluderV1>,AcousticEvaluationV1&) noexcept;
+    friend bool EvaluateFirstReflectionsV1(const PreparedSpatialListenerV1&,SpatialEmitterV1,
+                                            std::span<const AcousticReflectorV1>,
+                                            std::span<const AcousticOccluderV1>,
+                                            ReflectionEvaluationV1&) noexcept;
 };
 
 // Prepare once per listener update. Non-unit forward/up are accepted;
@@ -89,5 +124,39 @@ private:
                                              SpatialEmitterV1 emitter,
                                              std::span<const AcousticOccluderV1> occluders,
                                              AcousticEvaluationV1& output) noexcept;
+
+// Game-side image-source query with both finite legs tested for transmission.
+// Reflectors and occluders are immutable during the call. Excess delay is
+// bounded to 250 ms; paths outside audible range are omitted. No diffraction,
+// multi-bounce, moving-path Doppler or automatic mesh extraction.
+[[nodiscard]] bool EvaluateFirstReflectionsV1(const PreparedSpatialListenerV1& listener,
+    SpatialEmitterV1 emitter,std::span<const AcousticReflectorV1> surfaces,
+    std::span<const AcousticOccluderV1> occluders,ReflectionEvaluationV1& output) noexcept;
+
+// Standalone wet-only mono-to-stereo streaming delay reference. Caller owns
+// the mutable history exclusively; no allocation in Prepare or Render.
+// Replacing taps is immediate and resets their filter state (not smoothed).
+// Does not yet automatically attach to individual MixerV1 voices.
+class ReflectionDelayV1 final {
+public:
+    ReflectionDelayV1()=default;
+    ReflectionDelayV1(const ReflectionDelayV1&)=delete;
+    ReflectionDelayV1& operator=(const ReflectionDelayV1&)=delete;
+    ReflectionDelayV1(ReflectionDelayV1&&)=delete;
+    ReflectionDelayV1& operator=(ReflectionDelayV1&&)=delete;
+    [[nodiscard]] static std::size_t RequiredHistoryFrames(std::uint32_t sampleRate) noexcept;
+    [[nodiscard]] bool Prepare(std::uint32_t sampleRate,std::span<float> history) noexcept;
+    [[nodiscard]] bool SetTaps(std::span<const ReflectionTapV1> taps) noexcept;
+    // Overwrites stereo output; dry input is not mixed. Invalid blocks,
+    // aliases and invalid input samples leave state/output unchanged.
+    [[nodiscard]] bool Render(std::span<const float> mono,std::span<float> stereo) noexcept;
+private:
+    struct TapState { double frames=0,low=0; float left=0,right=0,high=1; };
+    std::array<TapState,kMaxReflectionTapsV1> taps_{};
+    std::span<float> history_{};
+    std::uint32_t sampleRate_=0;
+    std::size_t write_=0,count_=0;
+    double alpha_=0;
+};
 
 } // namespace black::echo
