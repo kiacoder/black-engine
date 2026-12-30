@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - frame graph declaration name index
+
+Adaptive exact name indexes improve large resource/pass registration while preserving small-graph linear checks, stable handle order and copy/move/clear semantics. Final Windows CPU-only, strict GCC and ASan/UBSan passed. Eight graphs with 4,096 resources and 4,096 passes each: median 163.681 to 5.91329 ms, seven alternating pairs. [Evidence and limits](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - repeated glTF static primitive material cache
 
 Immutable per-import material reuse eliminates repeated texture decoding for instances of the same primitive, with per-instance geometry, transforms and logical budgets unchanged. Five Windows and five GCC tests, scoped ASan/UBSan passed. 64 repeated textured instances, median 811.796 to 13.3737 ms, seven byte-identical A/B pairs. [Evidence and limits](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); hosted qualification pending.

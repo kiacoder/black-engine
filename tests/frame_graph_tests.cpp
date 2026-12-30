@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -190,6 +191,53 @@ int main() {
 
     check(!repeatedWrite.AddPass("clear", {}).operator bool(),
           "duplicate pass names are rejected");
+
+    // Exercise both linear and indexed declaration paths, independent name
+    // namespaces, handle order, copy/move cache coherence, and clear/reuse.
+    black::FrameGraph indexedNames;
+    for(unsigned i=0;i<96;++i) {
+        const auto name="indexed-name-"+std::to_string(i);
+        const auto namedResource=indexedNames.CreateResource(name,Texture());
+        const auto namedPass=indexedNames.AddPass(name,{});
+        check(namedResource&&namedPass&&namedResource.index==i&&namedPass.index==i,
+              "indexed names preserve independent namespaces and declaration handles");
+        check(!indexedNames.CreateResource(name,Texture())&&!indexedNames.AddPass(name,{}),
+              "duplicates rejected before and after index construction");
+    }
+    check(indexedNames.ResourceCount()==96&&indexedNames.PassCount()==96&&
+          indexedNames.Compile(compiled,error)&&compiled.executionOrder.size()==96&&
+          compiled.passNames.front()=="indexed-name-0"&&compiled.passNames.back()=="indexed-name-95",
+          "large name index preserves compiled declaration order");
+    auto indexedCopy=indexedNames;
+    check(indexedCopy.SameSchedule(indexedNames)&&
+          !indexedCopy.CreateResource("indexed-name-0",Texture())&&
+          !indexedCopy.AddPass("indexed-name-95",{}),
+          "copied indexes recognize original names");
+    check(indexedCopy.CreateResource("copy-only",Texture()).index==96&&
+          indexedCopy.AddPass("copy-only",{}).index==96&&indexedNames.PassCount()==96,
+          "copied indexes are independent");
+    black::FrameGraph assignedNames;
+    assignedNames=indexedNames;
+    check(assignedNames.SameSchedule(indexedNames)&&
+          !assignedNames.CreateResource("indexed-name-32",Texture())&&
+          !assignedNames.AddPass("indexed-name-32",{}),
+          "copy assignment preserves large graph name checks");
+    auto movedNames=std::move(assignedNames);
+    check(movedNames.SameSchedule(indexedNames)&&assignedNames.PassCount()==0&&
+          assignedNames.ResourceCount()==0&&assignedNames.AddPass("indexed-name-0",{}).index==0,
+          "move leaves source reusable with no stale names");
+    assignedNames=std::move(movedNames);
+    check(assignedNames.SameSchedule(indexedNames)&&movedNames.PassCount()==0&&
+          !assignedNames.AddPass("indexed-name-1",{}),
+          "move assignment replaces indices and releases source");
+    assignedNames.Clear();
+    check(assignedNames.PassCount()==0&&assignedNames.ResourceCount()==0&&
+          assignedNames.CreateResource("indexed-name-0",Texture()).index==0&&
+          assignedNames.AddPass("indexed-name-0",{}).index==0,
+          "clear resets indexed names and handles");
+    check(assignedNames.CreateResource("Indexed-name-0",Texture()).index==1&&
+          assignedNames.AddPass("Indexed-name-0",{}).index==1,
+          "name comparison stays exact and case sensitive");
 
     auto incompatibleDesc = Texture();
     incompatibleDesc.texture.usage = static_cast<std::uint16_t>(black::rhi::TextureUsage::RenderTarget);

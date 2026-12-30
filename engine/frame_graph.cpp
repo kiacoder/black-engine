@@ -53,24 +53,66 @@ bool ValidDesc(const FrameGraphResourceDesc& desc) noexcept {
                                   SupportsUsage(desc.texture, desc.initialUsage)));
 }
 
+// Keep the common small frame graph free of per-name hash allocations. At
+// the threshold, build the owning index transactionally. A failed vector
+// append rolls back an already inserted name; records remain the authority.
+template<class Record>
+bool AppendNamed(std::vector<Record>& records,std::unique_ptr<std::unordered_set<std::string>>& names,Record record) {
+    constexpr std::size_t threshold=32;
+    if(records.size()>=UINT32_MAX) return false;
+    if(records.size()<threshold) {
+        for(const auto& existing:records) if(existing.name==record.name) return false;
+        records.push_back(std::move(record));
+        return true;
+    }
+    if(!names) {
+        // A rejected declaration at the boundary need not build an index.
+        for(const auto& existing:records) if(existing.name==record.name) return false;
+        auto next=std::make_unique<std::unordered_set<std::string>>();
+        next->reserve(records.size()+1);
+        for(const auto& existing:records) next->insert(existing.name);
+        if(!next->insert(record.name).second)return false;
+        records.push_back(std::move(record));
+        names=std::move(next);
+        return true;
+    }
+    const auto [it,inserted]=names->insert(record.name);
+    if(!inserted)return false;
+    try {
+        records.push_back(std::move(record));
+    } catch(...) {
+        names->erase(it);
+        throw;
+    }
+    return true;
+}
+
 } // namespace
+
+FrameGraph::FrameGraph(const FrameGraph& other)
+    : resources_(other.resources_),passes_(other.passes_),
+      resourceNames_(other.resourceNames_?std::make_unique<std::unordered_set<std::string>>(*other.resourceNames_):nullptr),
+      passNames_(other.passNames_?std::make_unique<std::unordered_set<std::string>>(*other.passNames_):nullptr) {}
+
+void FrameGraph::Swap(FrameGraph& other) noexcept {
+    resources_.swap(other.resources_);
+    passes_.swap(other.passes_);
+    resourceNames_.swap(other.resourceNames_);
+    passNames_.swap(other.passNames_);
+}
 
 FrameGraphResource FrameGraph::CreateResource(std::string name, const FrameGraphResourceDesc& desc) {
     if (name.empty() || !ValidDesc(desc)) return {};
-    for (const auto& resource : resources_) if (resource.name == name) return {};
-    const auto index = static_cast<std::uint32_t>(resources_.size());
-    resources_.push_back({std::move(name), desc});
-    return {index};
+    if(!AppendNamed(resources_,resourceNames_,ResourceRecord{std::move(name),desc}))return {};
+    return {static_cast<std::uint32_t>(resources_.size()-1)};
 }
 
 FrameGraphPass FrameGraph::AddPass(std::string name, std::vector<FrameGraphUse> uses,
                                    std::vector<FrameGraphPass> dependsOn, FrameGraphPassMode mode) {
     if (name.empty() || (mode != FrameGraphPassMode::Required &&
         mode != FrameGraphPassMode::OptionalEnabled && mode != FrameGraphPassMode::OptionalDisabled)) return {};
-    for (const auto& pass : passes_) if (pass.name == name) return {};
-    const auto index = static_cast<std::uint32_t>(passes_.size());
-    passes_.push_back({std::move(name), std::move(uses), std::move(dependsOn), mode});
-    return {index};
+    if(!AppendNamed(passes_,passNames_,PassRecord{std::move(name),std::move(uses),std::move(dependsOn),mode}))return {};
+    return {static_cast<std::uint32_t>(passes_.size()-1)};
 }
 
 bool FrameGraph::SetOptionalPassEnabled(FrameGraphPass pass, bool enabled) noexcept {
@@ -500,6 +542,8 @@ bool FrameGraphExecution::Complete(std::string& error) const {
 void FrameGraph::Clear() noexcept {
     resources_.clear();
     passes_.clear();
+    resourceNames_.reset();
+    passNames_.reset();
 }
 
 } // namespace black

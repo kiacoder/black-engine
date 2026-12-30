@@ -10,7 +10,9 @@ namespace black::rhi { class IDevice; }
 
 #include <cstdint>
 #include <chrono>
+#include <memory>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace black {
@@ -133,6 +135,10 @@ private:
 
 class FrameGraph {
 public:
+    FrameGraph() = default;
+    FrameGraph(const FrameGraph& other);
+    FrameGraph(FrameGraph&& other) noexcept { Swap(other); }
+    FrameGraph& operator=(FrameGraph other) noexcept { Swap(other); return *this; }
     FrameGraphResource CreateResource(std::string name, const FrameGraphResourceDesc& desc);
     FrameGraphPass AddPass(std::string name, std::vector<FrameGraphUse> uses,
                            std::vector<FrameGraphPass> dependsOn = {},
@@ -153,8 +159,13 @@ private:
         std::vector<FrameGraphPass> dependsOn;
         FrameGraphPassMode mode = FrameGraphPassMode::Required;
     };
+    void Swap(FrameGraph& other) noexcept;
     std::vector<ResourceRecord> resources_;
     std::vector<PassRecord> passes_;
+    // Large schedules use exact owning name indexes; small schedules retain
+    // the allocation-free linear check. Handles remain declaration ordered.
+    std::unique_ptr<std::unordered_set<std::string>> resourceNames_;
+    std::unique_ptr<std::unordered_set<std::string>> passNames_;
 };
 
 // BEP-002: CPU-only bounded schedule cache. No GPU handles.
