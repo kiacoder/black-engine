@@ -1,5 +1,9 @@
 # Black Engine — known failures, caveats and unverified areas
 
+## Current terrain and vegetation investigation (2026-12-30)
+
+- GitHub #8: synthetic native opaque PBR cluster parity, ordinary alpha-cutout and separate actual legacy GPU atlas sloping-terrain fixtures passed D3D12/Vulkan; no native streamed or alpha-clustered PBR claim. Matched historical v0.47 scene replay remains pending, so the investigation remains open. [Evidence and commands](../research/BLACK_MESH_FINDINGS.md).
+
 ## Current editor and project scope (2026-12-29)
 
 - APP-OUTLINE-20261229-01 (medium, scoped repair verified): source-union silhouette now survives depth rejection without interior fragments. Published at 8874d8a; controlled irregular fixture passed CPU, native D3D12/Vulkan and WARP, with all 6/6 triggered hosted workflows green. The user's exact rock/camera was not replayed; broader physical interaction remains unqualified. The [public issue register](PUBLIC_ISSUES.md) is the current issue index.

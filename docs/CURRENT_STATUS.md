@@ -1,5 +1,9 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - terrain and foliage path qualification
+
+Native opaque lossless cluster and ordinary alpha-cutout fixtures passed on D3D12/Vulkan; actual legacy sloping GPU-atlas all-base/mixed/far CPU selection and strict near image/depth matched both APIs. The historical production-scene discrepancy remains open pending matched replay; see [Black-Mesh evidence](../research/BLACK_MESH_FINDINGS.md).
+
 ## 30 December 2026 - selection contour repair
 
 Editor outline boundaries are derived from the projected source union before

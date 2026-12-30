@@ -4,26 +4,26 @@
 
 This snapshot counts the exact staged publication tree including this README/measurement refresh, engine, apps, tests, tooling, documentation, wiki, research and model/evidence files. Each tracked Git blob is counted by path. No untracked game, local build, download, cache or Git history is counted. Repeat the script below on the publication commit.
 
-**577,130 physical tracked text lines**, **339,175 code/test/tool lines**, **43,802 Markdown lines**, **2,962 tracked files**, and **126,028,667 tracked bytes (126.03 MB, 120.19 MiB)**. The line count includes comments, blank lines, serialized fixtures and repeated tracked paths; it is **not** a count of handwritten code or logically unique implementation lines. Binary files are counted as files/bytes, never as lines.
+**578,537 physical tracked text lines**, **339,991 code/test/tool lines**, **44,393 Markdown lines**, **2,964 tracked files**, and **126,137,719 tracked bytes (126.14 MB, 120.29 MiB)**. The line count includes comments, blank lines, serialized fixtures and repeated tracked paths; it is **not** a count of handwritten code or logically unique implementation lines. Binary files are counted as files/bytes, never as lines.
 
-The current tree contains 2,547 text files and 415 binary/non-UTF-8 files. The code subtotal excludes the generated-shader directory, named vendor directories and asset-fixture text. It is an explicit path/extension classification, not a proof of individual authorship.
+The current tree contains 2,549 text files and 415 binary/non-UTF-8 files. The code subtotal excludes the generated-shader directory, named vendor directories and asset-fixture text. It is an explicit path/extension classification, not a proof of individual authorship.
 
 | Mutually exclusive tracked category | Files | Physical lines |
 | --- | ---: | ---: |
 | Native runtime/app C/C++ and Win32 resources — engine/apps, excluding vendor/generated | 379 | 155,557 |
 | Native GLSL/HLSL shader source — engine/apps, excluding generated | 250 | 54,656 |
-| Other project code, tests, tooling and CMake (excluding asset fixtures) | 839 | 128,962 |
-| **Project engineering code subtotal** | **1,468** | **339,175** |
-| Markdown, excluding vendor directories | 692 | 43,537 |
+| Other project code, tests, tooling and CMake (excluding asset fixtures) | 839 | 129,778 |
+| **Project engineering code subtotal** | **1,468** | **339,991** |
+| Markdown, excluding vendor directories | 694 | 44,128 |
 | Tracked generated shader text and metadata | 98 | 27,851 |
 | Vendored text under engine/third_party and engine/alembic_vendor | 11 | 39,939 |
 | Other text in tests/assets (fixtures, generation scripts, etc.) | 143 | 24,526 |
 | Other tracked text — JSON, model data, benchmark data, configuration, etc. | 135 | 102,102 |
-| **Total tracked text** | **2,547** | **577,130** |
+| **Total tracked text** | **2,549** | **578,537** |
 | Binary/non-UTF-8 paths | 415 | n/a |
-| **Complete tracked tree** | **2,962** | **577,130** |
+| **Complete tracked tree** | **2,964** | **578,537** |
 
-Of the engineering code subtotal, 210,213 lines are native runtime/app resources and shader source; 329,143 of the 339,175 code/test/tool lines are nonblank, still including comments. Including vendor Markdown files, there are **697 Markdown files / 43,802 physical lines**. The aggregate table keeps vendor Markdown in the vendor category so it is counted only once.
+Of the engineering code subtotal, 210,213 lines are native runtime/app resources and shader source; 329,941 of the 339,991 code/test/tool lines are nonblank, still including comments. Including vendor Markdown files, there are **699 Markdown files / 44,393 physical lines**. The aggregate table keeps vendor Markdown in the vendor category so it is counted only once.
 
 ### Text lines and tracked bytes by repository area
 
@@ -36,13 +36,13 @@ Of the engineering code subtotal, 210,213 lines are native runtime/app resources
 | benchmarks/ | 1 | 49,411 | 1,039,818 |
 | cmake/ | 12 | 820 | 52,200 |
 | design/ | 3 | 122 | 161,867 |
-| docs/ | 641 | 55,991 | 16,486,258 |
+| docs/ | 642 | 56,514 | 16,540,799 |
 | engine/ | 911 | 257,681 | 27,781,051 |
-| research/ | 102 | 19,322 | 63,348,401 |
-| tests/ | 567 | 105,204 | 10,414,429 |
+| research/ | 102 | 19,339 | 63,352,697 |
+| tests/ | 567 | 106,020 | 10,459,965 |
 | tools/ | 494 | 56,106 | 3,399,580 |
-| wiki/ | 115 | 7,674 | 1,189,747 |
-| **Total** | **2,962** | **577,130** | **126,028,667** |
+| wiki/ | 116 | 7,725 | 1,194,426 |
+| **Total** | **2,964** | **578,537** | **126,137,719** |
 
 Directory totals include mixed text and binary bytes. Benchmark model data is not engine code. The source checkout alone does not include the full redistributed Project Horizon demo world. The previous December 25 measurement was 536,215 physical text lines, 304,874 code/test/tool lines, 40,719 Markdown lines, 2,848 files and 122,992,509 bytes.
 
