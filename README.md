@@ -1,5 +1,7 @@
 # Black Engine — C++23 game engine & real-time renderer
 
+**Two roadmaps:** [Black Forge - development tasks](docs/BLACK_FORGE_TASK_ROADMAP.md) and [Bug Towers - audit findings](docs/PUBLIC_ISSUES.md). Keep task progress and bug status separate.
+
 <img src="design/logos/logo-1-black-cube.png" alt="Black Engine open-source C++ game engine cube logo" width="100">
 
 **Build, study and experiment with a native GPU-driven graphics engine.** Black Engine is an independent, open-source C++23 game engine and real-time graphics renderer for Windows, built around **Vulkan and Direct3D 12 (DirectX 12)**. Explore virtualized geometry, physically based rendering (PBR), HDR lighting, atmospheric effects, 2D and physics experiments, and native glTF, GLB, FBX and OBJ asset pipelines.

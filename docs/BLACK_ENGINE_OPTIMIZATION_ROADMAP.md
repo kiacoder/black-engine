@@ -1,5 +1,7 @@
 # Black Engine — quality-first master optimization and work roadmap
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 ## Keep visual and performance gates separate (2026-12-20)
 
 The local Project Horizon cumulus preview shares the approved cumulus art. Its two atlas samples are not a benchmark. Before performance promotion, measure frame pacing and CPU/GPU timings on controlled clear/sky-on runs, including camera motion and a D3D12 startup control.

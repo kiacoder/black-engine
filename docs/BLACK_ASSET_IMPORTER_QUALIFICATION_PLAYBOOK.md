@@ -1,5 +1,7 @@
 # Black Engine importer qualification playbook
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 **Reusable acceptance procedure | adopted after essential native interchange Batch 10 | 2026-12-22**
 
 Use this for each new format, format version, decoder, geometry stream, animation feature or editor workflow. It converts the [engineering retrospective](BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) into reproducible release gates. It is not a statement that all gates are presently implemented. The [roadmap](BLACK_ASSET_PIPELINE_ROADMAP.md) remains the owner-approved inventory; the five essential format extensions are closed for their supported native profile only.

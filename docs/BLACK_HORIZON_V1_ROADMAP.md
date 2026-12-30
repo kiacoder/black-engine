@@ -1,5 +1,7 @@
 # Black-Horizon v1 — production lighting roadmap
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 ## Preview delivery does not close weather gates (2026-12-20)
 
 The playable mountain scene has the approved baked preset and typed scene controls. Live cloud lighting, general weather, alternate tone maps, D3D12 parity, reflections and cloud shadows remain open.

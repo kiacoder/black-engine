@@ -1,5 +1,7 @@
 # Black Engine — Universal Platform Roadmap
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 **Project history:** [Founding dates, development phases and evidence](BLACK_ENGINE_HISTORY.md) · [288-commit historical ledger](BLACK_ENGINE_COMMIT_LEDGER_2026-12-22.md).
 
 **Cross-platform asset import:** [Black Asset Pipeline](BLACK_ASSET_PIPELINE_ROADMAP.md) assigns every selected format/capability a milestone; require Windows and Linux evidence and separately qualify native GPU paths.

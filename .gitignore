@@ -18,3 +18,13 @@ __pycache__/
 
 # Local editor rules
 .github/instructions/codacy.instructions.md
+
+# Private game projects - not ready for public release
+/games/
+
+# Local renderer experiments, checkpoints and development artifacts
+/artifacts/
+
+# Local Project Horizon runtime logs
+/project_horizon_boot.log
+/project_horizon_load.log

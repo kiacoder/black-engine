@@ -1,5 +1,7 @@
 # Black Engine — documentation map
 
+**Two roadmaps:** [Black Forge - development tasks](BLACK_FORGE_TASK_ROADMAP.md) and [Bug Towers - audit findings](PUBLIC_ISSUES.md). Keep task progress and bug status separate.
+
 Black Engine is a **development preview**. Declared project version 0.1.0, distinct from demo and research checkpoints: [version policy](VERSION_POLICY.md). The [public README](../README.md) is the showcase, build and preview entry point.
 
 ## Current source of truth

@@ -1,5 +1,7 @@
 # Black Engine — Future Systems and Discoveries Roadmap
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 **AI Creator research stage:** [Production research map](research/AI_CREATOR_PRODUCTION_RESEARCH_MAP_2026-12-21.md). The Blender fixture is a control; it does not qualify engine integration or model selection.
 
 **Multimodal creator track (2026-12-21):** [design and prompt playbook](research/BLACK_ENGINE_AI_CREATOR_2026-12-21.md). The goal is real editable mesh, PBR, animation and scene output from text/image/audio through project-scoped tools. Start with one actor-ready prop and one audio cue fixture; editor and provider support remain proposed.

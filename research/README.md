@@ -1,5 +1,7 @@
 # Black Engine research library
 
+**Two roadmaps:** [Black Forge - development tasks](../docs/BLACK_FORGE_TASK_ROADMAP.md) and [Bug Towers - audit findings](../docs/PUBLIC_ISSUES.md). Keep task progress and bug status separate.
+
 Browse [by domain](#research-by-domain) or [by benchmark](#benchmark-and-implementation-evidence). Use the [evidence vocabulary](#evidence-vocabulary) to interpret results and [current status](../docs/CURRENT_STATUS.md) to check what shipped in the source tree.
 
 Two series use the same batch numbers. The [native importer milestone](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md) covers GLB, glTF, FBX, OBJ and MTL. The [scene interchange series](../wiki/Scene-Interchange-Production-Gates.md#evidence-by-batch) covers OpenUSD, Blender and Alembic. Cite the series and batch together.

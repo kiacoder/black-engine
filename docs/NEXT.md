@@ -1,5 +1,7 @@
 # Black Engine — next engineering checkpoint
 
+**Two roadmaps:** [Black Forge - development tasks](BLACK_FORGE_TASK_ROADMAP.md) and [Bug Towers - audit findings](PUBLIC_ISSUES.md). Keep task progress and bug status separate.
+
 ## Immediate GPU task - 30 December 2026
 
 The [final GPU qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md) is published at 02bc48e: 43/43 native CTests, shadow-enabled v47 parity and 10/10 hosted push workflows plus the dynamic main check passed. Record the scoped #7 repair and #8 investigation separately; do not promote unrelated audit IDs. Continue outstanding shadow quality, physical-device and renderer coverage without lowering gates.

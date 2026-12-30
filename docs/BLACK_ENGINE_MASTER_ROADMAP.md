@@ -1,5 +1,7 @@
 # Black Engine — Master Development Roadmap
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 Use [next work](NEXT.md) for immediate priorities and [current status](CURRENT_STATUS.md) for implemented scope. The [inventory](#scope-and-inventory) counts backlog entries. Checkboxes track full acceptance, so an open item may already have working code.
 
 ## Native editor milestone (2026-12-29)

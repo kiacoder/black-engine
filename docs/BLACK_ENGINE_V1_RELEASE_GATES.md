@@ -1,5 +1,7 @@
 # Black Engine v1: proposed release gates
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 ## 29 December 2026 editor checkpoint
 
 The source editor now implements hierarchy, bounded project authoring, V5/V7/V8 storage and checked background save/open/recovery. This advances the proposed gate but does not establish full-tool accessibility, arbitrary imported-content conformance, cross-platform production rendering, large-scale latency or crash/power-cut behavior. The published playable package predates the new editor; do not promote source changes into a release claim. See [native editor evidence](BLACK_ENGINE_EDITOR.md), [public benchmark scope](PUBLIC_BENCHMARKS.md) and [current reported issues](PUBLIC_ISSUES.md).

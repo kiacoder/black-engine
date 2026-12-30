@@ -1,5 +1,7 @@
 # Scene interchange production acceptance matrix
 
+**Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
+
 Date: 2026-12-22 | Scope: BAP-F004 (OpenUSD .usd/.usda/.usdc/.usdz), BAP-F005 (.blend), BAP-F006 (.abc). All three remain open. No completed gate can be inferred from extension detection, a single rendered asset, a successful third-party process, or an unchecked roadmap row changing by itself.
 
 ## Release semantics
