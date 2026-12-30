@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - Black Echo PCM WAV input
+
+Bounded classic RIFF/WAVE integer PCM import (mono/stereo, 8/16/24/32-bit, 8 to 192 kHz) feeds the same-rate mixer. 6,135 local checks pass strict GCC, ASan/UBSan and MSVC Windows CPU-only audio tests. RF64, compression, resampling, streaming and editor persistence are not included. [Evidence and Arena integration review](BLACK_ECHO_WAV_IMPORT_2026-12-30.md).
+
 ## 30 December 2026 - Black Echo room reverberation and Scene audio
 
 Black Echo now has four-delay late-room DSP, per-voice sends, smooth global presets and bounded tails. Actual Scene generation/revision-safe listener/emitter bindings, material-box occlusion, authored reflective faces and room-zone selection are available on the game side. 45,537 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native and CPU-only Windows 3/3 CTests passed, and an actual shared endpoint rendered/drained 48,000 room-reverb frames. See the [mixer](../engine/black_echo.h), [Scene bridge](../engine/black_echo_scene.h) and [Scene regression tests](../tests/scene_tests.cpp). Automatic editor serialization, HRTF, streaming and non-Windows output are separate milestones. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
@@ -63,7 +67,7 @@ The WebGL 1, WebGL 2 and WebGPU targets are explicitly **experimental RHI sample
 
 | Area | Verified scoped implementation | Remaining qualification |
 | --- | --- | --- |
-| [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md#status) | CPU mixer, Windows WASAPI, spatial stereo, occlusion, reflections, room reverb and Scene bindings | Streaming, persistent editor components, HRTF and Linux/browser playback |
+| [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md#status) | CPU mixer, classic integer PCM WAV decode, Windows WASAPI, spatial stereo, occlusion, reflections, room reverb and Scene bindings | Streaming, persistent editor components, HRTF and Linux/browser playback |
 | Black-Mesh | Static virtual geometry pipeline; native clustered geometry, GPU LOD, indirect drawing and streamed-page facilities. Accepted shared-static workload: one 32,768-triangle asset × 320 instances = 10,485,760 **effective** source triangles before selection. | Unique-geometry scalability, arbitrary production content/deformation, native streamed PBR, measured matched-workload comparison; no Nanite parity or superiority claim. |
 | Black-Horizon | Native lighting, PBR, atmosphere, shadow and HDR experiments with documented actual captures and CPU/GPU oracles. BVG current-scene V58 is a diagnostic 60/68 original, 61/71 expanded; V46 accepted experimental baseline. | Production timing, residual lighting masks, general GI/reflections/atmosphere coverage; no promotion or gameplay FPS claim. |
 | 2D / physics | First-party CPU sprite/tiles, deterministic fixed-step simulation, collisions and replay tooling; hardware parity is per-feature. | Remaining reported physics/2D audit findings and complete GPU parity; standalone Crate Lab references are not the first-party general solver. |

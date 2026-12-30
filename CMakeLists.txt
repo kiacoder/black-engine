@@ -17,7 +17,7 @@ endif()
 include(CTest)
 # Black Echo is a device-independent CPU subsystem, available in both
 # native and portable configurations without an audio SDK.
-add_library(black_echo STATIC engine/black_echo.cpp engine/black_echo_control.cpp engine/black_echo_spatial.cpp)
+add_library(black_echo STATIC engine/black_echo.cpp engine/black_echo_control.cpp engine/black_echo_spatial.cpp engine/black_echo_wav.cpp)
 target_compile_features(black_echo PUBLIC cxx_std_23)
 target_include_directories(black_echo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
 set_target_properties(black_echo PROPERTIES CXX_EXTENSIONS OFF)
@@ -28,6 +28,11 @@ if(BUILD_TESTING)
     set_target_properties(black_echo_tests PROPERTIES CXX_EXTENSIONS OFF)
     add_test(NAME black_echo COMMAND black_echo_tests)
     set_tests_properties(black_echo PROPERTIES TIMEOUT 20 LABELS "cpu;audio")
+    add_executable(black_echo_wav_tests tests/black_echo_wav_tests.cpp)
+    target_link_libraries(black_echo_wav_tests PRIVATE black_echo Threads::Threads)
+    set_target_properties(black_echo_wav_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME black_echo_wav COMMAND black_echo_wav_tests)
+    set_tests_properties(black_echo_wav PROPERTIES TIMEOUT 20 LABELS "cpu;audio")
 endif()
 # WASAPI is Windows-only, even for the CPU-only configuration. The actual
 # device smoke is deliberately opt-in (black_echo_wasapi_tests --device).

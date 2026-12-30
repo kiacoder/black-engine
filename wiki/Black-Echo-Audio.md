@@ -2,7 +2,7 @@
 
 [Engineering roadmap and dated verification](../docs/BLACK_ECHO_AUDIO_ROADMAP.md) | [mixer API](../engine/black_echo.h) | [game-side control queue](../engine/black_echo_control.h) | [Scene bridge](../engine/black_echo_scene.h)
 
-Black Echo has a portable CPU reference mixer, native Windows finite and continuous WASAPI playback, equal-power stereo positioning, velocity/Doppler, material-box direct occlusion, up to eight first-reflection taps per voice, and a shared four-delay late-room reverb bus. These are bounded first-party reference features, not universal physical acoustics.
+Black Echo has locally qualified classic integer PCM WAV file/memory import ([evidence](../docs/BLACK_ECHO_WAV_IMPORT_2026-12-30.md)), a portable CPU reference mixer, native Windows finite and continuous WASAPI playback, equal-power stereo positioning, velocity/Doppler, material-box direct occlusion, up to eight first-reflection taps per voice, and a shared four-delay late-room reverb bus. These are bounded first-party reference features, not universal physical acoustics.
 
 ## Live environmental audio
 

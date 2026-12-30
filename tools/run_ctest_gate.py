@@ -18,7 +18,7 @@ import xml.etree.ElementTree as ET
 # Reviewed required CPU coverage; additions/removals are deliberate review changes.
 SUITES = {
     "windows-cpu": (
-        "black_echo", "black_echo_wasapi_contract", "black_math", "black_math_bounds", "geometry_cache", "character_cook",
+        "black_echo", "black_echo_wav", "black_echo_wasapi_contract", "black_math", "black_math_bounds", "geometry_cache", "character_cook",
         "character_editor_session", "frame_graph", "black_mesh_lod_selection", "black_horizon_shadow_pages",
         "black_horizon_weather_foundation", "rhi_d3d12_shard_invalid", "rhi_vulkan_shard_invalid", "crash_diagnostics",
         "black_horizon_gi_reference", "asset_parser_negative", "gltf_import", "gltf_motion_import",
@@ -45,7 +45,7 @@ SUITES = {
         "process_diagnostics", "project_horizon_grounding",
     ),
     "portable-core": (
-        "black_echo", "black_mesh_hzb", "frame_arena", "frame_graph", "rhi_selection",
+        "black_echo", "black_echo_wav", "black_mesh_hzb", "frame_arena", "frame_graph", "rhi_selection",
         "surface_selection", "camera", "mesh_ownership", "scene",
         "material_asset", "black_horizon_rgbe", "black_horizon_normal", "black_horizon_clustered_lighting",
         "black_horizon_textured_pbr", "black_horizon_gi_scene",
@@ -69,7 +69,7 @@ SUITES = {
         "black_bvg_planar_empty_cpu", "black_visual_guardian_cpu",
     ),
     "sanitizer-cpu": (
-        "black_echo", "asset_parser_negative", "png_image", "jpeg_image", "gltf_import",
+        "black_echo", "black_echo_wav", "asset_parser_negative", "png_image", "jpeg_image", "gltf_import",
         "fbx_import", "obj_mtl_import", "black_math", "geometry_validation",
         "bsx_asset", "black_mesh_hzb", "frame_arena", "camera",
         "scene", "material_asset", "black_horizon_rgbe",

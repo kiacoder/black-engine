@@ -178,7 +178,7 @@ The original 98 BAP-F checklist entries and their historical completion evidence
 
 ### Audio and Black Echo (M1–M3)
 
-- [ ] **BAP-I001 / M1** - PCM WAV/RF64 (.wav, .rf64): PCM decode, channel metadata; RF64 large-file bounds.
+- [ ] **BAP-I001 / M1** - PCM WAV/RF64 (.wav, .rf64): **PARTIAL** classic RIFF integer PCM import and channel metadata locally qualified (6,135 checks); RF64 large-file bounds remain open. [Evidence](BLACK_ECHO_WAV_IMPORT_2026-12-30.md).
 - [ ] **BAP-I002 / M1** - FLAC (.flac): Lossless sample decode and streaming.
 - [ ] **BAP-I003 / M1** - Ogg Vorbis (.ogg, .oga): Streaming, looping and seek.
 - [ ] **BAP-I004 / M1** - Opus (.opus, .ogg): Container/codec detection, preroll and seek.

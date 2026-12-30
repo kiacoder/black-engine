@@ -4,6 +4,10 @@
 
 Design started 29 December 2026. **Development plan, not a feature-completeness or production-readiness claim.** Black Engine previously tracked spatial audio and environmental acoustics as CORE-8/9 in the master roadmap. The aim is a first-party portable audio subsystem integrated with the scene/editor, not just a sound-player wrapper.
 
+## 30 December 2026 - classic PCM WAV import
+
+Native bounded RIFF/WAVE tag-1 PCM file/memory decode now feeds the existing mixer through caller-owned or worker-owned float storage. 6,135 exact local checks passed GCC, ASan/UBSan and MSVC Windows CPU-only tests; RF64, codecs, resampling, streaming and editor persistence remain separate. [Implementation and independent Arena review](BLACK_ECHO_WAV_IMPORT_2026-12-30.md).
+
 ## Status
 
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,

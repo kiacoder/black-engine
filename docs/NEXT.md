@@ -22,7 +22,7 @@ Current engineering checkpoint: 30 December 2026. Project version **0.1.0** (dev
 9. Continue the [source-only native level editor](BLACK_ENGINE_EDITOR.md): verify selection outline on complex geometry (including stray interior edges), native physical-GPU interaction, capture-time conflicts across background saves and load jobs, full active-user autosave behavior, arbitrary asset import/cook, project asset identities and GPU streaming. Keep the released Horizon package separate. Do not equate the earlier NVDA/high-contrast test with whole-product accessibility certification.
 10. Keep [benchmark evidence](PUBLIC_BENCHMARKS.md) tied to exact fixtures, hardware, commit and scope; measure full end-to-end UI/disk latency separately from the isolated CPU encode/decode improvements. Design the future native engine MCP only after the editor API and command transactions are stable.
 
-11. Continue [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md) from verified late-room reverb, Scene bindings and room selection: checked asset decode/streaming, anti-aliased conversion, persistent editor components, room portals, optional GPU propagation and non-Windows device/HRTF qualification. Preserve basic CPU playback and avoid claiming physical acoustics.
+11. Continue [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md) from verified late-room reverb, Scene bindings and room selection: classic PCM WAV decode now locally qualified; RF64, other codecs and streaming, anti-aliased conversion, persistent editor components, room portals, optional GPU propagation and non-Windows device/HRTF qualification. Preserve basic CPU playback and avoid claiming physical acoustics.
 
 ## Verification workflow
 

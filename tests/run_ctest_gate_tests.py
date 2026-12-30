@@ -22,12 +22,12 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 91), ("portable-core", 30),
-                             ("sanitizer-cpu", 22)):
+        for suite, count in (("windows-cpu", 92), ("portable-core", 31),
+                             ("sanitizer-cpu", 23)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for name in ("windows-cpu", "portable-core", "sanitizer-cpu"):
             suite = gate.SUITES[name]
-            self.assertTrue({"black_mesh_hzb", "frame_arena", "camera", "scene",
+            self.assertTrue({"black_echo_wav", "black_mesh_hzb", "frame_arena", "camera", "scene",
                              "material_asset", "black_horizon_rgbe", "black_mesh_simplification",
                              "black_mesh_page_residency", "black_mesh_page_reader",
                              "black_mesh_transform", "black_horizon_lighting_cloud_optimization"}.issubset(suite))

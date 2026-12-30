@@ -3,7 +3,7 @@ name: CPU diagnostics and coverage
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/cpu-diagnostics.yml', 'tools/report_cpu_coverage.py']
+    paths: ['.github/workflows/cpu-diagnostics.yml', 'tools/report_cpu_coverage.py', 'tools/run_ctest_gate.py']
   workflow_dispatch:
   schedule:
     - cron: '37 3 * * 2'

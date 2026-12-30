@@ -29,7 +29,7 @@ This is the consolidated task inventory, preserving existing identities and evid
 | Historical follow-up review | 19 |
 | **Total registered rows** | **1897** |
 
-Status provenance: legacy-open=1263, verified-source=15, planned=152, gate=61, review=397, partial=9. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
+Status provenance: legacy-open=1263, verified-source=15, planned=151, gate=61, review=397, partial=10. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
 
 ## Source coverage
 
@@ -1042,7 +1042,7 @@ Source: [BLACK_ASSET_PIPELINE_ROADMAP.md](BLACK_ASSET_PIPELINE_ROADMAP.md).
 
 #### Audio and Black Echo (M1–M3)
 
-- [ ] **BAP-I001** **Planned:** / M1 - PCM WAV/RF64 (.wav, .rf64): PCM decode, channel metadata; RF64 large-file bounds.
+- [ ] **BAP-I001** **Partial scope:** / M1 - Classic RIFF integer PCM WAV import and metadata locally qualified; RF64 remains open. [Evidence](BLACK_ECHO_WAV_IMPORT_2026-12-30.md).
 - [ ] **BAP-I002** **Planned:** / M1 - FLAC (.flac): Lossless sample decode and streaming.
 - [ ] **BAP-I003** **Planned:** / M1 - Ogg Vorbis (.ogg, .oga): Streaming, looping and seek.
 - [ ] **BAP-I004** **Planned:** / M1 - Opus (.opus, .ogg): Container/codec detection, preroll and seek.
