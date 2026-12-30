@@ -25,6 +25,11 @@ struct WasapiPlaybackV1 {
     std::uint32_t endpointMixRate = 0; // zero if unavailable
     std::uint16_t endpointMixChannels = 0;
     std::uint64_t streamLatency100ns = 0; // reported by WASAPI; not measured latency
+    bool streamLatencyReported = false;  // distinguishes unavailable from zero
+    std::int32_t streamLatencyResult = 0; // HRESULT if queried
+    std::uint64_t renderedBlocks = 0;
+    std::uint64_t maxOwnerBlockNanoseconds = 0; // controls + Render, excludes driver I/O
+    std::uint64_t ownerBlocksOverBudget = 0;   // compared to block duration, not underruns
     std::uint64_t mixedFrames = 0;
     std::uint64_t submittedFrames = 0;
     std::uint64_t packets = 0;
@@ -67,5 +72,34 @@ inline constexpr std::uint32_t kMaxWasapiPlaybackSecondsV1 = 600;
 [[nodiscard]] WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer,
                                               AudioControlV1& control) noexcept;
 [[nodiscard]] const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept;
+
+// Opt-in, bounded recovery of transient endpoint failures. Retries reuse one
+// claimed owner and mixer state, but never replay previously mixed frames.
+// Time spent disconnected does not advance the mixer; gaps are possible.
+inline constexpr std::uint32_t kMaxWasapiReopensV1 = 8;
+inline constexpr std::uint32_t kMaxWasapiRetryDelayMillisecondsV1 = 5000;
+struct WasapiRecoveryOptionsV1 {
+    std::uint32_t maxReopens = 3;
+    std::uint32_t retryDelayMilliseconds = 100;
+};
+struct WasapiRecoveryResultV1 {
+    WasapiPlaybackV1 terminal{}; // last attempted endpoint; not aggregate drain
+    WasapiPlaybackV1 lastFailure{}; // last failed endpoint, if failures != 0
+    std::uint32_t attempts = 0;
+    std::uint32_t failures = 0;
+    std::uint64_t mixedFrames = 0, submittedFrames = 0;
+    std::uint64_t commandsApplied = 0, commandsRejected = 0;
+    // Upper bound on frames from failed attempts whose delivery is uncertain;
+    // includes frames that may actually have played. Not measured dropouts.
+    std::uint64_t mixedFramesInFailedAttempts = 0;
+    bool stoppedWhileRecovering = false;
+    bool retryBudgetExhausted = false;
+};
+[[nodiscard]] bool IsRetryableWasapiFailureV1(const WasapiPlaybackV1& result) noexcept;
+// Invalid options or duplicate ownership reject without touching the mixer.
+// The same queue stays claimed through retries; final exit stops all voices.
+// No hardware reset, endpoint override, or change of system volume.
+[[nodiscard]] WasapiRecoveryResultV1 StreamWasapiRecoveringV1(
+    MixerV1& mixer, AudioControlV1& control, WasapiRecoveryOptionsV1 options = {}) noexcept;
 
 } // namespace black::echo

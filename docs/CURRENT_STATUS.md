@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - Black Echo bounded endpoint recovery
+
+Opt-in WASAPI reconnection, preserved mixer cursors and control state, bounded cancellation-aware backoff and owner-block timing. 47,376 CPU checks, 23 hardware-free Windows contracts and five actual endpoint sessions passed locally. Device-loss recovery is simulated, not physically qualified. [Evidence](BLACK_ECHO_ENDPOINT_RECOVERY_2026-12-30.md).
+
 ## 30 December 2026 - Black Echo master output and stream lifecycle
 
 Independent master gain/mute and explicit stream ownership address the reuse proposal, with 46,232 local CPU checks and two successful Windows endpoint sessions. Physical device-loss and measured acoustic latency remain open. [Evidence and benchmark](BLACK_ECHO_NEURO_REUSE_2026-12-30.md).

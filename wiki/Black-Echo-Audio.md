@@ -6,6 +6,8 @@ Black Echo has locally qualified classic integer PCM WAV file/memory import ([ev
 
 Master output gain, sample-based ramps, coalesced digital mute and explicit continuous-stream ownership are also available. [Output control and lifecycle verification](../docs/BLACK_ECHO_NEURO_REUSE_2026-12-30.md). A digital mute cannot retract frames already sent to hardware.
 
+Opt-in Windows endpoint recovery now preserves mixer state across bounded retries, with explicit failure reporting and block-timing diagnostics. [Recovery contract](../docs/BLACK_ECHO_ENDPOINT_RECOVERY_2026-12-30.md). Actual physical disconnection/reconnection is not yet qualified.
+
 ## Live environmental audio
 
 1. Prepare MixerV1, optionally bind caller-owned reflection history and room reverb storage, then validate immutable PCM clips.

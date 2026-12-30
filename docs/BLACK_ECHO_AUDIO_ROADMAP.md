@@ -4,6 +4,10 @@
 
 Design started 29 December 2026. **Development plan, not a feature-completeness or production-readiness claim.** Black Engine previously tracked spatial audio and environmental acoustics as CORE-8/9 in the master roadmap. The aim is a first-party portable audio subsystem integrated with the scene/editor, not just a sound-player wrapper.
 
+## 30 December 2026 - opt-in endpoint recovery
+
+Bounded Windows default-endpoint reopens preserve mixer/queue state, classify transient HRESULTs and report uncertain delivery and owner block timing. 47,376 local PCM checks, 23 Windows hardware-free contracts and five native endpoint sessions passed. Physical device-loss recovery is simulation-qualified only. [Recovery contract and verification](BLACK_ECHO_ENDPOINT_RECOVERY_2026-12-30.md).
+
 ## 30 December 2026 - master output and stream lifecycle
 
 Master gain/slew, coalesced digital mute and single-use continuous stream ownership now extend the existing mixer and WASAPI owner. 46,232 exact CPU checks pass strict GCC, ASan/UBSan, TSan and MSVC; two short shared endpoint sessions drained successfully. [Issue #15 evaluation, benchmark and qualification limits](BLACK_ECHO_NEURO_REUSE_2026-12-30.md).
@@ -17,7 +21,7 @@ Native bounded RIFF/WAVE tag-1 PCM file/memory decode now feeds the existing mix
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,
 parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion,
 first-reflection geometry, live voice echo routing/tails, algorithmic late-room reverb, game-side Scene bindings and indoor/outdoor room-zone selection are implemented.
-Automatic device recovery, asset decoding/streaming, anti-aliased conversion,
+Opt-in bounded default-endpoint recovery is implemented with deterministic simulated failure tests; physical hotplug qualification remains open. Compressed asset decoding/streaming, anti-aliased conversion,
 persistent editor authoring/serialization, room portals, Linux/browser device output, HRTF and GPU propagation remain separate milestones.
 
 ### Verify the implementation

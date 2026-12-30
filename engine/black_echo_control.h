@@ -10,7 +10,7 @@ namespace black::echo {
 inline constexpr std::uint32_t kAudioControlCapacityV1 = 128;
 inline constexpr std::uint32_t kAudioControlBatchV1 = 32;
 
-enum class AudioSessionStateV1 : std::uint32_t { Unclaimed, Starting, Running, Finished };
+enum class AudioSessionStateV1 : std::uint32_t { Unclaimed, Starting, Running, Finished, Recovering };
 
 struct AudioControlReceiptV1 {
     std::uint32_t applied = 0;
@@ -53,9 +53,12 @@ public:
     [[nodiscard]] bool StreamRunning() const noexcept { return SessionState() == AudioSessionStateV1::Running; }
     // A real playback backend must claim this one-session queue before touching
     // the mixer. Every terminal path must finish it; use a fresh queue after
-    // failure or stop, only after the previous owner joins.
+    // terminal failure or stop, only after the previous owner joins. A bounded
+    // recovery may retain this same claimed queue until the session ends.
     [[nodiscard]] bool TryClaimStreamFromOwner() noexcept;
     void FinishStreamFromOwner() noexcept;
+    // Owner only, after releasing a failed endpoint while retaining the mixer.
+    void SetStreamRecoveringFromOwner() noexcept;
 
     // Consumer only. Processes at most 32 commands from the published prefix,
     // plus one coalesced mute intent; rejects duplicate or missing active IDs.

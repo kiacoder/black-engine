@@ -1,9 +1,11 @@
 #include "black_echo_wasapi.h"
+#include "black_echo_wasapi_recovery.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <thread>
 #include <windows.h>
 #include <audioclient.h>
 #include <mmdeviceapi.h>
@@ -59,25 +61,9 @@ const char* WasapiStageNameV1(WasapiStageV1 stage) noexcept {
 }
 
 namespace {
-WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
-                             AudioControlV1* control) noexcept {
+WasapiPlaybackV1 RunWasapiAttemptV1(MixerV1& mixer, std::uint64_t frameCount,
+                                    AudioControlV1* control) noexcept {
     const bool continuous = control != nullptr;
-    // A reused or concurrently claimed queue cannot terminate the real owner.
-    if (continuous && !control->TryClaimStreamFromOwner()) {
-        WasapiPlaybackV1 result;
-        result.result=static_cast<std::int32_t>(E_INVALIDARG);
-        return result;
-    }
-    struct OwnerState {
-        AudioControlV1* control;
-        MixerV1& mixer;
-        ~OwnerState() {
-            if (control) {
-                mixer.StopAll();
-                control->FinishStreamFromOwner();
-            }
-        }
-    } owner{control,mixer};
     WasapiPlaybackV1 result;
     result.sampleRate = mixer.SampleRate();
     const auto fail = [&](WasapiStageV1 stage, HRESULT hr) noexcept {
@@ -148,8 +134,12 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
         return fail(WasapiStageV1::BufferSize, E_UNEXPECTED);
     result.endpointBufferFrames = bufferFrames;
     REFERENCE_TIME latency = 0;
-    if (SUCCEEDED(client->GetStreamLatency(&latency)) && latency > 0)
+    const HRESULT latencyHr = client->GetStreamLatency(&latency);
+    result.streamLatencyResult = static_cast<std::int32_t>(latencyHr);
+    if (SUCCEEDED(latencyHr) && latency >= 0) {
+        result.streamLatencyReported = true;
         result.streamLatency100ns = static_cast<std::uint64_t>(latency);
+    }
     ComPtr<IAudioRenderClient> renderer;
     hr = client->GetService(IID_PPV_ARGS(renderer.GetAddressOf()));
     if (FAILED(hr)) return fail(WasapiStageV1::RenderService, hr);
@@ -170,6 +160,7 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
         while (offset < frames) {
             const auto part = std::min<std::size_t>(frames - offset, kMaxBlockFramesV1);
             const auto samples = std::span<float>(scratch.data(), part * 2);
+            const auto blockStart = Clock::now();
             if (continuous) {
                 const auto receipt = control->ApplyPending(mixer);
                 result.commandsApplied += receipt.applied;
@@ -180,6 +171,13 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
                 (void)fail(WasapiStageV1::Mix, E_FAIL);
                 return false;
             }
+            const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                Clock::now()-blockStart).count();
+            const auto ns = static_cast<std::uint64_t>(std::max<std::int64_t>(0,elapsed));
+            ++result.renderedBlocks;
+            result.maxOwnerBlockNanoseconds = std::max(result.maxOwnerBlockNanoseconds,ns);
+            if (ns > (std::uint64_t(part)*1'000'000'000ull)/result.sampleRate)
+                ++result.ownerBlocksOverBudget;
             result.mixedFrames += part;
             std::memcpy(destination + std::size_t(offset) * format.nBlockAlign,
                         samples.data(), samples.size_bytes());
@@ -268,11 +266,54 @@ WasapiPlaybackV1 RunWasapiV1(MixerV1& mixer, std::uint64_t frameCount,
 }
 } // namespace
 
+bool IsRetryableWasapiFailureV1(const WasapiPlaybackV1& result) noexcept {
+    if (result.stage == WasapiStageV1::Endpoint &&
+        result.result == static_cast<std::int32_t>(HRESULT_FROM_WIN32(ERROR_NOT_FOUND))) return true;
+    // Only device/service failures on endpoint operations can be retried.
+    // Invalid requests, DSP errors, timeouts and general driver errors stop.
+    switch (result.stage) {
+        case WasapiStageV1::DeviceEnumerator:
+        case WasapiStageV1::Endpoint:
+        case WasapiStageV1::ActivateClient:
+        case WasapiStageV1::InitializeStream:
+        case WasapiStageV1::ConfigureEvent:
+        case WasapiStageV1::BufferSize:
+        case WasapiStageV1::RenderService:
+        case WasapiStageV1::Padding:
+        case WasapiStageV1::AcquireBuffer:
+        case WasapiStageV1::ReleaseBuffer:
+        case WasapiStageV1::Start:
+            return result.result == static_cast<std::int32_t>(AUDCLNT_E_DEVICE_INVALIDATED) ||
+                   result.result == static_cast<std::int32_t>(AUDCLNT_E_RESOURCES_INVALIDATED) ||
+                   result.result == static_cast<std::int32_t>(AUDCLNT_E_SERVICE_NOT_RUNNING);
+        default: return false;
+    }
+}
+
+namespace {
+bool WaitForRecoveryV1(AudioControlV1& control, std::uint32_t milliseconds) noexcept {
+    const auto deadline = Clock::now() + std::chrono::milliseconds(milliseconds);
+    while (!control.StopRequested()) {
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(deadline-Clock::now());
+        if (remaining.count() <= 0) return true;
+        std::this_thread::sleep_for(std::min(remaining,std::chrono::milliseconds(10)));
+    }
+    return false;
+}
+} // namespace
+
 WasapiPlaybackV1 PlayWasapiV1(MixerV1& mixer, std::uint64_t frameCount) noexcept {
-    return RunWasapiV1(mixer, frameCount, nullptr);
+    return RunWasapiAttemptV1(mixer, frameCount, nullptr);
+}
+
+WasapiRecoveryResultV1 StreamWasapiRecoveringV1(MixerV1& mixer, AudioControlV1& control,
+                                                WasapiRecoveryOptionsV1 options) noexcept {
+    return detail::RunWasapiRecoveryV1(mixer,control,options,
+        [](MixerV1& m,AudioControlV1& c) noexcept {return RunWasapiAttemptV1(m,0,&c);},
+        IsRetryableWasapiFailureV1,WaitForRecoveryV1);
 }
 
 WasapiPlaybackV1 StreamWasapiV1(MixerV1& mixer, AudioControlV1& control) noexcept {
-    return RunWasapiV1(mixer, 0, &control);
+    return StreamWasapiRecoveringV1(mixer,control,{0,0}).terminal;
 }
 } // namespace black::echo

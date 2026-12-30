@@ -12,6 +12,11 @@
 #include <vector>
 #include <chrono>
 #include <thread>
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <audioclient.h>
 
 namespace {
 using namespace black::echo;
@@ -66,6 +71,28 @@ void Contracts() {
     Check(!failure && failure.stage==WasapiStageV1::InvalidRequest &&
           terminal.SessionState()==AudioSessionStateV1::Finished &&
           !terminal.TrySetOutputMuted(true), "terminal failure closes control session");
+    WasapiPlaybackV1 lost;
+    lost.stage=WasapiStageV1::Padding;
+    for(const HRESULT hr : {AUDCLNT_E_DEVICE_INVALIDATED,AUDCLNT_E_RESOURCES_INVALIDATED,
+                           AUDCLNT_E_SERVICE_NOT_RUNNING}) {
+        lost.result=static_cast<std::int32_t>(hr);
+        Check(IsRetryableWasapiFailureV1(lost),"endpoint invalidation/service stopped is retryable");
+    }
+    lost.stage=WasapiStageV1::Mix;
+    Check(!IsRetryableWasapiFailureV1(lost),"DSP failures do not retry even with endpoint HRESULT");
+    lost.stage=WasapiStageV1::Endpoint;
+    lost.result=static_cast<std::int32_t>(HRESULT_FROM_WIN32(ERROR_NOT_FOUND));
+    Check(IsRetryableWasapiFailureV1(lost),"missing endpoint can be retried");
+    lost.stage=WasapiStageV1::AcquireBuffer;
+    Check(!IsRetryableWasapiFailureV1(lost),"unrelated missing object does not retry");
+    lost.result=static_cast<std::int32_t>(E_INVALIDARG);
+    Check(!IsRetryableWasapiFailureV1(lost),"invalid arguments do not retry");
+    AudioControlV1 recoveryCancelled;
+    recoveryCancelled.RequestStop();
+    const auto recovery=StreamWasapiRecoveringV1(mixer,recoveryCancelled);
+    Check(recovery.terminal&&recovery.terminal.cancelledBeforeStart&&recovery.attempts==1&&
+          recovery.failures==0&&recovery.mixedFrames==0&&recovery.terminal.renderedBlocks==0,
+          "cancelled recovery opens no endpoint");
     std::cout << (failures ? "FAIL " : "PASS ") << checks
               << " WASAPI contract checks (no endpoint opened)\n";
 }
@@ -348,7 +375,7 @@ int LiveRoomReverbDevice() {
 // Actual low-level, short diagnostic tone. No changes to system volume/mute.
 // Two fresh queue lifetimes on the same prepared/reprepared mixer; not a
 // physical endpoint disconnection or a captured acoustic measurement.
-int OutputControlsDevice() {
+int OutputControlsDevice(bool recovering=false) {
     constexpr std::uint32_t rate=48000;
     std::array<float,rate/10> clip{};
     for(std::size_t i=0;i<clip.size();++i)
@@ -362,9 +389,13 @@ int OutputControlsDevice() {
         if(!mixer.Prepare(rate,2)||!controls.TryStart(0,token,{1,0,true})||
            !controls.TrySetOutputMuted(true)) return 1;
         WasapiPlaybackV1 result;
+        WasapiRecoveryResultV1 recovery;
         std::atomic<bool> done{false};
         std::thread owner([&]{
-            result=StreamWasapiV1(mixer,controls);
+            if (recovering) {
+                recovery=StreamWasapiRecoveringV1(mixer,controls,{2,25});
+                result=recovery.terminal;
+            } else result=StreamWasapiV1(mixer,controls);
             done.store(true,std::memory_order_release);
         });
         const auto readyDeadline=std::chrono::steady_clock::now()+3s;
@@ -385,11 +416,19 @@ int OutputControlsDevice() {
                  <<" drained="<<result.drained<<" finished="<<(controls.SessionState()==AudioSessionStateV1::Finished)
                  <<" buffer="<<result.endpointBufferFrames
                  <<" reported_latency_100ns="<<result.streamLatency100ns
-                 <<" empty_padding_observations="<<result.emptyPaddingWhileStreaming<<'\n';
+                 <<" latency_reported="<<result.streamLatencyReported
+                 <<" max_owner_block_ns="<<result.maxOwnerBlockNanoseconds
+                 <<" blocks="<<result.renderedBlocks<<" over_budget="<<result.ownerBlocksOverBudget
+                 <<" empty_padding_observations="<<result.emptyPaddingWhileStreaming
+                 <<" recovery_attempts="<<recovery.attempts<<'\n';
+        if(recovering && (recovery.attempts!=1||recovery.failures!=0||
+           recovery.mixedFrames!=result.mixedFrames||recovery.commandsApplied!=result.commandsApplied))
+            return 1;
         if(result.endpointUnavailable) return 77;
         if(!accepted||!result||!result.stoppedByRequest||result.cancelledBeforeStart||
            result.commandsApplied!=5||result.commandsRejected!=0||
            result.submittedFrames<rate/5||result.submittedFrames!=result.mixedFrames||
+           result.renderedBlocks==0||result.ownerBlocksOverBudget>result.renderedBlocks||
            controls.SessionState()!=AudioSessionStateV1::Finished||
            !mixer.OutputMuted()||mixer.ActiveVoiceCount()!=0||controls.TrySetOutputMuted(false)) return 1;
     }
@@ -400,6 +439,7 @@ int OutputControlsDevice() {
 
 int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--output-controls") return OutputControlsDevice();
+    if (argc == 2 && std::string_view(argv[1]) == "--recovering") return OutputControlsDevice(true);
     if (argc == 2 && std::string_view(argv[1]) == "--device") return Device(48000);
     if (argc == 2 && std::string_view(argv[1]) == "--device-44100") return Device(44100);
     if (argc == 2 && std::string_view(argv[1]) == "--continuous") return Continuous();
@@ -408,7 +448,7 @@ int main(int argc, char** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--reflection") return ReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--live-reflection") return LiveReflectionDevice();
     if (argc == 2 && std::string_view(argv[1]) == "--room-reverb") return LiveRoomReverbDevice();
-    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb|--output-controls]\n"; return 2; }
+    if (argc != 1) { std::cerr << "usage: black_echo_wasapi_tests [--device|--device-44100|--continuous|--spatial|--occlusion|--reflection|--live-reflection|--room-reverb|--output-controls|--recovering]\n"; return 2; }
     Contracts();
     return failures ? 1 : 0;
 }

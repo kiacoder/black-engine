@@ -1,6 +1,7 @@
 #include "black_echo.h"
 #include "black_echo_control.h"
 #include "black_echo_spatial.h"
+#include "black_echo_wasapi_recovery.h"
 #include <numbers>
 #include <chrono>
 #include <thread>
@@ -1294,9 +1295,117 @@ void ConcurrentMuteMailbox() {
     CHECK(mixer.OutputMuted()&&mixer.Render(pair)&&(pair==std::array<float,2>{0,0}));
 }
 
+void RecoverableSessionContracts() {
+    using detail::RunWasapiRecoveryV1;
+    const auto retryable=[](const WasapiPlaybackV1& r) noexcept {
+        return r.result==-7;
+    };
+    const auto noWait=[](AudioControlV1&,std::uint32_t) noexcept {return true;};
+    MixerV1 mixer;
+    const std::array<float,4> clip{.125f,.25f,.375f,.5f};
+    ValidatedPcmClipV1 token;
+    CHECK(ValidatePcmClipV1(Mono(clip),token));
+    CHECK(mixer.Prepare(kRate,2));
+    AudioControlV1 session;
+    CHECK(session.TryStart(0,token,{1,0,true}));
+    unsigned attempts=0, waits=0;
+    const auto result=RunWasapiRecoveryV1(mixer,session,{3,20},
+        [&](MixerV1& m,AudioControlV1& c) noexcept {
+            WasapiPlaybackV1 r;
+            CHECK(c.SessionState()==(attempts==0?AudioSessionStateV1::Starting:AudioSessionStateV1::Recovering));
+            const auto receipt=c.ApplyPending(m);
+            CHECK(receipt.applied==1&&receipt.rejected==0&&m.ActiveVoiceCount()==1);
+            c.SetStreamRunningFromOwner(true);
+            CHECK(c.StreamRunning());
+            std::array<float,4> out{};
+            CHECK(m.Render(out));
+            r.commandsApplied=receipt.applied;
+            r.mixedFrames=2;
+            if(attempts++==0) {
+                CHECK((out==std::array<float,4>{.125f,.125f,.25f,.25f}));
+                r.stage=WasapiStageV1::ReleaseBuffer; r.result=-7;
+                // Mixer already advanced, but delivery was not confirmed.
+            } else {
+                CHECK((out==std::array<float,4>{.1875f,.1875f,.25f,.25f}));
+                r.stage=WasapiStageV1::Complete; r.submittedFrames=2;
+                r.drained=true; r.stoppedByRequest=true;
+                c.RequestStop();
+            }
+            return r;
+        },retryable,[&](AudioControlV1& c,std::uint32_t delay) noexcept {
+            ++waits;
+            CHECK(c.SessionState()==AudioSessionStateV1::Recovering&&!c.StreamRunning()&&delay==20);
+            CHECK(mixer.ActiveVoiceCount()==1);
+            CHECK(c.TrySetOutputGain({.5f,0}));
+            return true;
+        });
+    CHECK(result.terminal&&result.attempts==2&&result.failures==1&&waits==1);
+    CHECK(result.lastFailure.stage==WasapiStageV1::ReleaseBuffer&&result.lastFailure.result==-7);
+    CHECK(result.mixedFrames==4&&result.submittedFrames==2&&result.mixedFramesInFailedAttempts==2);
+    CHECK(result.commandsApplied==2&&result.commandsRejected==0&&!result.retryBudgetExhausted);
+    CHECK(session.SessionState()==AudioSessionStateV1::Finished&&session.StopRequested());
+    CHECK(mixer.ActiveVoiceCount()==0&&!session.TrySetOutputMuted(true));
+
+    // Invalid configuration and duplicate ownership must not touch the mixer.
+    AudioControlV1 untouched;
+    VoiceHandleV1 voice;
+    CHECK(mixer.Start(Mono(clip),{},voice));
+    const auto never=[](MixerV1&,AudioControlV1&) noexcept {
+        CHECK(false); return WasapiPlaybackV1{};
+    };
+    auto invalid=RunWasapiRecoveryV1(mixer,untouched,{kMaxWasapiReopensV1+1,0},
+                                    never,retryable,noWait);
+    CHECK(invalid.attempts==0&&invalid.terminal.result==detail::kInvalidWasapiRequestV1);
+    CHECK(untouched.SessionState()==AudioSessionStateV1::Unclaimed&&mixer.IsActive(voice));
+    invalid=RunWasapiRecoveryV1(mixer,untouched,{0,kMaxWasapiRetryDelayMillisecondsV1+1},
+                                never,retryable,noWait);
+    CHECK(invalid.attempts==0&&mixer.IsActive(voice));
+    CHECK(untouched.TryClaimStreamFromOwner());
+    invalid=RunWasapiRecoveryV1(mixer,untouched,{},never,retryable,noWait);
+    CHECK(invalid.attempts==0&&untouched.SessionState()==AudioSessionStateV1::Starting);
+    CHECK(mixer.IsActive(voice));
+    untouched.FinishStreamFromOwner();
+    untouched.SetStreamRecoveringFromOwner();
+    untouched.SetStreamRunningFromOwner(true);
+    CHECK(untouched.SessionState()==AudioSessionStateV1::Finished);
+    mixer.StopAll();
+
+    // Repeated endpoint failures, non-retryable failures and cancellation.
+    const auto failure=[](MixerV1&,AudioControlV1&) noexcept {
+        WasapiPlaybackV1 r; r.stage=WasapiStageV1::Endpoint; r.result=-7; return r;
+    };
+    for(unsigned i=0;i<140;++i) {
+        AudioControlV1 queue;
+        unsigned backoffs=0;
+        const auto exhausted=RunWasapiRecoveryV1(mixer,queue,{i%(kMaxWasapiReopensV1+1),0},
+            failure,retryable,[&](AudioControlV1& c,std::uint32_t) noexcept {
+                ++backoffs; CHECK(c.SessionState()==AudioSessionStateV1::Recovering); return true;
+            });
+        CHECK(exhausted.retryBudgetExhausted&&exhausted.attempts==backoffs+1);
+        CHECK(exhausted.failures==exhausted.attempts&&!exhausted.terminal);
+        CHECK(exhausted.attempts==1+i%(kMaxWasapiReopensV1+1));
+        CHECK(queue.SessionState()==AudioSessionStateV1::Finished&&queue.StopRequested());
+    }
+    AudioControlV1 cancelled;
+    const auto stopped=RunWasapiRecoveryV1(mixer,cancelled,{8,50},failure,retryable,
+        [](AudioControlV1& c,std::uint32_t) noexcept {
+            c.RequestStop(); return false;
+        });
+    CHECK(stopped.attempts==1&&stopped.stoppedWhileRecovering&&!stopped.retryBudgetExhausted);
+    CHECK(!stopped.terminal&&cancelled.SessionState()==AudioSessionStateV1::Finished);
+    AudioControlV1 fatal;
+    const auto failed=RunWasapiRecoveryV1(mixer,fatal,{8,0},failure,
+        [](const WasapiPlaybackV1&) noexcept{return false;},noWait);
+    CHECK(failed.attempts==1&&failed.failures==1&&!failed.retryBudgetExhausted);
+    const auto limit=(std::numeric_limits<std::uint64_t>::max)();
+    auto total=limit-1; detail::AddSaturating(total,2);
+    CHECK(total==limit);
+}
+
 } // namespace
 
 int main() {
+    RecoverableSessionContracts();
     ConcurrentMuteMailbox();
     MasterOutputAndMute();
     MutedWetTimeline();

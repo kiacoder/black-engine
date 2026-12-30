@@ -21,13 +21,23 @@ void AudioControlV1::FinishStreamFromOwner() noexcept {
 
 void AudioControlV1::SetStreamRunningFromOwner(bool running) noexcept {
     if (!running) { FinishStreamFromOwner(); return; }
-    auto expected = static_cast<std::uint32_t>(AudioSessionStateV1::Starting);
-    const auto desired = static_cast<std::uint32_t>(AudioSessionStateV1::Running);
-    if (!session_.compare_exchange_strong(expected, desired, std::memory_order_acq_rel,
-                                          std::memory_order_acquire) &&
-        expected == static_cast<std::uint32_t>(AudioSessionStateV1::Unclaimed)) {
-        (void)session_.compare_exchange_strong(expected, desired, std::memory_order_acq_rel,
-                                               std::memory_order_acquire);
+    auto expected = session_.load(std::memory_order_acquire);
+    if (expected == static_cast<std::uint32_t>(AudioSessionStateV1::Unclaimed) ||
+        expected == static_cast<std::uint32_t>(AudioSessionStateV1::Starting) ||
+        expected == static_cast<std::uint32_t>(AudioSessionStateV1::Recovering)) {
+        (void)session_.compare_exchange_strong(expected,
+            static_cast<std::uint32_t>(AudioSessionStateV1::Running),
+            std::memory_order_acq_rel, std::memory_order_acquire);
+    }
+}
+
+void AudioControlV1::SetStreamRecoveringFromOwner() noexcept {
+    auto expected = session_.load(std::memory_order_acquire);
+    if (expected == static_cast<std::uint32_t>(AudioSessionStateV1::Starting) ||
+        expected == static_cast<std::uint32_t>(AudioSessionStateV1::Running)) {
+        (void)session_.compare_exchange_strong(expected,
+            static_cast<std::uint32_t>(AudioSessionStateV1::Recovering),
+            std::memory_order_acq_rel, std::memory_order_acquire);
     }
 }
 
