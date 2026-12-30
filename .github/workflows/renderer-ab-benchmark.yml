@@ -152,7 +152,7 @@ jobs:
         shell: pwsh
         run: |
           # Overlay the harness on both sides. The build step applies only the
-          # diagnostics-counter patch to the baseline, never the renderer
+          # diagnostics-counter patch only when needed, never the renderer
           # optimization, keeping the new measured path fields compilable.
           $workspace = $env:GITHUB_WORKSPACE
           $baselineDir = Join-Path $workspace 'baseline'
@@ -180,10 +180,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
           $buildLog = Join-Path $evidenceDir 'build-ci.log'
           $diagnosticsPatch = Join-Path $candidateDir 'tools/benchmark/native_ab_diagnostics.patch'
-          # Git for Windows may check out this patch with CRLF; source files are LF.
-          git -C $baselineDir apply --check --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
-          if ($LASTEXITCODE -ne 0) { throw 'Native A/B diagnostics patch does not apply to baseline' }
-          git -C $baselineDir apply --ignore-whitespace --verbose $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog -Append
+          # New baselines already contain the counters. Patch only a genuinely
+          # old baseline; reject a partial contract instead of masking a failure.
+          python (Join-Path $candidateDir 'tools/benchmark/prepare_native_ab_baseline.py') --baseline $baselineDir --patch $diagnosticsPatch 2>&1 | Tee-Object -FilePath $buildLog
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Select-String -LiteralPath (Join-Path $baselineDir 'engine/renderer.h') -Pattern 'geometryRebuildCount' -Quiet)) {
             throw 'Baseline renderer.h did not receive geometryRebuildCount diagnostics'
