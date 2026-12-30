@@ -1,5 +1,9 @@
 # Shadow atlas evidence: logical pages, physical slots and receiver tests
 
+## Dated local qualification - 30 December 2026
+
+[GPU qualification handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md): local candidate 29/31 native regressions, Vulkan curved exact, two D3D12 curved failures. Compiler inventory passed but is not pixel qualification. The failed fine-derivative experiment was discarded; no published shadow repair claimed.
+
 [Page and residency code](../engine/black_horizon_shadow_pages.cpp) · [CPU page tests](../tests/black_horizon_shadow_pages_tests.cpp) · [Physical atlas prototype](../docs/BLACK_ENGINE_BEP028_PHYSICAL_SHADOW_ATLAS.md) · [Clipmap prototype](../docs/BLACK_ENGINE_BEP030_MULTILEVEL_SHADOW_CLIPMAPS.md).
 
 A logical page describes a region in light space. Its physical slot is temporary. A receiver must find a covering, resident logical page and sample its mapped slot, not infer physical position from logical coordinates. A clipmap gives multiple scales; one policy is to try the finest covering resident page and fall back to a coarser one. Missing data needs an explicit final behavior.

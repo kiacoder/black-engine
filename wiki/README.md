@@ -1,5 +1,9 @@
 # Kiacoder Graphics & Rendering Wiki
 
+## GPU qualification - 30 December 2026
+
+[Native terrain and shadow handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md) distinguishes published terrain tests, historical replay results on an unpublished candidate, two failed D3D12 curved tests, and remaining qualification.
+
 ## Native level editor and portable projects — 29 December 2026
 
 [Native Level Editor](Native-Level-Editor.md) explains the new source-only Windows authoring workflow, V5/V7/V8 formats, background save and opening, recovery, and exact fixture evidence. [Public benchmark register](../docs/PUBLIC_BENCHMARKS.md) · [public issue register](../docs/PUBLIC_ISSUES.md) · [Black Engine website and live CI](https://kiacoder.github.io/black-engine/).

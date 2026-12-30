@@ -117,20 +117,20 @@
     },
     {
       "label": "Tracked source tree",
-      "value": "2,964 files / 126.14 MB",
-      "detail": "126,137,719 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
+      "value": "2,965 files / 126.15 MB",
+      "detail": "126,147,312 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
       "scope": "Exact publication Git tree"
     },
     {
       "label": "Physical text lines",
-      "value": "578,537",
+      "value": "578,605",
       "detail": "339,991 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC.",
       "scope": "Exact source tree classification"
     },
     {
       "label": "Markdown documentation",
-      "value": "699 files",
-      "detail": "44,393 physical Markdown lines including tracked wiki.",
+      "value": "700 files",
+      "detail": "44,461 physical Markdown lines including tracked wiki.",
       "scope": "Exact publication Git tree"
     }
   ]

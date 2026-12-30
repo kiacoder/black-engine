@@ -11,7 +11,7 @@ Controlled source-built Windows validation on D3D12 and Vulkan, on main-based wo
 
 Reproduction: build target `renderer_gpu_lod_atlas_tests` in the native Windows build. Run `--legacy-terrain-preflight-only` before GPU runs; set `BLACK_ENGINE_BACKEND=d3d12` or `vulkan` and select the intended available adapter. Run the above opt-in modes separately; optional `BLACK_ENGINE_TERRAIN_PARITY_DUMP` points to an isolated local directory for canonical raw RGBA16F/depth F32 dumps. Physical GPU tests are distinct from hosted CPU/software qualification. Existing partial renderer shadow experiments were not exercised in these scoped tests (native shadow receiver explicitly bypassed, legacy unlit); no shadow fix or performance claim follows.
 
-[Issue #8](https://github.com/kiacoder/black-engine/issues/8) remains an investigation: the historical v0.47 production-scene grazing comparison is not yet replayed with current main. Preserve its original thresholds and do not attribute its discrepancy to Black-Mesh without causal evidence.
+[Issue #8](https://github.com/kiacoder/black-engine/issues/8): historical v47 five-camera replay now passed on a local integrated shadow-receiver candidate, with shadows enabled. All ten within-API ordinary/clustered images were exact, all ten cross-API comparisons met original thresholds and five difference-mask symmetric differences were zero. Worst MAE .067279, worst affected pixels .847174%; grazing .059658/ .754774%. The local candidate is not published and the final-source replay remains pending. [Complete scope and metrics](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Preserve original thresholds and do not attribute a discrepancy to Black-Mesh without causal evidence.
 
 ## Current reconciliation — 2026-11-29
 

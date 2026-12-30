@@ -1,5 +1,9 @@
 # Terrain, procedural worlds and stable detail
 
+## Dated Black-Mesh validation - 30 December 2026
+
+[Terrain/foliage evidence](../research/BLACK_MESH_FINDINGS.md) and [GPU handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md) document published synthetic fixtures and a shadow-enabled five-camera historical replay on an unpublished candidate. Ordinary/clustered parity was exact in both APIs; all cross-API thresholds passed. Do not infer native streamed or alpha-clustered PBR conformance.
+
 **Reference article.** Procedural generation creates or places content from rules and inputs; it need not be random or GPU-generated. Define separable layers: terrain shape, material weights, water, vegetation distribution, gameplay navigation and visual placement. Persist the seed, generator version, parameter units and chunk identity. Changing a generator without versioning can alter every authored scene.
 
 ## Representations

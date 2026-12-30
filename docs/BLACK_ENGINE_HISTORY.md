@@ -1,5 +1,9 @@
 # Black Engine: the development history
 
+## 30 December 2026: native terrain and directional-shadow investigation
+
+Main [0ba84ef](https://github.com/kiacoder/black-engine/commit/0ba84efc1640e263faa9cba2c14a4504ad73ddea) published three terrain/foliage regression modes; 6/6 hosted workflows passed. A separate local shadow candidate passed 29/31 native tests and the five-camera historical v47 shadow-enabled terrain parity. D3D12 curved failures and the unsuccessful fine-derivative candidate are explicitly retained in the [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Neither issue is declared fixed by this checkpoint.
+
 ## 27–29 December 2026: native level editing and project files
 
 The native Windows editor grew from the visible flat dialog into a compact level workspace with independently editable Project Horizon objects, volumetric transform tools, a hierarchical outliner, searchable content, preferences, undo/redo and viewport controls. The original 151 authored entities were refined into 3,420 authored entities, or 3,492 including the existing player rig, without modifying original GLB sources. Portable storage evolved from self-contained V1 to named V5, managed V6, shared V7 and explicit V8 semantic fragments, then lazy activation, incremental encoding, background manual and automatic recovery saves and background project opening. The full local native and WARP regression is documented with test counts, exact framebuffer comparisons and scope. No production readiness or end-to-end FPS is claimed. [Editor engineering log](BLACK_ENGINE_EDITOR.md) · [public benchmark results](PUBLIC_BENCHMARKS.md) · [public issue register](PUBLIC_ISSUES.md).

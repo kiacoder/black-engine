@@ -276,7 +276,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 
 ## Existing GitHub issue conversations
 
-These public discussions may overlap registered records; do not count them as extra cubes.
+These public discussions may overlap registered records; do not count them as extra cubes. The [December 30 GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md) records the historical terrain replay and the two remaining D3D12 curved-shadow failures on an unpublished candidate; no issue status was promoted solely on that evidence.
 
 - [Directional shadow bias and clipmap edge artifacts](https://github.com/kiacoder/black-engine/issues/7)
 - [Terrain/vegetation rendering differences in Black-Mesh LOD paths](https://github.com/kiacoder/black-engine/issues/8)

@@ -2,7 +2,8 @@
 
 ## Current terrain and vegetation investigation (2026-12-30)
 
-- GitHub #8: synthetic native opaque PBR cluster parity, ordinary alpha-cutout and separate actual legacy GPU atlas sloping-terrain fixtures passed D3D12/Vulkan; no native streamed or alpha-clustered PBR claim. Matched historical v0.47 scene replay remains pending, so the investigation remains open. [Evidence and commands](../research/BLACK_MESH_FINDINGS.md).
+- GitHub #8: synthetic native opaque PBR cluster parity, ordinary alpha-cutout and separate actual legacy GPU atlas sloping-terrain fixtures passed D3D12/Vulkan; no native streamed or alpha-clustered PBR claim. Matched shadow-enabled historical v47 replay passed on an unpublished integrated candidate (10/10 within-API exact; all ten cross-API thresholds passed). The final published-code replay remains pending; issue stays open until qualified. [Evidence and commands](../research/BLACK_MESH_FINDINGS.md).
+- GitHub #7: unpublished precision-aware shadow receiver candidate passed 29/31 native tests. D3D12 classic/clipmap curved tests remain failing (144 filtered classic, 91 hard and 172 filtered clipmap false dark pixels across four unoccluded views). Vulkan curved tests exact and 514 contact pixels retained per path. Explicit fine derivatives did not resolve the failures; no production fix claimed. [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md).
 
 ## Current editor and project scope (2026-12-29)
 

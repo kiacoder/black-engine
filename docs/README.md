@@ -10,7 +10,7 @@ Black Engine is a **development preview**. Declared project version 0.1.0, disti
 | December 24–25 audit, exact repair IDs, CI, mistakes/lessons | [Engineering retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) |
 | Native level editor and portable project formats | [Editor guide](BLACK_ENGINE_EDITOR.md), [editor wiki](../wiki/Native-Level-Editor.md) |
 | Known bugs, dated benchmarks and live CI | [Public issue register](PUBLIC_ISSUES.md), [benchmarks](PUBLIC_BENCHMARKS.md), [Black Engine website](https://kiacoder.github.io/black-engine/) |
-| Continue active engineering | [NEXT](NEXT.md), [AI handoff](AI_HANDOFF.md), [backend backlog](BACKEND_OPEN_TASKS.md) |
+| Continue active engineering | [NEXT](NEXT.md), [AI handoff](AI_HANDOFF.md), [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md), [backend backlog](BACKEND_OPEN_TASKS.md) |
 | Build and qualify platforms | [Platform build guide](PLATFORM_BUILD.md), [Linux capability status](BLACK_ENGINE_LINUX_CAPABILITY_STATUS.md), [RHI hosting contract](RHI_HOSTING_CONTRACT.md) |
 | Audio subsystem | [Black Echo audio roadmap and V1 scope](BLACK_ECHO_AUDIO_ROADMAP.md) |
 | Rules and architecture | [Master plan / Article Zero](MASTER_PLAN.md), [RHI](RHI_CONTRACT.md), [FrameGraph](FRAME_GRAPH_CONTRACT.md) |

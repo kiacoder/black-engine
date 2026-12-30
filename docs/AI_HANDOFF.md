@@ -1,5 +1,9 @@
 # Black Engine — active engineering handoff
 
+## GPU handoff - 30 December 2026
+
+Start with [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Published terrain regressions at 0ba84ef passed 6/6 hosted workflows; the unpublished integrated shadow candidate passed 29/31 native tests. Historical v47 shadow-enabled terrain parity passed on the candidate. Keep both issues open until final qualified source is published; the discarded D3D12 fine-derivative experiment is not a fix.
+
 Engineering checkpoint: 30 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
 
 ## Working contract

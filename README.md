@@ -19,9 +19,9 @@
 | Verified snapshot | Scale or result |
 | --- | ---: |
 | Project code, shaders, tests and tooling (physical lines) | **339,991** |
-| All tracked text, including docs, fixtures, vendor and generated data | **578,537 lines** |
-| Markdown documentation and wiki | **699 files / 44,393 lines** |
-| Complete tracked source tree, including assets and research | **2,964 files / 126.14 MB** |
+| All tracked text, including docs, fixtures, vendor and generated data | **578,605 lines** |
+| Markdown documentation and wiki | **700 files / 44,461 lines** |
+| Complete tracked source tree, including assets and research | **2,965 files / 126.15 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |
@@ -98,7 +98,7 @@ Black Engine is a research-oriented independent project with reproducible experi
 - **Browser proof:** valid WASM and both tested SDKs; 8/8 local exact-artifact WebGPU scenarios. Hosted WebGPU GPU steps without adapters were explicitly skipped, not counted as graphics passes.
 - **Controlled test evidence:** 18 supported native RHI phases, 2 CLI checks, bounded native recovery and 37,265/37,265 controlled GPU pixel checks. Not arbitrary physical loss/race qualification.
 - **Editor project storage:** on a two-scene Horizon CPU fixture, V8 stored 197,392,013 bytes rather than V7’s 412,250,040 bytes. Exact incremental encoding of one metadata edit took 3,220.05 ms versus 22,694.9 ms for a full rebuild in the latest merged-source run (editor open concurrently); 3,986 fragments reused and only three rebuilt. An earlier run measured 1,763.56 ms versus 11,542.5 ms. These are isolated in-memory measurements, not disk throughput or frame FPS. [Measurements and limitations](docs/PUBLIC_BENCHMARKS.md).
-- **Transparency:** browse the [public issue register](docs/PUBLIC_ISSUES.md), [Black Engine website and CI dashboard](https://kiacoder.github.io/black-engine/), and [known limitations](docs/KNOWN_FAILURES.md). The 100/179 closed audit result was a December 25 checkpoint, not a count of the current issue register.
+- **Transparency:** browse the [public issue register](docs/PUBLIC_ISSUES.md), [Black Engine website and CI dashboard](https://kiacoder.github.io/black-engine/), [known limitations](docs/KNOWN_FAILURES.md), and [December 30 GPU qualification handoff](docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md). The 100/179 closed audit result was a December 25 checkpoint, not a count of the current issue register.
 
 [Complete 24–25 December engineering retrospective](docs/BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) · [Current implementation status](docs/CURRENT_STATUS.md) · [Known limitations](docs/KNOWN_FAILURES.md) · [Release gates](docs/BLACK_ENGINE_V1_RELEASE_GATES.md)
 

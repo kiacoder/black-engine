@@ -2,7 +2,7 @@
 
 ## 30 December 2026 - terrain and foliage path qualification
 
-Native opaque lossless cluster and ordinary alpha-cutout fixtures passed on D3D12/Vulkan; actual legacy sloping GPU-atlas all-base/mixed/far CPU selection and strict near image/depth matched both APIs. The historical production-scene discrepancy remains open pending matched replay; see [Black-Mesh evidence](../research/BLACK_MESH_FINDINGS.md).
+Native opaque lossless cluster and ordinary alpha-cutout fixtures passed on D3D12/Vulkan; actual legacy sloping GPU-atlas all-base/mixed/far CPU selection and strict near image/depth matched both APIs. The shadow-enabled v47 historical five-camera replay on an unpublished integrated candidate now passed 10/10 exact ordinary/clustered images and all 10 cross-backend thresholds (maximum MAE .067279, .847174% affected pixels). The separate local shadow candidate passed 29/31 native tests; two strict D3D12 curved tests remain failing. No code fix claimed or released. See [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md) and [Black-Mesh evidence](../research/BLACK_MESH_FINDINGS.md).
 
 ## 30 December 2026 - selection contour repair
 
