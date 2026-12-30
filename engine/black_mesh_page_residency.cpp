@@ -452,6 +452,9 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::Initialize(
         std::vector<bool> pinned;
         std::vector<BlackMeshPageState> states;
         std::vector<std::uint64_t> lastTouch(layout.pages.size(), 0u);
+        std::vector<std::uint32_t> lruHeap(layout.pages.size()), pendingPages(layout.pages.size());
+        std::vector<std::size_t> lruPositions(layout.pages.size()), pendingPositions(layout.pages.size());
+        auto clusterToPage = layout.clusterToPage;
         pageBytes.reserve(layout.pages.size());
         pinned.reserve(layout.pages.size());
         states.reserve(layout.pages.size());
@@ -467,7 +470,12 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::Initialize(
         pinned_ = std::move(pinned);
         states_ = std::move(states);
         lastTouch_ = std::move(lastTouch);
-        clusterToPage_ = layout.clusterToPage;
+        clusterToPage_ = std::move(clusterToPage);
+        lruHeap_ = std::move(lruHeap);
+        pendingPages_ = std::move(pendingPages);
+        lruPositions_ = std::move(lruPositions);
+        pendingPositions_ = std::move(pendingPositions);
+        lruCount_ = pendingCount_ = 0;
         budgetBytes_ = budgetBytes;
         pinnedBytes_ = layout.pinnedPayloadBytes;
         residentBytes_ = layout.pinnedPayloadBytes;
@@ -487,11 +495,13 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::RequestPage(
         return result;
     }
     if (states_[pageId] == BlackMeshPageState::resident) {
-        lastTouch_[pageId] = frameSerial;
+        TouchResident(pageId, frameSerial);
         return result;
     }
-    if (states_[pageId] == BlackMeshPageState::nonResident)
+    if (states_[pageId] == BlackMeshPageState::nonResident) {
         states_[pageId] = BlackMeshPageState::requested;
+        InsertPending(pageId);
+    }
     lastTouch_[pageId] = frameSerial;
     return result;
 }
@@ -504,7 +514,7 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::CommitPage(
         return result;
     }
     if (states_[pageId] == BlackMeshPageState::resident) {
-        lastTouch_[pageId] = frameSerial;
+        TouchResident(pageId, frameSerial);
         return result;
     }
     if (states_[pageId] != BlackMeshPageState::requested) {
@@ -522,48 +532,16 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::CommitPage(
         return result;
     }
 
-    std::vector<std::uint32_t> evictionCandidates;
-    try {
-        if (candidateResident > budgetBytes_) {
-            evictionCandidates.reserve(pageBytes_.size());
-            for (std::uint32_t page = 0; page < pageBytes_.size(); ++page) {
-                if (page == pageId || pinned_[page] ||
-                    states_[page] != BlackMeshPageState::resident)
-                    continue;
-                evictionCandidates.push_back(page);
-            }
-            std::sort(
-                evictionCandidates.begin(), evictionCandidates.end(),
-                [&](std::uint32_t a, std::uint32_t b) {
-                    if (lastTouch_[a] != lastTouch_[b])
-                        return lastTouch_[a] < lastTouch_[b];
-                    return a < b;
-                });
-        }
-    } catch (const std::bad_alloc&) {
-        result.error = BlackMeshPageResidencyError::allocationFailed;
-        return result;
-    }
+    // The request fits alongside pinned pages, so all necessary evictions
+    // are available in the unpinned-resident heap. No allocation or failure
+    // point remains after the budget and checked-add validation above.
+    while (candidateResident > budgetBytes_)
+        candidateResident -= EvictOldest();
 
-    std::size_t evictCount = 0;
-    while (candidateResident > budgetBytes_ &&
-           evictCount < evictionCandidates.size()) {
-        candidateResident -= pageBytes_[evictionCandidates[evictCount]];
-        ++evictCount;
-    }
-    if (candidateResident > budgetBytes_) {
-        result.error = BlackMeshPageResidencyError::pageExceedsBudget;
-        return result;
-    }
-
-    for (std::size_t i = 0; i < evictCount; ++i) {
-        const auto evicted = evictionCandidates[i];
-        states_[evicted] = BlackMeshPageState::nonResident;
-        residentBytes_ -= pageBytes_[evicted];
-        ++evictionCount_;
-    }
+    RemovePending(pageId);
     states_[pageId] = BlackMeshPageState::resident;
     lastTouch_[pageId] = frameSerial;
+    InsertLru(pageId);
     residentBytes_ += pageBytes_[pageId];
     return result;
 }
@@ -579,7 +557,7 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::TouchPage(
         result.error = BlackMeshPageResidencyError::pageNotRequested;
         return result;
     }
-    lastTouch_[pageId] = frameSerial;
+    TouchResident(pageId, frameSerial);
     return result;
 }
 
@@ -594,6 +572,7 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::AbandonPage(
         result.error = BlackMeshPageResidencyError::pageNotRequested;
         return result;
     }
+    RemovePending(pageId);
     states_[pageId] = BlackMeshPageState::nonResident;
     lastTouch_[pageId] = 0u;
     return result;
@@ -616,32 +595,80 @@ BlackMeshPageResidencyResult BlackMeshPageResidency::SetBudget(
     return result;
 }
 
-void BlackMeshPageResidency::TrimResidentSet() {
-    while (residentBytes_ > budgetBytes_) {
-        std::uint32_t oldest = UINT32_MAX;
+bool BlackMeshPageResidency::Older(std::uint32_t a, std::uint32_t b) const noexcept {
+    return lastTouch_[a] != lastTouch_[b] ? lastTouch_[a] < lastTouch_[b] : a < b;
+}
 
-        for (std::uint32_t page = 0; page < pageBytes_.size(); ++page) {
-            if (pinned_[page] ||
-                states_[page] != BlackMeshPageState::resident)
-                continue;
+void BlackMeshPageResidency::SwapLru(std::size_t a, std::size_t b) noexcept {
+    std::swap(lruHeap_[a], lruHeap_[b]);
+    lruPositions_[lruHeap_[a]] = a;
+    lruPositions_[lruHeap_[b]] = b;
+}
 
-            if (oldest == UINT32_MAX ||
-                lastTouch_[page] < lastTouch_[oldest] ||
-                (lastTouch_[page] == lastTouch_[oldest] &&
-                 page < oldest)) {
-                oldest = page;
-            }
-        }
-
-        if (oldest == UINT32_MAX)
-            break;
-
-        states_[oldest] = BlackMeshPageState::nonResident;
-        residentBytes_ -= pageBytes_[oldest];
-        ++evictionCount_;
+void BlackMeshPageResidency::RepairLru(std::size_t position) noexcept {
+    if (position != 0 && Older(lruHeap_[position], lruHeap_[(position - 1) / 2])) {
+        do {
+            const auto parent = (position - 1) / 2;
+            if (!Older(lruHeap_[position], lruHeap_[parent])) break;
+            SwapLru(position, parent);
+            position = parent;
+        } while (position != 0);
+        return;
+    }
+    while (position < lruCount_ / 2) {
+        auto child = position * 2 + 1;
+        if (child + 1 < lruCount_ && Older(lruHeap_[child + 1], lruHeap_[child]))
+            ++child;
+        if (!Older(lruHeap_[child], lruHeap_[position])) break;
+        SwapLru(position, child);
+        position = child;
     }
 }
 
+void BlackMeshPageResidency::TouchResident(std::uint32_t page, std::uint64_t serial) noexcept {
+    lastTouch_[page] = serial;
+    if (!pinned_[page]) RepairLru(lruPositions_[page]);
+}
+
+void BlackMeshPageResidency::InsertLru(std::uint32_t page) noexcept {
+    const auto position = lruCount_++;
+    lruHeap_[position] = page;
+    lruPositions_[page] = position;
+    RepairLru(position);
+}
+
+std::uint64_t BlackMeshPageResidency::EvictOldest() noexcept {
+    const auto page = lruHeap_[0];
+    --lruCount_;
+    if (lruCount_ != 0) {
+        lruHeap_[0] = lruHeap_[lruCount_];
+        lruPositions_[lruHeap_[0]] = 0;
+        RepairLru(0);
+    }
+    states_[page] = BlackMeshPageState::nonResident;
+    const auto bytes = pageBytes_[page];
+    residentBytes_ -= bytes;
+    ++evictionCount_;
+    return bytes;
+}
+
+void BlackMeshPageResidency::InsertPending(std::uint32_t page) noexcept {
+    pendingPositions_[page] = pendingCount_;
+    pendingPages_[pendingCount_++] = page;
+}
+
+void BlackMeshPageResidency::RemovePending(std::uint32_t page) noexcept {
+    const auto position = pendingPositions_[page];
+    --pendingCount_;
+    const auto tail = pendingPages_[pendingCount_];
+    pendingPages_[position] = tail;
+    pendingPositions_[tail] = position;
+}
+
+void BlackMeshPageResidency::TrimResidentSet() noexcept {
+    while (residentBytes_ > budgetBytes_ && lruCount_ != 0)
+        (void)EvictOldest();
+}
 bool BlackMeshPageResidency::IsPageResident(
     std::uint32_t pageId) const noexcept {
     return ValidPage(pageId) &&
@@ -663,9 +690,19 @@ BlackMeshPageState BlackMeshPageResidency::PageState(
 
 std::vector<std::uint32_t> BlackMeshPageResidency::PendingRequests() const {
     std::vector<std::uint32_t> result;
-    for (std::uint32_t page = 0; page < states_.size(); ++page)
-        if (states_[page] == BlackMeshPageState::requested)
-            result.push_back(page);
+    if (states_.empty() || pendingCount_ == 0) return result;
+    result.reserve(pendingCount_);
+    // Sparse enumeration sorts only active requests; dense enumeration keeps
+    // the original ordered linear pass rather than sorting a large list.
+    if (pendingCount_ <= states_.size() / 4) {
+        result.insert(result.end(), pendingPages_.begin(),
+                      pendingPages_.begin() + static_cast<std::ptrdiff_t>(pendingCount_));
+        std::sort(result.begin(), result.end());
+    } else {
+        for (std::uint32_t page = 0; page < states_.size(); ++page)
+            if (states_[page] == BlackMeshPageState::requested)
+                result.push_back(page);
+    }
     return result;
 }
 

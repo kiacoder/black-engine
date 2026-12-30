@@ -87,6 +87,128 @@ bool SameLayout(const black::mesh::BlackMeshPageLayout& a,
     return true;
 }
 
+void CheckResidencyModel(const black::mesh::BlackMeshPageLayout& layout) {
+    using namespace black::mesh;
+    using State = BlackMeshPageState;
+    using Error = BlackMeshPageResidencyError;
+    const auto count = static_cast<std::uint32_t>(layout.pages.size());
+    const auto pinned = layout.pinnedPayloadBytes;
+    const auto total = layout.totalPayloadBytes;
+    std::vector<State> states(count, State::nonResident);
+    std::vector<std::uint64_t> touched(count);
+    std::uint64_t budget = total, resident = pinned;
+    std::uint32_t evictions = 0;
+    for (std::uint32_t page = 0; page < count; ++page)
+        if (layout.pages[page].pinned) states[page] = State::resident;
+
+    BlackMeshPageResidency actual;
+    if (!actual.Initialize(layout, budget)) {
+        Check(false, "model fixture initialization");
+        return;
+    }
+    auto trim = [&] {
+        while (resident > budget) {
+            auto oldest = count;
+            for (std::uint32_t page = 0; page < count; ++page)
+                if (states[page] == State::resident && !layout.pages[page].pinned &&
+                    (oldest == count || touched[page] < touched[oldest] ||
+                     (touched[page] == touched[oldest] && page < oldest)))
+                    oldest = page;
+            if (oldest == count) return false;
+            states[oldest] = State::nonResident;
+            resident -= layout.pages[oldest].payloadBytes;
+            ++evictions;
+        }
+        return true;
+    };
+    auto compare = [&] {
+        std::vector<std::uint32_t> pending;
+        std::uint32_t residents = 0;
+        bool ok = actual.BudgetBytes() == budget && actual.PinnedBytes() == pinned &&
+            actual.ResidentBytes() == resident && actual.EvictionCount() == evictions;
+        for (std::uint32_t page = 0; page < count; ++page) {
+            ok = ok && actual.PageState(page) == states[page];
+            if (states[page] == State::requested) pending.push_back(page);
+            if (states[page] == State::resident) ++residents;
+        }
+        return ok && actual.PendingRequests() == pending &&
+            actual.ResidentPageCount() == residents;
+    };
+    auto step = [&](unsigned op, std::uint32_t page, std::uint64_t serial, std::uint64_t nextBudget) {
+        Error expected = Error::none, observed = Error::none;
+        if (op == 4) {
+            observed = actual.SetBudget(nextBudget).error;
+            if (nextBudget < pinned) expected = Error::budgetBelowPinnedBytes;
+            else { budget = nextBudget; if (!trim()) return false; }
+        } else if (page >= count) {
+            expected = Error::invalidPage;
+            if (op == 0) observed = actual.RequestPage(page, serial).error;
+            else if (op == 1) observed = actual.CommitPage(page, serial).error;
+            else if (op == 2) observed = actual.TouchPage(page, serial).error;
+            else observed = actual.AbandonPage(page).error;
+        } else if (op == 0) {
+            observed = actual.RequestPage(page, serial).error;
+            if (states[page] == State::nonResident) states[page] = State::requested;
+            touched[page] = serial;
+        } else if (op == 1) {
+            observed = actual.CommitPage(page, serial).error;
+            if (states[page] == State::resident) touched[page] = serial;
+            else if (states[page] != State::requested) expected = Error::pageNotRequested;
+            else if (layout.pages[page].payloadBytes > budget - pinned) expected = Error::pageExceedsBudget;
+            else {
+                // Independent linear oracle: reserve space before admitting
+                // the requested page, which cannot evict itself.
+                const auto bytes = layout.pages[page].payloadBytes;
+                budget -= bytes;
+                const bool ok = trim();
+                budget += bytes;
+                if (!ok) return false;
+                states[page] = State::resident;
+                touched[page] = serial;
+                resident += bytes;
+            }
+        } else if (op == 2) {
+            observed = actual.TouchPage(page, serial).error;
+            if (states[page] != State::resident) expected = Error::pageNotRequested;
+            else touched[page] = serial;
+        } else {
+            observed = actual.AbandonPage(page).error;
+            if (states[page] != State::requested) expected = Error::pageNotRequested;
+            else { states[page] = State::nonResident; touched[page] = 0; }
+        }
+        return observed == expected && compare();
+    };
+
+    // Dense then sparse pending sets and equal-serial LRU ties.
+    for (auto page = count; page > 0; --page)
+        if (!step(0, page - 1, 12, 0)) { Check(false, "dense pending oracle"); return; }
+    for (std::uint32_t page = 0; page < count; ++page)
+        if (!step(1, page, 12, 0)) { Check(false, "admission oracle"); return; }
+    if (!step(4, 0, 0, pinned)) { Check(false, "full budget trim oracle"); return; }
+
+    std::uint64_t random = 0x184719b6u;
+    auto next = [&] { random = random * 6364136223846793005ull + 1; return random >> 32; };
+    for (unsigned i = 0; i < 5000; ++i) {
+        const auto op = static_cast<unsigned>(next() % 5);
+        const auto page = static_cast<std::uint32_t>(next() % (count + 1));
+        const auto serial = next() % 31; // ties and backwards touches
+        const auto nextBudget = i % 17 == 0 && pinned != 0 ? pinned - 1 :
+            pinned + next() % (total - pinned + 1);
+        if (!step(op, page, serial, nextBudget)) {
+            std::cerr << "Residency oracle mismatch at step " << i << '\n';
+            Check(false, "seeded mixed residency operation oracle");
+            return;
+        }
+    }
+    // Copying a live owner preserves its active storage and counters.
+    auto copied = actual;
+    Check(copied.PendingRequests() == actual.PendingRequests() &&
+          copied.ResidentBytes() == actual.ResidentBytes(), "residency copy matches");
+    Check(static_cast<bool>(copied.SetBudget(pinned)) && compare(),
+          "copy mutations leave original residency unchanged");
+    Check(true, "5,000 mixed residency operations match linear oracle");
+}
+
 } // namespace
 
 int main() {
@@ -128,6 +250,7 @@ int main() {
     }
     Check(SameLayout(layout,repeated),
           "virtual page layout is byte-for-byte deterministic");
+    if (layoutResult) CheckResidencyModel(layout);
     Check(layout.pages.size() > 2u,
           "small target size forces multiple virtual pages");
     Check(layout.clusterToPage.size() == hierarchy.geometry.clusters.size() &&

@@ -494,7 +494,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Page residency eviction and pending enumeration use repeated linear scans",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {

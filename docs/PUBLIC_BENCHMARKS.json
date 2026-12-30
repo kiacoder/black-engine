@@ -158,6 +158,12 @@
       "scope": "Local GCC 15.2 CPU construction benchmark, Dec 31"
     },
     {
+      "label": "CPU page residency budget trim",
+      "value": "53.57 to 0.277 ms",
+      "detail": "8192 resident pages trimmed to 2048; 3000 admission sequences 20.77 to 0.072 ms and sparse pending enumeration 21.14 to 0.182 ms. Seven alternating pairs, 3101504 exact serialized bytes; fixed 24-byte/page logical bookkeeping tradeoff. No I/O, GPU or FPS claim.",
+      "scope": "Local GCC 15.2 CPU policy benchmark, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

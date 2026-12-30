@@ -141,7 +141,22 @@ private:
     bool ValidPage(std::uint32_t pageId) const noexcept {
         return pageId < pageBytes_.size();
     }
-    void TrimResidentSet();
+    void TrimResidentSet() noexcept;
+    bool Older(std::uint32_t a, std::uint32_t b) const noexcept;
+    void SwapLru(std::size_t a, std::size_t b) noexcept;
+    void RepairLru(std::size_t position) noexcept;
+    void TouchResident(std::uint32_t page, std::uint64_t serial) noexcept;
+    void InsertLru(std::uint32_t page) noexcept;
+    std::uint64_t EvictOldest() noexcept;
+    void InsertPending(std::uint32_t page) noexcept;
+    void RemovePending(std::uint32_t page) noexcept;
+
+    // Fixed-size storage is allocated transactionally by Initialize. Active
+    // prefixes are a min-heap of unpinned residents and an unordered pending
+    // list; per-page positions make touches and removals independent of n.
+    std::vector<std::uint32_t> lruHeap_, pendingPages_;
+    std::vector<std::size_t> lruPositions_, pendingPositions_;
+    std::size_t lruCount_ = 0, pendingCount_ = 0;
 
     std::vector<std::uint64_t> pageBytes_;
     std::vector<bool> pinned_;
