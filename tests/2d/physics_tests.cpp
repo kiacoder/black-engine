@@ -117,6 +117,46 @@ static void rollback() {
           "contact budget not reported");
     check(w.read(b)->center.x==before.center.x&&w.read(b)->velocity.x==before.velocity.x,
           "partial budget-failed state escaped");
+    // A failed tick must retain previously published contacts, not just an
+    // initially empty event list. At 300 units/s the first tick hits one
+    // wall, while the next would hit both walls within the same tick.
+    p::World published(c);
+    const auto right=add(published,{{2,0},{.1,5},{},0,1,0});
+    const auto left=add(published,{{-2,0},{.1,5},{},0,1,0});
+    const auto moving=add(published,{{0,0},{.1,.1},{300,0},1,1,0});
+    check(step(published).contacts==1,"rollback fixture needs a published contact");
+    const auto last=published.contacts();
+    const auto event=last.front();
+    const std::array ids{right,left,moving};
+    std::array<p::Body,3> snapshot{};
+    for(std::size_t i=0;i<ids.size();++i) snapshot[i]=published.read(ids[i]).value();
+    const auto same_vector=[](p::Vector a,p::Vector b) {
+        return a.x==b.x&&a.y==b.y;
+    };
+    for(int attempt=0;attempt<2;++attempt) {
+        const auto fail=published.tick();
+        check(fail.status==p::Status::contact_budget&&fail.contacts==0&&
+              fail.resting_bodies==0,"expected repeated budget failure");
+        for(std::size_t i=0;i<ids.size();++i) {
+            const auto actual=published.read(ids[i]).value();
+            const auto& prior=snapshot[i];
+            check(same_vector(actual.center,prior.center)&&same_vector(actual.half,prior.half)&&
+                  same_vector(actual.velocity,prior.velocity)&&actual.mass==prior.mass&&
+                  actual.bounce==prior.bounce&&actual.friction==prior.friction&&
+                  actual.filter.category==prior.filter.category&&actual.filter.mask==prior.filter.mask,
+                  "failed tick changed a published body");
+        }
+        const auto retained=published.contacts();
+        check(retained.size()==1&&retained.data()==last.data(),"failed tick replaced published contact view");
+        const auto& e=retained.front();
+        check(e.a==event.a&&e.b==event.b&&same_vector(e.normal,event.normal)&&
+              e.tick_fraction==event.tick_fraction&&e.normal_impulse==event.normal_impulse,
+              "failed tick changed a published contact");
+    }
+    check(published.impulse(moving,{300,0}),"rollback recovery impulse");
+    check(step(published).contacts==0&&published.contacts().empty(),
+          "successful tick after failure did not publish fresh contacts");
+
     p::World limited(still());
     const auto fast=add(limited,{{999999,0},{.1,.1},{800,0},1});
     check(limited.tick().status==p::Status::numeric_limit&&limited.read(fast)->center.x==999999,

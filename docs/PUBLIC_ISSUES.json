@@ -326,7 +326,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Physics2D tick failure may publish partial state despite 'no partial step' contract",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
