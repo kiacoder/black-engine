@@ -1,6 +1,7 @@
 #include "animation_player2d.h"
 #include "scene_sprites2d.h"
 #include "image_export2d.h"
+#include <array>
 #include <iostream>
 #include <sstream>
 #include <type_traits>
@@ -75,5 +76,53 @@ int main() try {
     Entity2D old;
     {Scene2D temporary;old=temporary.create();}
     Scene2D later;later.create();check(!later.alive(old),"destroyed scene identity not reused");
+    // Lowest-index reuse is observable API behavior. Build a sparse scene,
+    // release slots in reverse/strided order and compare to a linear oracle.
+    Scene2D recycled;
+    constexpr std::size_t slots=257;
+    std::array<Entity2D,slots> handles{};
+    std::array<bool,slots> live{};
+    for(std::size_t i=0;i<slots;++i) {
+        handles[i]=recycled.create();
+        live[i]=true;
+        check(handles[i].index==i&&handles[i].generation==1,"initial slot identity");
+    }
+    for(std::size_t cycle=0;cycle<8;++cycle) {
+        for(std::size_t n=0;n<97;++n) {
+            const auto i=(cycle*37+n*73)%slots;
+            recycled.destroy(handles[i]);
+            live[i]=false;
+            check(!recycled.alive(handles[i]),"released token stays stale");
+            rejects([&]{recycled.destroy(handles[i]);},"duplicate slot release rejected");
+        }
+        const auto count=recycled.size();
+        auto invalid=Affine2{};
+        invalid.tx=std::numeric_limits<float>::infinity();
+        rejects([&]{recycled.create(invalid);},"bad creation does not consume free slot");
+        check(recycled.size()==count,"rejected creation preserves count");
+        for(std::size_t i=0;i<slots;++i) {
+            if(live[i]) continue;
+            const auto prior=handles[i];
+            const auto replacement=recycled.create(Affine2::trs({float(i),float(cycle)},0));
+            check(replacement.index==i&&replacement.generation==prior.generation+1&&
+                  replacement.scene==prior.scene,"lowest reusable index and generation parity");
+            check(!recycled.alive(prior)&&recycled.alive(replacement)&&
+                  !recycled.parent(replacement)&&recycled.local(replacement).tx==float(i),
+                  "recycled slot reset and stale identity");
+            handles[i]=replacement;
+            live[i]=true;
+        }
+        check(recycled.size()==slots,"all recycled slots accounted for");
+    }
+    recycled.set_parent(handles[1],handles[0]);
+    recycled.set_local(handles[1],Affine2::trs({3,4},0));
+    recycled.destroy(handles[0]);
+    check(!recycled.parent(handles[1])&&recycled.world(handles[1]).tx==3,
+          "children detach with local transform unchanged");
+    const auto root=recycled.create();
+    check(root.index==0&&!recycled.parent(root)&&!recycled.alive(handles[0]),
+          "recycled parent does not reconnect children");
+    const auto appended=recycled.create();
+    check(appended.index==slots&&appended.generation==1,"append after heap empties");
     std::cout<<"PASS: "<<checks<<" checks\n";return 0;
 } catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}

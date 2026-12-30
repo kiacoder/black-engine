@@ -1,6 +1,8 @@
 #pragma once
 #include "math2d.h"
+#include <algorithm>
 #include <atomic>
+#include <functional>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -32,6 +34,8 @@ class Scene2D {
     }
     const std::uint64_t identity_=allocate_identity();
     std::vector<Slot> slots_;
+    // Min-heap of reusable indices preserves the historical lowest-slot order.
+    std::vector<std::uint32_t> free_slots_;
     std::size_t count_=0;
     const Slot& checked(Entity2D e) const {
         if (!alive(e)) throw std::invalid_argument("stale 2D entity");
@@ -54,15 +58,25 @@ public:
     std::size_t size() const noexcept { return count_; }
     Entity2D create(Affine2 local={}) {
         if (!local.valid()) throw std::invalid_argument("nonfinite local transform");
-        for (std::size_t i=0;i<slots_.size();++i) {
+        if (!free_slots_.empty()) {
+            const auto i=free_slots_.front();
+            std::pop_heap(free_slots_.begin(),free_slots_.end(),std::greater<>{});
+            free_slots_.pop_back();
             auto& s=slots_[i];
-            if (!s.alive && s.generation!=0) {
-                s.local=local; s.parent.reset(); s.alive=true; ++count_;
-                return {static_cast<std::uint32_t>(i),s.generation,identity_};
-            }
+            s.local=local; s.parent.reset(); s.alive=true; ++count_;
+            return {i,s.generation,identity_};
         }
-        if (slots_.size()>=std::numeric_limits<std::uint32_t>::max())
+        constexpr auto limit=static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max());
+        if (slots_.size()>=limit)
             throw std::length_error("2D entity capacity exhausted");
+        // Reserve one heap entry per possible live slot as the scene grows.
+        // This keeps destroy allocation-free, as before, while preserving
+        // amortized constant-time append and leaving state intact on failure.
+        const auto needed=slots_.size()+1;
+        if (free_slots_.capacity()<needed) {
+            const auto capacity=free_slots_.capacity();
+            free_slots_.reserve(capacity>limit/2?limit:std::max(needed,capacity*2));
+        }
         slots_.push_back({1,true,local,{}});
         ++count_;
         return {static_cast<std::uint32_t>(slots_.size()-1),1,identity_};
@@ -70,6 +84,12 @@ public:
     // Children become roots, keeping their local (not world) transforms.
     void destroy(Entity2D e) {
         auto& s=checked(e);
+        // Capacity was reserved during append; this cannot allocate.
+        // Retired slots never enter the heap.
+        if (s.generation!=std::numeric_limits<std::uint32_t>::max()) {
+            free_slots_.push_back(e.index);
+            std::push_heap(free_slots_.begin(),free_slots_.end(),std::greater<>{});
+        }
         for (auto& child:slots_)
             if (child.alive && child.parent==e) child.parent.reset();
         s.alive=false;

@@ -116,6 +116,12 @@
       "scope": "Strict GCC CPU microbenchmark, Dec 29"
     },
     {
+      "label": "2D entity slot allocation",
+      "value": "49.68 to 0.89 ms",
+      "detail": "20,000 appends; 4,000 sparse slot reuses 9.717 to 0.053 ms; seven alternating pairs, exact replacement IDs/generations. Isolated creation only; destruction excluded; not FPS.",
+      "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

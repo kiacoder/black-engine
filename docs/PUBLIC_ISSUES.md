@@ -4,11 +4,15 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 169 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 55 published verified.
+**228 registered**: 168 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 56 published verified.
 
-Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is locally verified pending hosted checks: [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
+Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
-A3-PHYS-01: existing transactional physics tick verified against a stronger rollback regression on Windows and Ubuntu GCC. A prior successful collision's contact view and all body fields survive two consecutive budget failures; a subsequent successful step publishes fresh contacts. Both the original 8fd4976 implementation and later a0ce6ea already publish by swapping scratch state only on success. No runtime repair was necessary and no partial-state defect was reproduced. After hosted qualification, reconcile this candidate as historical/disputed rather than counting it as a newly fixed runtime bug. [Regression](../tests/2d/physics_tests.cpp).
+[GitHub issue #17](https://github.com/kiacoder/black-engine/issues/17): scoped GPU SDR display adjustment verified by original software WARP 10/10, corrected integrity and descendant Windows 92/92; original integrity failure and cancelled Windows run retained. [Display evidence](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md).
+
+A3-PHYS-01: existing transactional physics tick verified against a stronger rollback regression on Windows and Ubuntu GCC. A prior successful collision's contact view and all body fields survive two consecutive budget failures; a subsequent successful step publishes fresh contacts. Both the original 8fd4976 implementation and later a0ce6ea already publish by swapping scratch state only on success. No runtime repair was necessary and no partial-state defect was reproduced. Exact 2ab18bb passed all seven hosted workflows, including standalone physics. This candidate is reconciled as historical/disputed rather than counted as a newly fixed runtime bug. [Regression](../tests/2d/physics_tests.cpp).
+
+A5-F-41: the 2D scene allocator now uses a minimum-index heap; existing ID reuse, generation retirement and child detachment semantics are preserved. Locally qualified, pending hosted checks. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -63,7 +67,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A3-ERR-01 | medium | open | bug | Stringly-typed errors everywhere (127 sites) + mutable LastError data race |
 | A3-JPEG-01 | medium | open | bug | JPEG decode ignores EXIF orientation and uses undocumented MAXMEMORY units |
 | A3-OBJ-01 | medium | open | review | OBJ bounded file read consistency |
-| A3-PHYS-01 | medium | local-verified | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
+| A3-PHYS-01 | medium | historical | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
 | A3-STEP-01 | medium | fixed | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
 | A4-F-08 | medium | fixed | bug | Bone keys are removed by exact double equality |
@@ -95,13 +99,13 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | CORE-01 | medium | fixed | bug | Swapping a mesh can go unnoticed, so the old one stays on screen |
 | CORE-02 | medium | fixed | bug | Some valid PNG files are rejected as corrupt |
 | CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
-| A10-ASSET-GLTF-01 | low | local-verified | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
+| A10-ASSET-GLTF-01 | low | fixed | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
 | A4-F-09 | low | open | bug | Geometry cache calls samples.front()/back() before checking emptiness |
 | A4-F-21 | low | open | enhancement | using namespace rhi leaks out of public headers |
 | A4-F-22 | low | fixed | bug | PNG structural errors are reported as checksum mismatches |
 | A4-F-23 | low | open | enhancement | Shadowed names and mixed-precedence conditions in numeric code |
 | A5-F-38 | low | open | enhancement | RenderQueue2D::prepare copies and stable-sorts the whole draw list every call |
-| A5-F-41 | low | open | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
+| A5-F-41 | low | local-verified | enhancement | 2D scene create() scans every slot and never reuses freed slots from a list |
 | A8-ASSET-DIAG-01 | low | open | bug | Top-level asset import catches discard the underlying exception diagnostic |
 | A8-CORE-ANIM-02 | low | open | enhancement | Animation transitions cannot be interrupted except by repeating the current target |
 | A8-CORE-LAYOUT-01 | low | open | enhancement | Refinement prefetch construction repeatedly builds and sorts child-page lists |

@@ -326,7 +326,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Physics2D tick failure may publish partial state despite 'no partial step' contract",
-      "status": "local-verified",
+      "status": "historical",
       "kind": "bug"
     },
     {
@@ -582,7 +582,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "glTF JSON parser accepts raw invalid UTF-8 inside strings",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -630,7 +630,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "2D scene create() scans every slot and never reuses freed slots from a list",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
