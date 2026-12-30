@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - geometry cache sample bounds audit
+
+Explicit guard added before first/last sample access; both existing loaders already enforced nonempty published sources. Windows and fresh GCC lifecycle and cache regressions passed. [Evidence and limits](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); hosted qualification pending, no previously reachable crash reproduced.
+
 ## 31 December 2026 - frame graph declaration name index
 
 Adaptive exact name indexes improve large resource/pass registration while preserving small-graph linear checks, stable handle order and copy/move/clear semantics. Final Windows CPU-only, strict GCC and ASan/UBSan passed. Eight graphs with 4,096 resources and 4,096 passes each: median 163.681 to 5.91329 ms, seven alternating pairs. [Evidence and limits](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); hosted qualification pending.

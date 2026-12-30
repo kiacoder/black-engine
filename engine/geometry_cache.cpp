@@ -391,7 +391,7 @@ bool GeometryCacheSourceV1::SampleFrame(std::size_t frame,std::vector<ImportedSt
     }catch(const std::exception&){return Fail(error,"Streaming frame read allocation/filesystem failure");}
 }
 bool GeometryCacheSourceV1::Sample(double seconds,std::vector<ImportedStaticPart>& output,std::string& error) const {
-    if(!impl_||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)
+    if(!impl_||impl_->samples.empty()||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)
         return Fail(error,"Time outside cache samples");
     const auto it=std::upper_bound(impl_->samples.begin(),impl_->samples.end(),seconds,
         [](double value,const GeometryCacheSampleV1& s){return value<s.seconds;});
@@ -400,7 +400,7 @@ bool GeometryCacheSourceV1::Sample(double seconds,std::vector<ImportedStaticPart
 bool GeometryCacheSourceV1::SampleInterpolated(double seconds,std::vector<ImportedStaticPart>& output,
     GeometryCacheInterpolationV1& result,std::string& error) const {
     try {
-        if(!impl_||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)
+        if(!impl_||impl_->samples.empty()||!TimeOk(seconds)||seconds<impl_->samples.front().seconds||seconds>impl_->samples.back().seconds)
             return Fail(error,"Time outside cache samples");
         const auto it=std::lower_bound(impl_->samples.begin(),impl_->samples.end(),seconds,
             [](const GeometryCacheSampleV1& s,double value){return s.seconds<value;});

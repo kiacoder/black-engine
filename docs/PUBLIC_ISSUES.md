@@ -4,7 +4,7 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 162 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 62 published verified.
+**228 registered**: 161 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 62 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -17,6 +17,8 @@ A5-F-34: checked scene sprite collection reports typed rejection without changin
 A5-F-35: optional caller-owned exact world-transform cache preserves logical budget and invalidates on scene mutation. Static synthetic collection median 24.6257 to 6.05986 ms over 20 frames, all prepared frame data exact. Legacy callers remain unchanged. Local Windows/GCC tests passed; exact c9dcc03 passed all eight hosted workflows. [World cache evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md).
 
 A5-F-38: monotonic draw queues bypass sorting and temporary scene/tile/overlay queues consume draw storage instead of copying it. Stable ordering and batch rules retained; local 14 Windows and 14 GCC tests plus 570 sanitizer checks pass. [Queue evidence](BLACK_ENGINE_CORE_DRAW_QUEUE_2026-12-30.md); exact 34ed2c6 passed all eight hosted workflows.
+
+A4-F-09: the eager and streaming loaders already require at least one validated frame; the sample APIs now also explicitly reject empty sample vectors. Current reachable crash not reproduced. Lifecycle regression passed Windows and fresh GCC; [defensive audit evidence](BLACK_ENGINE_CORE_GEOMETRY_SAMPLE_BOUNDS_2026-12-31.md); hosted qualification pending.
 
 A9-DEEP-014: adaptive exact frame-graph name indexes avoid quadratic large declaration scans, retain small-graph linear checks and stable handles, and preserve independent copy/move/clear behavior. Seven alternating CPU pairs: 4,096 names per namespace, 163.681 to 5.91329 ms median. [Registration evidence](BLACK_ENGINE_CORE_FRAMEGRAPH_NAMES_2026-12-31.md); hosted qualification pending.
 
@@ -112,7 +114,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | CORE-02 | medium | fixed | bug | Some valid PNG files are rejected as corrupt |
 | CORE-04 | medium | historical | bug | RGBE flat pixel (1,1,1,128) is rejected — format claim disputed |
 | A10-ASSET-GLTF-01 | low | fixed | bug | glTF JSON parser accepts raw invalid UTF-8 inside strings |
-| A4-F-09 | low | open | bug | Geometry cache calls samples.front()/back() before checking emptiness |
+| A4-F-09 | low | local-verified | bug | Geometry cache calls samples.front()/back() before checking emptiness |
 | A4-F-21 | low | open | enhancement | using namespace rhi leaks out of public headers |
 | A4-F-22 | low | fixed | bug | PNG structural errors are reported as checksum mismatches |
 | A4-F-23 | low | open | enhancement | Shadowed names and mixed-precedence conditions in numeric code |

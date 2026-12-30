@@ -334,6 +334,43 @@ void TestInterpolation(){
         "one frame exact sample failed");
     std::cout<<"CACHE INTERPOLATION PASS default hold, opt-in nonuniform time, orthonormal directions, exact boundaries, whole-frame compatibility fallbacks and transactionality\n";
 }
+void TestSourceLifecycle(){
+    Scratch temp;std::string err;
+    const auto part=Make(7.f);
+    const auto sentinel=Make(99.f);
+    std::vector<ImportedStaticPart> out{sentinel};
+    auto mode=GeometryCacheInterpolationV1::IncompatibleHold;
+    const auto missing=temp.path/"missing.bgcache";
+    GeometryCacheSourceV1 src;
+    auto unchanged=[&]{
+        return out.size()==1&&out[0].mesh.vertices[0].position[0]==99.f&&
+            mode==GeometryCacheInterpolationV1::IncompatibleHold;
+    };
+    auto checkUnloaded=[&]{
+        require(!src.Valid()&&src.Samples().empty(),"unloaded source must have no samples");
+        require(!src.Sample(0.,out,err)&&unchanged(),"unloaded hold changes output");
+        require(!src.SampleInterpolated(0.,out,mode,err)&&unchanged(),"unloaded interpolation changes output");
+    };
+    checkUnloaded();
+    require(!src.Load(missing,err)&&!src.LoadStreaming(missing,err),"missing source accepted");
+    checkUnloaded();
+    GeometryCacheBuilderV1 builder;
+    const auto valid=temp.path/"valid.bgcache";
+    require(builder.Append(2.,std::span(&part,1),err)&&builder.Save(valid,err),err);
+    for(const bool streaming:{false,true}){
+        require((streaming?src.LoadStreaming(valid,err):src.Load(valid,err))&&src.Samples().size()==1,err);
+        require(!src.Load(missing,err)&&!src.LoadStreaming(missing,err)&&
+            src.Valid()&&src.IsStreaming()==streaming&&src.Samples().size()==1,"failed replacement lost valid source");
+        require(src.Sample(2.,out,err)&&out[0].mesh.vertices[0].position[0]==7.f,err);
+        require(src.SampleInterpolated(2.,out,mode,err)&&mode==GeometryCacheInterpolationV1::ExactAuthored&&
+            out[0].mesh.vertices[0].position[0]==7.f,err);
+    }
+    GeometryCacheSourceV1 moved=std::move(src);
+    require(moved.Valid()&&moved.Samples().size()==1&&moved.Sample(2.,out,err),err);
+    out={sentinel};mode=GeometryCacheInterpolationV1::IncompatibleHold;
+    checkUnloaded();
+    std::cout<<"CACHE LIFECYCLE PASS default, failed replacement, eager and streaming single samples, moved-from source\n";
+}
 void Test(){
     Scratch temp;std::string err;
     GeometryCacheBuilderV1 builder(GeometryCacheOriginV1::AlembicNative);
@@ -396,6 +433,6 @@ int main(int argc,char** argv){
             WriteStreamingFixtures(fs::path(argv[2]));return 0;
         }
         if(argc!=1)return 2;
-        Test();TestInterpolation();TestMaterialRoundTrip();TestStreaming();TestVisibilityV2();return 0;
+        TestSourceLifecycle();Test();TestInterpolation();TestMaterialRoundTrip();TestStreaming();TestVisibilityV2();return 0;
     }catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
 }

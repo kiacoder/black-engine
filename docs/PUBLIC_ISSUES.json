@@ -590,7 +590,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "Geometry cache calls samples.front()/back() before checking emptiness",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
