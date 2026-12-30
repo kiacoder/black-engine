@@ -54,6 +54,7 @@ struct VoiceParamsV1 {
     PanLawV1 panLaw = PanLawV1::LinearBalance;
     float playbackRate = 1.0f; // source frames per output frame
     std::uint32_t transitionMilliseconds = 0; // SetParams only; zero preserves immediate updates
+    float highFrequencyGain = 1.0f; // [0,1], relative high-band gain, 1 bypasses exactly
 };
 [[nodiscard]] bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept;
 
@@ -105,7 +106,8 @@ public:
     // or output overlapping an active source clip fail without modifying
     // output or advancing ANY voice. Render allocates nothing and takes no
     // locks. Optional linear gain/rate transitions and fractional sample
-    // interpolation; no device I/O, sample-rate conversion, or room acoustics.
+    // interpolation and a first-order high-band attenuation reference;
+    // no device I/O, sample-rate conversion, or room reverberation.
     [[nodiscard]] bool Render(std::span<float> stereoOutput) noexcept;
 
 private:
@@ -120,6 +122,10 @@ private:
         double targetLeft = 1.0;
         double targetRight = 1.0;
         double targetRate = 1.0;
+        double highGain = 1.0;
+        double targetHigh = 1.0;
+        double lowLeft = 0.0;
+        double lowRight = 0.0;
         std::uint32_t rampRemaining = 0;
         bool loop = false;
         bool active = false;
@@ -134,6 +140,7 @@ private:
     std::uint32_t sampleRate_ = 0;
     std::uint32_t capacity_ = 0;
     std::uint32_t activeVoiceCount_ = 0;
+    double lowpassAlpha_ = 0.0;
 };
 
 } // namespace black::echo

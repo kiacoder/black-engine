@@ -480,3 +480,14 @@ legacy defaults and shared queue validation. 4,651 synthetic CPU checks plus
 TSan and both Windows Release targets passed. No new real-device measurement,
 no anti-aliasing or acoustic quality claim. Next: CPU direct-path occlusion
 and bounded reflection reference. Hosted spatial qualification is separate.
+
+## Black Echo geometric direct-path occlusion (2026-12-30)
+
+Implemented bounded 4,096-volume segment clipping and thickness-dependent
+material attenuation, with a warm per-channel 1 kHz one-pole high-band
+reference shelf and smoothed queue updates. Tests: 5,111 synthetic CPU
+checks, strict GCC exception-disabled, ASan/UBSan, TSan, both native and
+CPU-only Windows 2/2 audio CTests. Real Windows occlusion smoke completed
+52,896 frames, 7 blocked/6 clear positions, 14 commands applied/0 rejected
+and queue drain. No acoustic capture, full scene geometry, reflection,
+reverberation or GPU claim. Next: first-reflection path and delay reference.

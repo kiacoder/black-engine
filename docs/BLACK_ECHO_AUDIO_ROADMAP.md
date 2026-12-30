@@ -193,10 +193,44 @@ No new physical endpoint or acoustic-quality measurement in this checkpoint.
 The prior spatial commit was recovered from the original D: checkout and
 published as 1b30892 after a temporary drive outage; hosted CI is separate.
 
+## Geometry-proxy direct-path acoustics (30 December 2026)
+
+EvaluateAcousticEmitterV1 validates at most 4,096 caller-owned axis-aligned
+material volumes and clips the finite listener-emitter segment to each
+interior. Positive interior metres accumulate broad-band and extra high-band
+loss in dB/metre (each 0-120); amplitude conversion uses exp(-dB * ln(10)/20).
+Face tangencies and boxes beyond the listener/source do not contribute.
+Coincident endpoints have zero traversed metres. Overlapping boxes are separate
+authored layers, not a geometric union. Invalid geometry/materials reject the
+entire result transactionally; all boxes are validated even if out of range.
+This game-side linear scan has a hard count bound and no allocation.
+
+The mixer consumes an additional validated highFrequencyGain in [0,1] and
+smooths it along with gain/pan/pitch. A per-channel one-pole split at nominal
+1 kHz, with alpha = 1 - exp(-2*pi*1000/sampleRate), applies relative gain to
+the high residual. Dry bypass is exact, with warm filter history and state
+reset on voice reuse. The shelf is a simple two-band reference, not measured
+material absorption curves or a full acoustic simulator. No scene BVH,
+mesh intersection, diffraction, reflections, GPU acceleration or fixed
+real-time CPU budget is claimed.
+
+Strict GCC exception-disabled, ASan/UBSan and TSan passed 5,111 synthetic
+checks: independent slab-length/dB and filter response calculations, 201
+box placements, reversed/end-inside segments, tangent/outside cases,
+capacity and invalid-input tests, impulse/DC/Nyquist response, stereo state,
+block partition equality and actual queue control delivery. Native and
+CPU-only Windows Release passed 2/2 CTests each (10 WASAPI contract checks).
+Opt-in .\build\Release\black_echo_wasapi_tests.exe --occlusion exercised
+7 obstructed and 6 clear source positions on a real shared Windows endpoint:
+52,896 frames submitted/drained, 14 controls applied and zero rejected.
+This proves stream completion and parameter delivery, not acoustic capture,
+subjective quality, or native Scene integration.
+
 ## Status
 
 Finite/continuous Windows output, bounded game controls, basic spatial stereo,
-parameter smoothing and Doppler are implemented. Automatic device recovery,
-asset decoding/streaming, anti-aliased conversion, scene integration,
-Linux/browser device output, HRTF, reverberation, acoustic reflection,
-occlusion and GPU propagation remain separate milestones.
+parameter smoothing, Doppler and CPU geometry-proxy direct-path occlusion
+are implemented. Automatic device recovery, asset decoding/streaming,
+anti-aliased conversion, scene integration, Linux/browser device output,
+HRTF, acoustic reflections, room reverberation and GPU propagation remain
+separate milestones.

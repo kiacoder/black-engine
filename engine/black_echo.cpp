@@ -14,7 +14,9 @@ bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept {
            (params.panLaw == PanLawV1::LinearBalance || params.panLaw == PanLawV1::EqualPower) &&
            std::isfinite(params.playbackRate) && params.playbackRate >= kMinPlaybackRateV1 &&
            params.playbackRate <= kMaxPlaybackRateV1 &&
-           params.transitionMilliseconds <= kMaxTransitionMillisecondsV1;
+           params.transitionMilliseconds <= kMaxTransitionMillisecondsV1 &&
+           std::isfinite(params.highFrequencyGain) &&
+           params.highFrequencyGain >= 0.0f && params.highFrequencyGain <= 1.0f;
 }
 
 namespace {
@@ -42,6 +44,9 @@ bool MixerV1::Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcep
     StopAll();
     sampleRate_ = sampleRate;
     capacity_ = maxVoices;
+    // Matched exponential one-pole split, nominal 1 kHz cutoff. The dry
+    // path remains exact when highFrequencyGain==1, with warm filter state.
+    lowpassAlpha_ = -std::expm1(-6.2831853071795864769 * 1000.0 / double(sampleRate));
     return true;
 }
 
@@ -59,15 +64,17 @@ void MixerV1::ApplyParams(Voice& voice, VoiceParamsV1 params, bool immediate) no
         voice.leftGain = voice.targetLeft = left;
         voice.rightGain = voice.targetRight = right;
         voice.rate = voice.targetRate = params.playbackRate;
+        voice.highGain = voice.targetHigh = params.highFrequencyGain;
         voice.rampRemaining = 0;
         return;
     }
     // Repeated identical game updates do not restart an in-flight transition.
     if (voice.targetLeft == left && voice.targetRight == right &&
-        voice.targetRate == params.playbackRate) return;
+        voice.targetRate == params.playbackRate && voice.targetHigh == params.highFrequencyGain) return;
     voice.targetLeft = left;
     voice.targetRight = right;
     voice.targetRate = params.playbackRate;
+    voice.targetHigh = params.highFrequencyGain;
     voice.rampRemaining = (sampleRate_ * params.transitionMilliseconds + 999u) / 1000u;
 }
 
@@ -99,6 +106,7 @@ void MixerV1::PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoicePar
     voice.clip = clip.view_;
     voice.phase = 0;
     voice.frameCount = clip.frames_;
+    voice.lowLeft = voice.lowRight = 0.0;
     ++voice.generation;
     ApplyParams(voice, params, true);
     voice.active = true;
@@ -182,10 +190,12 @@ bool MixerV1::Render(std::span<float> output) noexcept {
                 voice.leftGain += (voice.targetLeft - voice.leftGain) / remaining;
                 voice.rightGain += (voice.targetRight - voice.rightGain) / remaining;
                 voice.rate += (voice.targetRate - voice.rate) / remaining;
+                voice.highGain += (voice.targetHigh - voice.highGain) / remaining;
                 if (--voice.rampRemaining == 0) {
                     voice.leftGain = voice.targetLeft;
                     voice.rightGain = voice.targetRight;
                     voice.rate = voice.targetRate;
+                    voice.highGain = voice.targetHigh;
                 }
             }
             const bool stereo = voice.clip.channels == PcmChannelsV1::Stereo;
@@ -201,6 +211,14 @@ bool MixerV1::Render(std::span<float> output) noexcept {
                 const auto next = nextFrame * stride;
                 a += (double(voice.clip.samples[next]) - a) * fraction;
                 b += (double(voice.clip.samples[next + (stereo ? 1 : 0)]) - b) * fraction;
+            }
+            // Warm state even in the exact bypass case so switching on the
+            // shelf never reads stale samples from an earlier voice.
+            voice.lowLeft += lowpassAlpha_ * (a - voice.lowLeft);
+            voice.lowRight += lowpassAlpha_ * (b - voice.lowRight);
+            if (voice.highGain != 1.0) {
+                a = voice.lowLeft + voice.highGain * (a - voice.lowLeft);
+                b = voice.lowRight + voice.highGain * (b - voice.lowRight);
             }
             left += a * voice.leftGain;
             right += b * voice.rightGain;

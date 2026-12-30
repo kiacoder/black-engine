@@ -33,6 +33,25 @@ struct SpatialEvaluationV1 {
     VoiceParamsV1 voice{};
 };
 
+// Game-side bounded axis-aligned acoustic proxies. A positive-length
+// interior crossing accumulates material loss in dB per metre. Adjacent
+// or overlapping boxes are independent authored layers (no union).
+inline constexpr std::size_t kMaxAcousticOccludersV1 = 4096;
+struct AcousticOccluderV1 {
+    math::Vec3 minimum{};
+    math::Vec3 maximum{};
+    float broadLossDbPerMetre=0.0f; // [0,120], all frequencies
+    float extraHighLossDbPerMetre=0.0f; // [0,120], relative to low band
+};
+
+struct AcousticEvaluationV1 {
+    SpatialEvaluationV1 spatial{};
+    double crossedMetres=0;
+    std::uint32_t occluders=0;
+    float transmission=1;
+    float highFrequencyGain=1;
+};
+
 class PreparedSpatialListenerV1 {
 public:
     [[nodiscard]] explicit operator bool() const noexcept { return valid_; }
@@ -44,6 +63,8 @@ private:
     friend bool PrepareSpatialListenerV1(SpatialListenerV1,PreparedSpatialListenerV1&) noexcept;
     friend bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1&,SpatialEmitterV1,
                                          SpatialEvaluationV1&) noexcept;
+    friend bool EvaluateAcousticEmitterV1(const PreparedSpatialListenerV1&,SpatialEmitterV1,
+                                          std::span<const AcousticOccluderV1>,AcousticEvaluationV1&) noexcept;
 };
 
 // Prepare once per listener update. Non-unit forward/up are accepted;
@@ -59,5 +80,14 @@ private:
 [[nodiscard]] bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1& listener,
                                             SpatialEmitterV1 emitter,
                                             SpatialEvaluationV1& output) noexcept;
+
+// Query the finite direct listener-emitter segment (not an infinite ray).
+// A face-only/edge-only tangent has zero interior length. Caller owns the
+// immutable proxy list during the query; no allocation or render-time scene
+// traversal. Invalid inputs leave output unchanged. No reflections yet.
+[[nodiscard]] bool EvaluateAcousticEmitterV1(const PreparedSpatialListenerV1& listener,
+                                             SpatialEmitterV1 emitter,
+                                             std::span<const AcousticOccluderV1> occluders,
+                                             AcousticEvaluationV1& output) noexcept;
 
 } // namespace black::echo

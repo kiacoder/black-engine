@@ -1,5 +1,15 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - Black Echo direct-path acoustics
+
+Finite listener-emitter segment clipping against up to 4,096 authored
+material boxes provides thickness-based broad-band transmission and
+high-frequency muffling. The CPU mixer smoothly applies the two-band
+reference; 5,111 numeric/control checks and both Windows audio CTests
+passed, with actual shared endpoint streaming (52,896 submitted/drained
+frames, 14 controls, zero rejects). Native Scene binding and reflections
+are not implemented; see the [audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 30 December 2026 - Black Echo transitions and Doppler
 
 Playback-speed control (0.25-4), bounded sample-by-sample gain/pitch ramps and

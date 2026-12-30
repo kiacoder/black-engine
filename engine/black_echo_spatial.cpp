@@ -93,4 +93,54 @@ bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1& listener,SpatialE
     return true;
 }
 
+bool EvaluateAcousticEmitterV1(const PreparedSpatialListenerV1& listener,SpatialEmitterV1 emitter,
+                               std::span<const AcousticOccluderV1> occluders,
+                               AcousticEvaluationV1& output) noexcept {
+    if (occluders.size()>kMaxAcousticOccludersV1) return false;
+    AcousticEvaluationV1 candidate;
+    if (!EvaluateSpatialEmitterV1(listener,emitter,candidate.spatial)) return false;
+    const auto source=DoubleVec(emitter.position);
+    const D3 delta{source[0]-listener.position_[0],source[1]-listener.position_[1],
+                   source[2]-listener.position_[2]};
+    double broadDb=0,highDb=0;
+    for (const auto& box:occluders) {
+        const auto lo=DoubleVec(box.minimum),hi=DoubleVec(box.maximum);
+        if (!Finite(lo)||!Finite(hi)||!std::isfinite(box.broadLossDbPerMetre)||
+            !std::isfinite(box.extraHighLossDbPerMetre)||box.broadLossDbPerMetre<0||
+            box.broadLossDbPerMetre>120||box.extraHighLossDbPerMetre<0||
+            box.extraHighLossDbPerMetre>120) return false;
+        for (std::size_t axis=0;axis<3;++axis) if (!(lo[axis]<hi[axis])) return false;
+        if (candidate.spatial.distance==0) continue;
+        double enter=0,exit=1;
+        for (std::size_t axis=0;axis<3;++axis) {
+            const double start=listener.position_[axis];
+            if (delta[axis]==0) {
+                // A segment lying on the boundary never enters the interior.
+                if (start<=lo[axis]||start>=hi[axis]) { enter=1;exit=0;break; }
+            } else {
+                double a=(lo[axis]-start)/delta[axis],b=(hi[axis]-start)/delta[axis];
+                if (a>b) std::swap(a,b);
+                enter=std::max(enter,a);exit=std::min(exit,b);
+                if (enter>=exit) break;
+            }
+        }
+        if (enter>=exit) continue;
+        const double thickness=(exit-enter)*candidate.spatial.distance;
+        candidate.crossedMetres+=thickness;
+        ++candidate.occluders;
+        broadDb+=thickness*box.broadLossDbPerMetre;
+        highDb+=thickness*box.extraHighLossDbPerMetre;
+    }
+    // Amplitude, not power. A completely opaque accumulated path can
+    // underflow safely to exact zero. Identity with no loss is exact.
+    constexpr double dbToNeper=0.1151292546497022842; // ln(10)/20
+    candidate.transmission=static_cast<float>(std::exp(-broadDb*dbToNeper));
+    candidate.highFrequencyGain=static_cast<float>(std::exp(-highDb*dbToNeper));
+    candidate.spatial.voice.gain*=candidate.transmission;
+    candidate.spatial.voice.highFrequencyGain=candidate.highFrequencyGain;
+    if (!std::isfinite(candidate.crossedMetres)||!IsValidVoiceParamsV1(candidate.spatial.voice)) return false;
+    output=candidate;
+    return true;
+}
+
 } // namespace black::echo

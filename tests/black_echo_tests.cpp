@@ -622,6 +622,146 @@ void DopplerReference() {
     emitter.transitionMilliseconds=0;
     CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kMinPlaybackRateV1);
 }
+
+void AcousticDirectPath() {
+    PreparedSpatialListenerV1 listener;
+    SpatialListenerV1 pose;
+    SpatialEmitterV1 emitter;
+    emitter.position={10,0,0};emitter.nearDistance=11;emitter.farDistance=25;
+    AcousticEvaluationV1 value;
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,{},value)&&
+          value.occluders==0&&value.crossedMetres==0&&value.transmission==1&&
+          value.highFrequencyGain==1&&value.spatial.voice.gain==1);
+    AcousticOccluderV1 wall{{4,-1,-1},{6,1,1},10,20};
+    std::array<AcousticOccluderV1,1> boxes{wall};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value));
+    CHECK(value.occluders==1&&std::abs(value.crossedMetres-2)<1e-12&&
+          std::abs(value.transmission-.1f)<1e-7f&&std::abs(value.highFrequencyGain-.01f)<1e-7f);
+    CHECK(value.spatial.voice.gain==value.transmission&&
+          value.spatial.voice.highFrequencyGain==value.highFrequencyGain);
+    auto original=value;
+    // Reverse the segment: same path loss, reversed stereo direction.
+    pose.position=emitter.position;emitter.position={};
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&
+          value.transmission==original.transmission&&value.highFrequencyGain==original.highFrequencyGain);
+    pose.position={};emitter.position={10,0,0};CHECK(PrepareSpatialListenerV1(pose,listener));
+    std::array<AcousticOccluderV1,2> layered{wall,wall};
+    layered[1].minimum.x=7;layered[1].maximum.x=8;
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,layered,value)&&value.occluders==2&&
+          std::abs(value.crossedMetres-3)<1e-12&&std::abs(value.transmission-std::pow(10.f,-1.5f))<1e-7f&&
+          std::abs(value.highFrequencyGain-.001f)<1e-7f);
+    // Segment that starts and ends inside a volume; only actual distance.
+    boxes[0]={{-1,-1,-1},{11,1,1},1,2};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&
+          value.crossedMetres==10&&value.occluders==1&&
+          std::abs(value.transmission-std::pow(10.f,-.5f))<1e-7f);
+    boxes[0]={{10,-1,-1},{12,1,1},20,20};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==0);
+    boxes[0]={{4,0,-1},{6,1,1},20,20}; // parallel on face
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==0);
+    boxes[0]={{4,.1f,-1},{6,1,1},20,20};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==0);
+    boxes[0]={{-6,-1,-1},{-4,1,1},20,20};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==0);
+    boxes[0]=wall;emitter.position={10,10,0};boxes[0].maximum.y=10;
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==1&&
+          std::abs(value.crossedMetres-std::sqrt(8.0))<1e-12);
+    emitter.position={};boxes[0]={{-1,-1,-1},{1,1,1},120,120};
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.transmission==1&&value.occluders==0);
+    emitter.position={10,0,0};
+    // Analytic axis-aligned thickness across 201 placements.
+    for(int i=-100;i<=100;++i) {
+        const float x=float(i)*.1f;
+        boxes[0]={{x,-1,-1},{x+1,1,1},6,12};
+        const double thickness=std::max(0.0,std::min(10.0,double(x+1))-std::max(0.0,double(x)));
+        CHECK(EvaluateAcousticEmitterV1(listener,emitter,boxes,value));
+        CHECK(std::abs(value.crossedMetres-thickness)<2e-12&&
+              std::abs(double(value.transmission)-std::pow(10.,-6*thickness/20))<1e-7&&
+              std::abs(double(value.highFrequencyGain)-std::pow(10.,-12*thickness/20))<1e-7);
+    }
+    const auto kept=value;
+    boxes[0]=wall;boxes[0].maximum.x=boxes[0].minimum.x;
+    CHECK(!EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.occluders==kept.occluders);
+    boxes[0]=wall;boxes[0].broadLossDbPerMetre=-1;
+    CHECK(!EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.transmission==kept.transmission);
+    boxes[0]=wall;boxes[0].extraHighLossDbPerMetre=std::numeric_limits<float>::quiet_NaN();
+    CHECK(!EvaluateAcousticEmitterV1(listener,emitter,boxes,value)&&value.highFrequencyGain==kept.highFrequencyGain);
+    std::array<AcousticOccluderV1,kMaxAcousticOccludersV1+1> many{};
+    CHECK(!EvaluateAcousticEmitterV1(listener,emitter,many,value));
+    std::fill(many.begin(),many.end(),wall);
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,std::span<const AcousticOccluderV1>(many).first(kMaxAcousticOccludersV1),value)&&
+          value.occluders==kMaxAcousticOccludersV1&&value.transmission==0&&value.highFrequencyGain==0);
+}
+
+void HighBandFilter() {
+    MixerV1 mixer,split;
+    CHECK(mixer.Prepare(kRate,1)&&split.Prepare(kRate,1));
+    VoiceHandleV1 a,b;
+    VoiceParamsV1 p;
+    constexpr std::array<float,4> impulse{1,0,0,0};
+    p.highFrequencyGain=0;
+    CHECK(mixer.Start(Mono(impulse),p,a));
+    std::array<float,8> out{};
+    CHECK(mixer.Render(out));
+    const double alpha=1-std::exp(-2*std::numbers::pi_v<double>*1000/kRate);
+    for(std::size_t i=0;i<4;++i)
+        CHECK(std::abs(out[2*i]-alpha*std::pow(1-alpha,double(i)))<1e-7&&out[2*i]==out[2*i+1]);
+    p.highFrequencyGain=1;
+    CHECK(mixer.Start(Mono(impulse),p,a)&&mixer.Render(out));
+    CHECK((out==std::array<float,8>{1,1,0,0,0,0,0,0}));
+    // Compare settled DC and Nyquist response to independent transfer function.
+    constexpr std::array<float,2> alternating{.5f,-.5f};
+    constexpr std::array<float,1> dc{.5f};
+    p.loop=true;p.highFrequencyGain=.1f;
+    CHECK(mixer.Start(Mono(alternating),p,a));
+    std::array<float,1024> settled{};
+    CHECK(mixer.Render(settled));
+    const double high=.5*(.1+.9*alpha/(2-alpha));
+    CHECK(std::abs(settled[1022]+high)<1e-7);
+    CHECK(mixer.Stop(a)&&mixer.Start(Mono(dc),p,a)&&mixer.Render(settled));
+    CHECK(std::abs(settled.back()-.5f)<1e-7);
+    CHECK(mixer.Stop(a));
+    // Stereo channels are independent, filter states reset on slot reuse.
+    constexpr std::array<float,2> stereo{1,-1};
+    p.highFrequencyGain=0;p.loop=false;
+    CHECK(mixer.Start(Stereo(stereo),p,a));
+    CHECK(mixer.Render(out)&&std::abs(out[0]-alpha)<1e-7&&std::abs(out[1]+alpha)<1e-7);
+    CHECK(out[2]==0&&out[3]==0);
+    // Sample-cadence filter gain transitions remain block invariant.
+    p={1,0,true};
+    CHECK(mixer.Start(Mono(alternating),p,a)&&split.Start(Mono(alternating),p,b));
+    CHECK(mixer.Render(out)&&split.Render(out));
+    p.highFrequencyGain=.2f;p.transitionMilliseconds=2;
+    CHECK(mixer.SetParams(a,p)&&split.SetParams(b,p));
+    std::array<float,512> all{},parts{};
+    CHECK(mixer.Render(all)&&split.Render(std::span<float>(parts).first(48)));
+    CHECK(split.SetParams(b,p)); // identical target does not restart
+    CHECK(split.Render(std::span<float>(parts).subspan(48))&&all==parts);
+    p.highFrequencyGain=2;CHECK(!mixer.SetParams(a,p));
+    p.highFrequencyGain=std::numeric_limits<float>::infinity();CHECK(!mixer.SetParams(a,p));
+    p.highFrequencyGain=-1;CHECK(!mixer.Start(Mono(dc),p,a));
+
+    // Feed the geometric result into the actual bounded control queue.
+    PreparedSpatialListenerV1 listener;
+    CHECK(PrepareSpatialListenerV1({},listener));
+    SpatialEmitterV1 emitter;emitter.position={0,0,-2};emitter.nearDistance=3;emitter.farDistance=5;
+    AcousticOccluderV1 wall{{-1,-1,-1.5f},{1,1,-.5f},0,20};
+    AcousticEvaluationV1 v;CHECK(EvaluateAcousticEmitterV1(listener,emitter,std::span<const AcousticOccluderV1>(&wall,1),v));
+    ValidatedPcmClipV1 token;CHECK(ValidatePcmClipV1(Mono(alternating),token));
+    v.spatial.voice.loop=true;
+    AudioControlV1 controls;mixer.StopAll();
+    CHECK(controls.TryStart(0,token,v.spatial.voice));
+    auto receipt=controls.ApplyPending(mixer);
+    CHECK(receipt.applied==1&&receipt.rejected==0&&mixer.Render(settled));
+    CHECK(std::abs(settled[1022]+high*std::sqrt(.5))<1e-7);
+    CHECK(EvaluateAcousticEmitterV1(listener,emitter,{},v));v.spatial.voice.loop=true;
+    CHECK(controls.TrySetParams(0,v.spatial.voice));
+    receipt=controls.ApplyPending(mixer);
+    CHECK(receipt.applied==1&&receipt.rejected==0&&mixer.Render(out));
+    CHECK(std::abs(out[0]-.5*std::sqrt(.5))<1e-7);
+}
 } // namespace
 
 int main() {
@@ -636,6 +776,8 @@ int main() {
     SpatialPositionAndEnergy();
     PlaybackRateAndTransitions();
     DopplerReference();
+    AcousticDirectPath();
+    HighBandFilter();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;
