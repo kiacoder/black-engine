@@ -25,13 +25,15 @@ bool Normalize(D3& v,double minLength=0) noexcept {
 bool PrepareSpatialListenerV1(SpatialListenerV1 listener,PreparedSpatialListenerV1& output) noexcept {
     const auto position=DoubleVec(listener.position);
     auto forward=DoubleVec(listener.forward),up=DoubleVec(listener.up);
-    if (!Finite(position)||!Normalize(forward)||!Normalize(up)) return false;
+    const auto velocity=DoubleVec(listener.velocity);
+    if (!Finite(position)||!Finite(velocity)||!Normalize(forward)||!Normalize(up)) return false;
     auto right=Cross(forward,up);
     // Axis normalization makes this a relative sine-of-angle threshold.
     if (!Normalize(right,1e-6)) return false;
     PreparedSpatialListenerV1 candidate;
     candidate.position_=position;
     candidate.right_=right;
+    candidate.velocity_=velocity;
     candidate.valid_=true;
     output=candidate;
     return true;
@@ -40,7 +42,10 @@ bool PrepareSpatialListenerV1(SpatialListenerV1 listener,PreparedSpatialListener
 bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1& listener,SpatialEmitterV1 emitter,
                               SpatialEvaluationV1& output) noexcept {
     const auto source=DoubleVec(emitter.position);
-    if (!listener.valid_||!Finite(source)||!std::isfinite(emitter.gain)||
+    const auto velocity=DoubleVec(emitter.velocity);
+    if (!listener.valid_||!Finite(source)||!Finite(velocity)||
+        !std::isfinite(emitter.dopplerStrength)||emitter.dopplerStrength<0||emitter.dopplerStrength>1||
+        emitter.transitionMilliseconds>kMaxTransitionMillisecondsV1||!std::isfinite(emitter.gain)||
         emitter.gain<0||emitter.gain>kMaxVoiceGainV1||
         !std::isfinite(emitter.nearDistance)||!std::isfinite(emitter.farDistance)||
         !(emitter.nearDistance>0)||!(emitter.farDistance>emitter.nearDistance)||
@@ -64,11 +69,25 @@ bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1& listener,SpatialE
         const double fade=remaining*remaining*(1.0+2.0*t);
         attenuation=(near/(near+double(emitter.rolloff)*(distance-near)))*fade;
     }
+    // Radial velocity projected on listener-to-emitter direction. Limit
+    // radial speeds to a subsonic range, and bound the final mixer pitch.
+    double rate=1.0;
+    if (distance>0 && emitter.dopplerStrength>0) {
+        constexpr double soundSpeed=343.0, radialLimit=0.75*soundSpeed;
+        const D3 direction{delta[0]/distance,delta[1]/distance,delta[2]/distance};
+        const double listenerRadial=std::clamp(Dot(listener.velocity_,direction)*emitter.dopplerStrength,
+                                               -radialLimit,radialLimit);
+        const double emitterRadial=std::clamp(Dot(velocity,direction)*emitter.dopplerStrength,
+                                              -radialLimit,radialLimit);
+        rate=std::clamp((soundSpeed+listenerRadial)/(soundSpeed+emitterRadial),
+                        double(kMinPlaybackRateV1),double(kMaxPlaybackRateV1));
+    }
     SpatialEvaluationV1 candidate;
     candidate.distance=distance;
     candidate.attenuation=static_cast<float>(std::clamp(attenuation,0.0,1.0));
     candidate.voice={emitter.gain*candidate.attenuation,static_cast<float>(pan),
-                     emitter.loop,PanLawV1::EqualPower};
+                     emitter.loop,PanLawV1::EqualPower,static_cast<float>(rate),
+                     emitter.transitionMilliseconds};
     if (!std::isfinite(distance)||!IsValidVoiceParamsV1(candidate.voice)) return false;
     output=candidate;
     return true;

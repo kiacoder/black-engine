@@ -1,6 +1,6 @@
 # Public benchmark evidence
 
-**29 December 2026** — controlled measurements and scope. No whole-frame FPS, general storage ratio, physical-GPU qualification or production-readiness claim follows from a microbenchmark. The published playable archive predates the current source editor. The latest full Horizon CPU run was performed with the native editor open; ratios compare paths within that same run and earlier faster absolute times are historical.
+**30 December 2026** — controlled measurements and scope. No whole-frame FPS, general storage ratio, physical-GPU qualification or production-readiness claim follows from a microbenchmark. The published playable archive predates the current source editor. The latest full Horizon CPU run was performed with the native editor open; ratios compare paths within that same run and earlier faster absolute times are historical.
 
 | Experiment | Measured result | Evidence and scope |
 | --- | --- | --- |
@@ -23,8 +23,8 @@
 | 2D sparse default broad phase | 0 / 2,188,800 visits | Adaptive versus all-pairs reference over 96 vertically spaced bodies, 120 ticks × four substeps; exact matching poses and empty contact sets. CPU work count, not a timing or dense-scene guarantee. |
 | LOD boundary stitching mesh copies | 7 to 4 | Ordinary coarse/fine success path: seven to four complete mesh copies; already matching pair eight to four. Exact stream/material and aliasing checks. Source-level count, not timing. CPU source-level work count, Dec 29. |
 | CPU joint-normal skinning | 9.6% lower time | 65,536 vertices, 256 matrices, eight animated frames; seven alternating pairs median 11.96 ms before versus 10.81 ms after. 6,815,744 float values bit-exact. Workload-specific isolated deformation, not FPS. Strict GCC CPU microbenchmark, Dec 29. |
-| Tracked source tree | 2,962 files / 125.93 MB | 125,933,280 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 575,485 | 337,823 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 697 files | 43,509 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| Tracked source tree | 2,962 files / 125.95 MB | 125,950,193 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
+| Physical text lines | 575,808 | 338,089 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
+| Markdown documentation | 697 files | 43,566 physical Markdown lines including tracked wiki. Exact publication Git tree. |
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).

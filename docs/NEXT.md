@@ -1,6 +1,6 @@
 # Black Engine — next engineering checkpoint
 
-Current engineering checkpoint: 29 December 2026. Project version **0.1.0** (development preview). See [current implementation status](CURRENT_STATUS.md) for verified scope and [active prioritized backlog](BACKEND_OPEN_TASKS.md) for detailed subsystem tasks. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md) preserves all prior dated plans and their measurements.
+Current engineering checkpoint: 30 December 2026. Project version **0.1.0** (development preview). See [current implementation status](CURRENT_STATUS.md) for verified scope and [active prioritized backlog](BACKEND_OPEN_TASKS.md) for detailed subsystem tasks. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md) preserves all prior dated plans and their measurements.
 
 ## Continue from actual source and evidence
 
@@ -15,6 +15,8 @@ Current engineering checkpoint: 29 December 2026. Project version **0.1.0** (dev
 
 9. Continue the [source-only native level editor](BLACK_ENGINE_EDITOR.md): verify selection outline on complex geometry (including stray interior edges), native physical-GPU interaction, capture-time conflicts across background saves and load jobs, full active-user autosave behavior, arbitrary asset import/cook, project asset identities and GPU streaming. Keep the released Horizon package separate. Do not equate the earlier NVDA/high-contrast test with whole-product accessibility certification.
 10. Keep [benchmark evidence](PUBLIC_BENCHMARKS.md) tied to exact fixtures, hardware, commit and scope; measure full end-to-end UI/disk latency separately from the isolated CPU encode/decode improvements. Design the future native engine MCP only after the editor API and command transactions are stable.
+
+11. Continue [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md) with bounded geometric direct-path occlusion, then reflection delay and energy reference tests; preserve basic CPU playback and avoid claiming HRTF or physical acoustics before qualification.
 
 ## Verification workflow
 

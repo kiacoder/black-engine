@@ -1,6 +1,6 @@
 # Black Engine — active engineering handoff
 
-Engineering checkpoint: 29 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
+Engineering checkpoint: 30 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
 
 ## Working contract
 
@@ -14,6 +14,10 @@ Engineering checkpoint: 29 December 2026. Development preview. Read [current sta
 ## Editor handoff
 
 Read [native level editor and project formats](BLACK_ENGINE_EDITOR.md) before touching editor code. Keep one authoritative Scene and immutable mesh/material owners; worker jobs capture immutable data, never access live UI or renderer, and publish only through exact UI-thread revision checks. Do not mark post-capture edits clean, overwrite conflicting disk bytes, or mutate the original source assets. Keep V5 standalone, V7 default managed, and explicit opt-in V8 formats compatible with existing readers. Separate local WARP correctness, hosted CI and physical native graphics. [Benchmark measurements](PUBLIC_BENCHMARKS.md) explain what has and has not been timed.
+
+## Audio handoff
+
+Read [Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md). Keep PCM ownership immutable, queue admission separate from execution and sample-rate mixing allocation-free. Playback-rate and Doppler tests are reference CPU checks, not a physical acoustic qualification. Next: CPU geometric occlusion proxy, bounded direct-path gain/filter, reflections, then optional GPU acoustic queries.
 
 ## Continuation and history
 

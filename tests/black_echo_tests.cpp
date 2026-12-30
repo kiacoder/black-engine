@@ -439,6 +439,189 @@ void SpatialPositionAndEnergy() {
     CHECK(!mixer.Start(Mono(mono),invalid,voice));
     CHECK((mixer.Render(out) && out==std::array<float,2>{.25f,0}));
 }
+
+void PlaybackRateAndTransitions() {
+    constexpr std::array<float, 3> samples{0, .5f, 1};
+    MixerV1 mixer;
+    VoiceHandleV1 voice;
+    CHECK(mixer.Prepare(kRate, 1));
+    VoiceParamsV1 p;
+    p.playbackRate=.5f;
+    CHECK(mixer.Start(Mono(samples),p,voice));
+    std::array<float,14> out{};
+    CHECK(mixer.Render(out));
+    constexpr std::array<float,7> expected{0,.25f,.5f,.75f,1,1,0};
+    for (std::size_t i=0;i<expected.size();++i)
+        CHECK(out[2*i]==expected[i]&&out[2*i+1]==expected[i]);
+    CHECK(!mixer.IsActive(voice));
+    p.loop=true;
+    CHECK(mixer.Start(Mono(samples),p,voice));
+    CHECK(mixer.Render(out));
+    CHECK(out[10]==.5f&&out[11]==.5f&&out[12]==0&&out[13]==0);
+    CHECK(mixer.Stop(voice));
+    p.playbackRate=4;
+    constexpr std::array<float,2> oneStereo{.25f,-.5f};
+    CHECK(mixer.Start(Stereo(oneStereo),p,voice));
+    CHECK(mixer.Render(out));
+    for(std::size_t i=0;i<out.size();i+=2) CHECK(out[i]==.25f&&out[i+1]==-.5f);
+    CHECK(mixer.Stop(voice));
+    constexpr std::array<float,6> stereo{0,1,.5f,.5f,1,0};
+    p.playbackRate=.5f;p.loop=false;
+    CHECK(mixer.Start(Stereo(stereo),p,voice));
+    CHECK(mixer.Render(out));
+    CHECK(out[2]==.25f&&out[3]==.75f&&out[6]==.75f&&out[7]==.25f);
+    CHECK(!mixer.IsActive(voice));
+    p.playbackRate=2;
+    CHECK(mixer.Start(Mono(samples),p,voice));
+    CHECK(mixer.Render(out));
+    CHECK(out[0]==0&&out[2]==1&&out[3]==1&&out[4]==0&&!mixer.IsActive(voice));
+
+    constexpr std::array<float,1> constant{.5f};
+    p={1,0,true};
+    CHECK(mixer.Start(Mono(constant),p,voice));
+    p.gain=0;p.transitionMilliseconds=1;
+    CHECK(mixer.SetParams(voice,p));
+    std::array<float,96> ramp{};
+    CHECK(mixer.Render(std::span<float>(ramp).first(48)));
+    CHECK(mixer.SetParams(voice,p)); // must not restart
+    CHECK(mixer.Render(std::span<float>(ramp).subspan(48)));
+    for(std::size_t i=0;i<48;++i) {
+        const auto expectedGain=0.5*double(47-i)/48.0;
+        CHECK(std::abs(double(ramp[2*i])-expectedGain)<1e-7&&ramp[2*i]==ramp[2*i+1]);
+    }
+    CHECK(ramp.back()==0);
+    p.gain=1; p.pan=1;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(ramp));
+    CHECK(ramp[94]==0&&ramp[95]==.5f);
+    p.pan=0;p.transitionMilliseconds=0;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(out)&&out[0]==.5f&&out[1]==.5f);
+    auto invalid=p;
+    invalid.playbackRate=0;
+    CHECK(!mixer.SetParams(voice,invalid));
+    invalid.playbackRate=std::numeric_limits<float>::infinity();
+    CHECK(!mixer.SetParams(voice,invalid));
+    invalid.playbackRate=1;invalid.transitionMilliseconds=1001;
+    CHECK(!mixer.SetParams(voice,invalid));
+    CHECK(mixer.Render(out)&&out[0]==.5f&&out[1]==.5f);
+    mixer.StopAll();
+
+    // Independent rate-ramp oracle: each output uses current phase, then
+    // advances by the newly ramped rate. Use a linear source away from wrap.
+    std::array<float,256> linear{};
+    for(std::size_t i=0;i<linear.size();++i) linear[i]=float(i)/256;
+    p={1,0,false};
+    CHECK(mixer.Start(Mono(linear),p,voice));
+    p.playbackRate=2;p.transitionMilliseconds=1;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(ramp));
+    double phase=0;
+    for(std::size_t i=0;i<48;++i) {
+        CHECK(std::abs(double(ramp[2*i])-phase/256)<1e-7);
+        phase += 1.0+double(i+1)/48;
+    }
+    CHECK(mixer.Render(out));
+    CHECK(std::abs(double(out[0])-phase/256)<1e-7);
+    mixer.StopAll();
+
+    // Real producer queue copies and applies the new fields, not just gain.
+    ValidatedPcmClipV1 token;
+    CHECK(ValidatePcmClipV1(Mono(samples),token));
+    AudioControlV1 control;
+    p={1,0,true};p.playbackRate=.5f;
+    CHECK(control.TryStart(0,token,p));
+    auto receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1&&receipt.rejected==0);
+    CHECK(mixer.Render(out)&&out[2]==.25f&&out[4]==.5f&&out[6]==.75f);
+    p.playbackRate=0;
+    CHECK(!control.TrySetParams(0,p));
+    p.playbackRate=2;p.transitionMilliseconds=1;
+    CHECK(control.TrySetParams(0,p));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1&&receipt.rejected==0);
+    CHECK(mixer.Render(ramp));
+    CHECK(control.TryStop(0));
+    receipt=control.ApplyPending(mixer);
+    CHECK(receipt.applied==1&&mixer.ActiveVoiceCount()==0);
+
+    // A rate ramp and a gain/pan ramp must be independent of block partition.
+    MixerV1 split;
+    CHECK(split.Prepare(kRate,1));
+    VoiceHandleV1 other;
+    p={.5f,0,true};
+    CHECK(mixer.Start(Mono(samples),p,voice)&&split.Start(Mono(samples),p,other));
+    p.playbackRate=1.75f;p.gain=.8f;p.pan=-.6f;p.transitionMilliseconds=3;
+    CHECK(mixer.SetParams(voice,p)&&split.SetParams(other,p));
+    std::array<float,512> all{},parts{};
+    CHECK(mixer.Render(all));
+    CHECK(split.Render(std::span<float>(parts).first(14)));
+    CHECK(split.Render(std::span<float>(parts).subspan(14,202)));
+    CHECK(split.Render(std::span<float>(parts).subspan(216)));
+    CHECK(all==parts);
+    // Retarget midway through a transition: first sample is one step from
+    // current value, never from the stale starting gain.
+    mixer.StopAll();p={1,0,true};
+    CHECK(mixer.Start(Mono(constant),p,voice));
+    p.gain=0;p.transitionMilliseconds=1;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(std::span<float>(ramp).first(48)));
+    p.gain=1;
+    CHECK(mixer.SetParams(voice,p));
+    CHECK(mixer.Render(ramp));
+    CHECK(std::abs(ramp[0]-(.25f+.25f/48))<1e-7f&&ramp.back()==.5f);
+}
+
+void DopplerReference() {
+    PreparedSpatialListenerV1 listener;
+    SpatialListenerV1 pose;
+    SpatialEmitterV1 emitter;
+    SpatialEvaluationV1 v;
+    emitter.position={10,0,0};
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==1);
+    emitter.velocity={-30,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&
+          std::abs(v.voice.playbackRate-343.0/313.0)<1e-6);
+    emitter.velocity={30,0,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&
+          std::abs(v.voice.playbackRate-343.0/373.0)<1e-6);
+    emitter.velocity={0,30,0};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==1);
+    emitter.velocity={};pose.velocity={30,0,0};
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&
+          std::abs(v.voice.playbackRate-373.0/343.0)<1e-6);
+    emitter.velocity=pose.velocity;
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==1);
+    emitter.velocity={-30,0,0};emitter.dopplerStrength=.5f;
+    emitter.transitionMilliseconds=20;
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&
+          std::abs(v.voice.playbackRate-358.0/328.0)<1e-6&&v.voice.transitionMilliseconds==20);
+    emitter.dopplerStrength=0;
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==1);
+    emitter.dopplerStrength=1;
+    emitter.position={};
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==1);
+    const float max=(std::numeric_limits<float>::max)();
+    pose.velocity={max,0,0};emitter.position={10,0,0};emitter.velocity={-max,0,0};
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kMaxPlaybackRateV1);
+    pose.velocity={-max,0,0};emitter.velocity={max,0,0};
+    CHECK(PrepareSpatialListenerV1(pose,listener));
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kMinPlaybackRateV1);
+    const auto kept=v;
+    emitter.velocity={std::numeric_limits<float>::quiet_NaN(),0,0};
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kept.voice.playbackRate);
+    emitter.velocity={};emitter.dopplerStrength=2;
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kept.voice.playbackRate);
+    emitter.dopplerStrength=1;emitter.transitionMilliseconds=1001;
+    CHECK(!EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kept.voice.playbackRate);
+    pose.velocity={std::numeric_limits<float>::infinity(),0,0};
+    CHECK(!PrepareSpatialListenerV1(pose,listener));
+    emitter.transitionMilliseconds=0;
+    CHECK(EvaluateSpatialEmitterV1(listener,emitter,v)&&v.voice.playbackRate==kMinPlaybackRateV1);
+}
 } // namespace
 
 int main() {
@@ -451,6 +634,8 @@ int main() {
     ControlQueue();
     ConcurrentControlQueue();
     SpatialPositionAndEnergy();
+    PlaybackRateAndTransitions();
+    DopplerReference();
     if (failures != 0) {
         std::cerr << failures << '/' << checks << " Black Echo checks failed\n";
         return 1;

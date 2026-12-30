@@ -11,7 +11,10 @@ bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept {
     return std::isfinite(params.gain) && params.gain >= 0.0f &&
            params.gain <= kMaxVoiceGainV1 && std::isfinite(params.pan) &&
            params.pan >= -1.0f && params.pan <= 1.0f &&
-           (params.panLaw == PanLawV1::LinearBalance || params.panLaw == PanLawV1::EqualPower);
+           (params.panLaw == PanLawV1::LinearBalance || params.panLaw == PanLawV1::EqualPower) &&
+           std::isfinite(params.playbackRate) && params.playbackRate >= kMinPlaybackRateV1 &&
+           params.playbackRate <= kMaxPlaybackRateV1 &&
+           params.transitionMilliseconds <= kMaxTransitionMillisecondsV1;
 }
 
 namespace {
@@ -42,15 +45,30 @@ bool MixerV1::Prepare(std::uint32_t sampleRate, std::uint32_t maxVoices) noexcep
     return true;
 }
 
-void MixerV1::ApplyParams(Voice& voice, VoiceParamsV1 params) noexcept {
+void MixerV1::ApplyParams(Voice& voice, VoiceParamsV1 params, bool immediate) noexcept {
+    float left, right;
     if (params.panLaw == PanLawV1::EqualPower) {
-        voice.leftGain = params.gain * std::sqrt(0.5f * (1.0f - params.pan));
-        voice.rightGain = params.gain * std::sqrt(0.5f * (1.0f + params.pan));
+        left = params.gain * std::sqrt(0.5f * (1.0f - params.pan));
+        right = params.gain * std::sqrt(0.5f * (1.0f + params.pan));
     } else {
-        voice.leftGain = params.gain * (params.pan > 0.0f ? 1.0f - params.pan : 1.0f);
-        voice.rightGain = params.gain * (params.pan < 0.0f ? 1.0f + params.pan : 1.0f);
+        left = params.gain * (params.pan > 0.0f ? 1.0f - params.pan : 1.0f);
+        right = params.gain * (params.pan < 0.0f ? 1.0f + params.pan : 1.0f);
     }
     voice.loop = params.loop;
+    if (immediate || params.transitionMilliseconds == 0) {
+        voice.leftGain = voice.targetLeft = left;
+        voice.rightGain = voice.targetRight = right;
+        voice.rate = voice.targetRate = params.playbackRate;
+        voice.rampRemaining = 0;
+        return;
+    }
+    // Repeated identical game updates do not restart an in-flight transition.
+    if (voice.targetLeft == left && voice.targetRight == right &&
+        voice.targetRate == params.playbackRate) return;
+    voice.targetLeft = left;
+    voice.targetRight = right;
+    voice.targetRate = params.playbackRate;
+    voice.rampRemaining = (sampleRate_ * params.transitionMilliseconds + 999u) / 1000u;
 }
 
 bool ValidatePcmClipV1(PcmClipViewV1 clip, ValidatedPcmClipV1& output) noexcept {
@@ -79,10 +97,10 @@ void MixerV1::PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoicePar
                            VoiceHandleV1& handle) noexcept {
     Voice& voice = voices_[slot];
     voice.clip = clip.view_;
-    voice.frame = 0;
+    voice.phase = 0;
     voice.frameCount = clip.frames_;
     ++voice.generation;
-    ApplyParams(voice, params);
+    ApplyParams(voice, params, true);
     voice.active = true;
     ++activeVoiceCount_;
     handle = {slot, voice.generation};
@@ -115,7 +133,7 @@ bool MixerV1::IsActive(VoiceHandleV1 handle) const noexcept {
 
 bool MixerV1::SetParams(VoiceHandleV1 handle, VoiceParamsV1 params) noexcept {
     if (!IsActive(handle) || !IsValidVoiceParamsV1(params)) return false;
-    ApplyParams(voices_[handle.slot], params);
+    ApplyParams(voices_[handle.slot], params, false);
     return true;
 }
 
@@ -123,7 +141,7 @@ void MixerV1::Deactivate(Voice& voice) noexcept {
     if (!voice.active) return;
     voice.active = false;
     voice.clip = {};
-    voice.frame = 0;
+    voice.phase = 0;
     voice.frameCount = 0;
     --activeVoiceCount_;
 }
@@ -159,13 +177,41 @@ bool MixerV1::Render(std::span<float> output) noexcept {
         for (std::uint32_t slot = 0; slot < capacity_; ++slot) {
             Voice& voice = voices_[slot];
             if (!voice.active) continue;
+            if (voice.rampRemaining != 0) {
+                const double remaining = voice.rampRemaining;
+                voice.leftGain += (voice.targetLeft - voice.leftGain) / remaining;
+                voice.rightGain += (voice.targetRight - voice.rightGain) / remaining;
+                voice.rate += (voice.targetRate - voice.rate) / remaining;
+                if (--voice.rampRemaining == 0) {
+                    voice.leftGain = voice.targetLeft;
+                    voice.rightGain = voice.targetRight;
+                    voice.rate = voice.targetRate;
+                }
+            }
             const bool stereo = voice.clip.channels == PcmChannelsV1::Stereo;
-            const std::size_t index = voice.frame * (stereo ? 2 : 1);
-            left += static_cast<double>(voice.clip.samples[index]) * voice.leftGain;
-            right += static_cast<double>(voice.clip.samples[index + (stereo ? 1 : 0)]) * voice.rightGain;
-            if (++voice.frame == voice.frameCount) {
-                if (voice.loop) voice.frame = 0;
-                else Deactivate(voice);
+            const std::size_t stride = stereo ? 2 : 1;
+            const auto sourceFrame = static_cast<std::size_t>(voice.phase);
+            const auto index = sourceFrame * stride;
+            const double fraction = voice.phase - static_cast<double>(sourceFrame);
+            double a = voice.clip.samples[index], b = voice.clip.samples[index + (stereo ? 1 : 0)];
+            // Preserve the exact old arithmetic for integer phase, including 1x.
+            if (fraction != 0.0) {
+                const auto nextFrame = sourceFrame + 1 < voice.frameCount ? sourceFrame + 1 :
+                                       (voice.loop ? 0 : sourceFrame);
+                const auto next = nextFrame * stride;
+                a += (double(voice.clip.samples[next]) - a) * fraction;
+                b += (double(voice.clip.samples[next + (stereo ? 1 : 0)]) - b) * fraction;
+            }
+            left += a * voice.leftGain;
+            right += b * voice.rightGain;
+            voice.phase += voice.rate;
+            const double end = static_cast<double>(voice.frameCount);
+            if (voice.phase >= end) {
+                if (voice.loop) {
+                    // Common case avoids fmod; short clips can cross many seams.
+                    voice.phase -= end;
+                    if (voice.phase >= end) voice.phase = std::fmod(voice.phase, end);
+                } else Deactivate(voice);
             }
         }
         output[frame * 2] = static_cast<float>(std::clamp(left, -1.0, 1.0));

@@ -12,6 +12,7 @@ struct SpatialListenerV1 {
     math::Vec3 position{};
     math::Vec3 forward{0,0,-1};
     math::Vec3 up{0,1,0};
+    math::Vec3 velocity{}; // metres per second
 };
 
 struct SpatialEmitterV1 {
@@ -21,6 +22,9 @@ struct SpatialEmitterV1 {
     float farDistance=50.0f;  // zero gain at and beyond this radius
     float rolloff=1.0f;       // inverse-distance factor, [0, 16]
     bool loop=false;
+    math::Vec3 velocity{}; // metres per second
+    float dopplerStrength=1.0f; // [0,1], zero disables
+    std::uint32_t transitionMilliseconds=0; // optional mixer smoothing
 };
 
 struct SpatialEvaluationV1 {
@@ -35,6 +39,7 @@ public:
 private:
     std::array<double,3> position_{};
     std::array<double,3> right_{};
+    std::array<double,3> velocity_{};
     bool valid_=false;
     friend bool PrepareSpatialListenerV1(SpatialListenerV1,PreparedSpatialListenerV1&) noexcept;
     friend bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1&,SpatialEmitterV1,
@@ -49,7 +54,7 @@ private:
 // direction dot listener-right, centered continuously at coincident position;
 // inverse-distance rolloff multiplied by a smooth finite-range fade. The
 // result is ordinary VoiceParamsV1 for the game-side control queue. No
-// front/back binaural discrimination, elevation cues, Doppler, reflections
+// front/back binaural discrimination, elevation cues, reflections
 // or HRTF. Invalid parameters leave output unchanged.
 [[nodiscard]] bool EvaluateSpatialEmitterV1(const PreparedSpatialListenerV1& listener,
                                             SpatialEmitterV1 emitter,

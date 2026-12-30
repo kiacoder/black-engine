@@ -468,3 +468,15 @@ monotonic checks. Actual Windows moving-emitter output 55,392 frames drained,
 front/back binaural cues, scene integration, sample smoothing, Doppler,
 occlusion or GPU qualification. Hosted TSan instrumentation includes spatial
 source. Next: smooth source/control changes, Doppler and geometric propagation.
+
+## Black Echo playback rate and Doppler (2026-12-30)
+
+Original D: checkout became inaccessible on December 29; no substitute
+checkout or divergent push was created. Exact local 1b30892 recovered and
+published December 30. Added playback rate and sample-cadence gain/pitch
+transitions, fractional linear interpolation, bounded radial velocity Doppler,
+legacy defaults and shared queue validation. 4,651 synthetic CPU checks plus
+10 no-device WASAPI contracts: strict GCC, exception-disabled, ASan/UBSan,
+TSan and both Windows Release targets passed. No new real-device measurement,
+no anti-aliasing or acoustic quality claim. Next: CPU direct-path occlusion
+and bounded reflection reference. Hosted spatial qualification is separate.

@@ -14,6 +14,9 @@ inline constexpr std::uint32_t kMaxVoicesV1 = 64;
 inline constexpr std::size_t kMaxBlockFramesV1 = 4'096;
 inline constexpr std::size_t kMaxClipFramesV1 = 16'777'216;
 inline constexpr float kMaxVoiceGainV1 = 4.0f;
+inline constexpr float kMinPlaybackRateV1 = 0.25f;
+inline constexpr float kMaxPlaybackRateV1 = 4.0f;
+inline constexpr std::uint32_t kMaxTransitionMillisecondsV1 = 1000;
 
 enum class PcmChannelsV1 : std::uint8_t { Mono = 1, Stereo = 2 };
 
@@ -49,6 +52,8 @@ struct VoiceParamsV1 {
     // Legacy default preserves each channel's gain at center. EqualPower
     // conserves summed squared mono gains (no HRTF or stereo downmix).
     PanLawV1 panLaw = PanLawV1::LinearBalance;
+    float playbackRate = 1.0f; // source frames per output frame
+    std::uint32_t transitionMilliseconds = 0; // SetParams only; zero preserves immediate updates
 };
 [[nodiscard]] bool IsValidVoiceParamsV1(VoiceParamsV1 params) noexcept;
 
@@ -99,21 +104,27 @@ public:
     // is a no-op on a prepared mixer. Invalid block size, unprepared mixer,
     // or output overlapping an active source clip fail without modifying
     // output or advancing ANY voice. Render allocates nothing and takes no
-    // locks. No device I/O, buffering, fades, DSP, or spatial acoustics yet.
+    // locks. Optional linear gain/rate transitions and fractional sample
+    // interpolation; no device I/O, sample-rate conversion, or room acoustics.
     [[nodiscard]] bool Render(std::span<float> stereoOutput) noexcept;
 
 private:
     struct Voice {
         PcmClipViewV1 clip{};
-        std::size_t frame = 0;
+        double phase = 0;
         std::size_t frameCount = 0;
         std::uint64_t generation = 0;
-        float leftGain = 1.0f;
-        float rightGain = 1.0f;
+        double leftGain = 1.0;
+        double rightGain = 1.0;
+        double rate = 1.0;
+        double targetLeft = 1.0;
+        double targetRight = 1.0;
+        double targetRate = 1.0;
+        std::uint32_t rampRemaining = 0;
         bool loop = false;
         bool active = false;
     };
-    static void ApplyParams(Voice& voice, VoiceParamsV1 params) noexcept;
+    void ApplyParams(Voice& voice, VoiceParamsV1 params, bool immediate) noexcept;
     [[nodiscard]] std::uint32_t FindFreeSlot() const noexcept;
     void PublishVoice(std::uint32_t slot, ValidatedPcmClipV1 clip, VoiceParamsV1 params,
                       VoiceHandleV1& handle) noexcept;

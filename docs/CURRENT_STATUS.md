@@ -1,5 +1,14 @@
 # Black Engine — current implementation status
 
+## 30 December 2026 - Black Echo transitions and Doppler
+
+Playback-speed control (0.25-4), bounded sample-by-sample gain/pitch ramps and
+velocity-based Doppler are available through the existing game command queue.
+4,651 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native
+and CPU-only Windows Release passed 2/2 audio CTests. No new hardware endpoint
+or acoustic quality claim; geometric occlusion and reflections are next.
+See the [audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+
 ## 29 December 2026 — Black Echo audio foundation, Windows output and spatial control
 
 The first dedicated audio module is a portable device-independent stereo PCM
@@ -16,7 +25,7 @@ The Windows source editor now has hierarchy, independently editable Horizon prop
 
 The published renderer optimization PR [#5](https://github.com/kiacoder/black-engine/pull/5) merged at [efb1912](https://github.com/kiacoder/black-engine/commit/efb1912163eda8f45ffe0e559c5cf57f439f7da1), with 11/11 applicable post-merge checks recorded on December 28. Security review PR [#6](https://github.com/kiacoder/black-engine/pull/6) merged at [a940375](https://github.com/kiacoder/black-engine/commit/a9403752668d83883ca039a8d3e17b78c953294f). The HZB oracle alert was confirmed fixed; the three Pillow alert manifestations remained blocked upstream at the dated review. See [security review](BLACK_ENGINE_SECURITY_REVIEW_20261228.md). The [public CI status page](https://kiacoder.github.io/black-engine/) and [GitHub Actions](https://github.com/kiacoder/black-engine/actions) provide live revision-specific status.
 
-Current development checkpoint: **29 December 2026**. Published qualification is revision-specific; earlier verified reports are retained below. Development preview, not production release. The declared engine project version is **0.1.0**; preview tags, Project Horizon demo versions, subsystem milestones and format revisions are separate identities. [Version policy](VERSION_POLICY.md).
+Current development checkpoint: **30 December 2026**. Published qualification is revision-specific; earlier verified reports are retained below. Development preview, not production release. The declared engine project version is **0.1.0**; preview tags, Project Horizon demo versions, subsystem milestones and format revisions are separate identities. [Version policy](VERSION_POLICY.md).
 
 This is the concise, current cross-system status. Detailed dated evidence belongs in its own report, not another copy of a handoff. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/CURRENT_STATUS.md) preserves all earlier status detail, measurements and unresolved observations.
 

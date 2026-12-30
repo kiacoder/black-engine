@@ -163,10 +163,40 @@ mono tone left to right with changing distance on a real Windows shared
 endpoint, submitting and draining 55,392 frames with 14 accepted controls,
 zero rejected. No acoustic capture or subjective localization/quality claim.
 
+## Playback rate, parameter transitions and Doppler (30 December 2026)
+
+VoiceParamsV1 now supports source playback rate 0.25-4 and integer transition
+duration 0-1000 ms, with legacy defaults (1x and immediate updates). Start
+uses the initial gains/rate immediately. SetParams ramps channel gains and
+playback rate sample by sample, reaches the exact target at the rounded-up
+frame count, and does not restart identical targets. Retargeting starts from
+the current values. Stop remains immediate. A double source phase and
+linear interpolation handle fractional positions, the loop seam, short clips
+and the final nonlooping sample. This is a bounded reference pitch shifter by
+playback speed, not an anti-aliased resampler, time stretcher or production
+click-free DSP guarantee. Clips still require the mixer's nominal sample rate.
+
+Listener and emitter velocities use metres per second. The radial model uses
+343 m/s, projects each velocity along the listener-to-emitter direction,
+scales by Doppler strength (0 disables), clamps radial speeds to +/-0.75 of
+sound speed and clamps the ratio to 0.25-4. Coincident and stationary sources
+have neutral pitch. Both controls and spatial outputs use the same validated
+voice parameters; optional transition milliseconds can smooth game impulses.
+No source velocity inference or scene binding is claimed.
+
+Strict GCC exception-disabled, ASan/UBSan and TSan passed 4,651 numeric/control
+checks, including independent fractional and rate-ramp oracles, identical
+partitioned output, retargeting, queue propagation, approaching/receding,
+co-moving, transverse and bounded extreme velocities. Native and CPU-only
+Windows Release each passed 2/2 CTests including 10 WASAPI contract checks.
+No new physical endpoint or acoustic-quality measurement in this checkpoint.
+The prior spatial commit was recovered from the original D: checkout and
+published as 1b30892 after a temporary drive outage; hosted CI is separate.
+
 ## Status
 
-Finite/continuous Windows output, bounded game controls and basic spatial
-stereo are implemented. Automatic device recovery, asset decoding/streaming,
-smoothing and Doppler, engine scene integration, Linux/browser device output,
-HRTF, reverberation, acoustic reflection and GPU propagation remain separate
-milestones.
+Finite/continuous Windows output, bounded game controls, basic spatial stereo,
+parameter smoothing and Doppler are implemented. Automatic device recovery,
+asset decoding/streaming, anti-aliased conversion, scene integration,
+Linux/browser device output, HRTF, reverberation, acoustic reflection,
+occlusion and GPU propagation remain separate milestones.
