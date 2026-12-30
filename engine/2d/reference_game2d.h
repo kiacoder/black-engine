@@ -106,7 +106,7 @@ public:
             overlay.submit(echo,{},1);
         }
         const std::array sources{map_.collect(camera),sprites_.collect(camera).prepared,
-                                 overlay.prepare()};
+                                 overlay.prepare_consume()};
         ReferenceImage2D image(160,96,0xff000000u);
         render_reference_2d(image,merge_draws_2d(sources));
         return image;

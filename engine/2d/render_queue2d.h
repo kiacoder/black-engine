@@ -3,6 +3,7 @@
 #include "clip2d.h"
 #include <algorithm>
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace black::two_d {
@@ -53,15 +54,21 @@ public:
     }
     void clear() noexcept { draws_.clear(); }
     std::size_t size() const noexcept { return draws_.size(); }
-    Prepared2D prepare(std::size_t max_sprites_per_batch=16384) const {
+private:
+    static void validate_batch_limit(std::size_t max_sprites_per_batch) {
         if (max_sprites_per_batch==0 || max_sprites_per_batch>16384)
             throw std::invalid_argument("2D batch limit must be in [1,16384]");
+    }
+    static Prepared2D prepare_owned(std::vector<Draw2D> draws,std::size_t max_sprites_per_batch) {
         Prepared2D result;
-        result.draws=draws_;
+        result.draws=std::move(draws);
         // Painter ordering: ties retain submission order, even across textures.
-        std::stable_sort(result.draws.begin(),result.draws.end(),[](const auto& a,const auto& b){
+        // Monotonic queues (including row-major tiles) need no sort.
+        const auto less=[](const auto& a,const auto& b) {
             return a.layer!=b.layer ? a.layer<b.layer : a.order<b.order;
-        });
+        };
+        if(!std::is_sorted(result.draws.begin(),result.draws.end(),less))
+            std::stable_sort(result.draws.begin(),result.draws.end(),less);
         for (std::size_t i=0;i<result.draws.size();++i) {
             const auto& draw=result.draws[i];
             if (result.batches.empty() || !(result.batches.back().material==draw.material) ||
@@ -71,6 +78,21 @@ public:
             else ++result.batches.back().count;
         }
         return result;
+    }
+public:
+    // Reusable queue: existing non-consuming API and painter order.
+    Prepared2D prepare(std::size_t max_sprites_per_batch=16384) const {
+        validate_batch_limit(max_sprites_per_batch);
+        return prepare_owned(draws_,max_sprites_per_batch);
+    }
+    // One-shot queue: transfer its draw storage without copying. Invalid
+    // limits leave the queue intact; once accepted, the queue is consumed
+    // even if subsequent preparation cannot allocate the batch storage.
+    Prepared2D prepare_consume(std::size_t max_sprites_per_batch=16384) {
+        validate_batch_limit(max_sprites_per_batch);
+        auto owned=std::move(draws_);
+        draws_.clear();
+        return prepare_owned(std::move(owned),max_sprites_per_batch);
     }
 };
 } // namespace black::two_d

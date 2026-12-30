@@ -622,7 +622,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "RenderQueue2D::prepare copies and stable-sorts the whole draw list every call",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {

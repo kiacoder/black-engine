@@ -89,7 +89,7 @@ private:
             ++result.visible;
         }
         result.transform_visits=budget.max_transform_visits-remaining;
-        result.prepared=queue.prepare(max_batch);
+        result.prepared=queue.prepare_consume(max_batch);
         return SceneCollectStatus2D::success;
     }
     SpriteCollection2D collect_throwing(const Camera2D& camera,std::size_t max_batch,

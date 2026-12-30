@@ -88,7 +88,7 @@ public:
             sprite.transform=view*sprite.transform;
             queue.submit(sprite,d.material,layer,0,clip);
         }
-        return queue.prepare();
+        return queue.prepare_consume();
     }
 };
 } // namespace black::two_d

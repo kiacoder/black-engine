@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - 2D draw queue preparation
+
+Temporary scene, tile and overlay queues now transfer draws rather than copy; monotonic inputs skip sorting, while unsorted queues retain stable painter ordering. Isolated CPU preparation median for 20 lists of 16,384 draws: ordered 27.5268 to 1.29642 ms, shuffled 24.8777 to 15.9199 ms, matching fingerprints. [Local evidence](BLACK_ENGINE_CORE_DRAW_QUEUE_2026-12-30.md); hosted qualification pending. No whole-frame FPS claim.
+
 ## 30 December 2026 - 2D world-transform cache
 
 Optional caller-owned cache reuses exact static world transforms across sprite collections, preserves logical hierarchy budgets and invalidates on scene changes. Measured 20 static frames with 4,096 sprites and 64 ancestors: 24.6257 to 6.05986 ms median CPU collection, exact prepared data. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md); hosted checks pending. No GPU FPS or changing-scene speed claim.

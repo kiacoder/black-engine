@@ -128,6 +128,12 @@
       "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
     },
     {
+      "label": "2D ordered draw preparation",
+      "value": "27.53 to 1.30 ms",
+      "detail": "20 queues of 16,384 draws: monotonic consuming path skips copy and sort; shuffled 24.88 to 15.92 ms. Seven alternating pairs, full-field fingerprints matched. CPU preparation only, not FPS.",
+      "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

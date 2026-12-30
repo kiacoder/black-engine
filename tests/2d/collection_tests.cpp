@@ -1,8 +1,10 @@
 #include "tilemap2d.h"
 #include "scene_sprites2d.h"
 #include "reference_raster2d.h"
+#include <algorithm>
 #include <iostream>
 #include <limits>
+#include <vector>
 using namespace black::two_d;
 static int checks=0;
 static void check(bool ok,const char* msg){++checks;if(!ok)throw std::runtime_error(msg);}
@@ -147,5 +149,39 @@ int main() try {
     check(frame_sprites.try_collect(far,output,1,{2,0,2})==Status::success&&
           output.prepared.draws.empty()&&output.prepared.batches.empty()&&output.visible==0&&
           output.culled==2&&output.transform_visits==2,"empty success replaces old output");
+    // A one-shot queue transfers its owned list while both sorted and
+    // unsorted paths preserve the stable painter order and exact batches.
+    for(const bool monotonic:{true,false}) {
+        RenderQueue2D queue;
+        struct Key {int layer,order;std::uint32_t color;};
+        std::vector<Key> expected_order;
+        for(int i=0;i<257;++i) {
+            const auto layer=monotonic?i/32:(i*13)%7-3;
+            const auto order=monotonic?(i%32)/4:(i*17)%5;
+            const auto color=0xff000000u|static_cast<std::uint32_t>(i);
+            Sprite2D submitted;submitted.rgba=color;
+            submitted.transform=Affine2::trs({float(i%11),float(i%13)},.01f);
+            const Material2D material{static_cast<std::uint64_t>(i%3),Blend2D::alpha,Filter2D::nearest};
+            const OptionalClip2D bounds=i%2?OptionalClip2D{ClipRect2D{0,0,16,16}}:std::nullopt;
+            queue.submit(submitted,material,layer,order,bounds);
+            expected_order.push_back({layer,order,color});
+        }
+        std::stable_sort(expected_order.begin(),expected_order.end(),[](const auto& x,const auto& y){
+            return x.layer!=y.layer?x.layer<y.layer:x.order<y.order;
+        });
+        const auto copied=queue.prepare(3);
+        rejects<std::invalid_argument>([&]{queue.prepare_consume(0);},"invalid consume budget");
+        check(queue.size()==257&&same(copied,queue.prepare(3)),"rejected consumption preserves queue");
+        const auto consumed=queue.prepare_consume(3);
+        check(queue.size()==0&&same(copied,consumed),"consumed frame parity");
+        for(std::size_t i=0;i<consumed.draws.size();++i) {
+            const auto& draw=consumed.draws[i];const auto& key=expected_order[i];
+            check(draw.layer==key.layer&&draw.order==key.order&&draw.vertices[0].rgba==key.color,
+                  "independent stable painter ordering");
+        }
+        check(queue.prepare_consume().draws.empty(),"empty consuming queue");
+        queue.submit(Sprite2D{});
+        check(queue.prepare_consume().draws.size()==1&&queue.size()==0,"queue reusable after consumption");
+    }
     std::cout<<"PASS: "<<checks<<" checks\n";return 0;
 } catch(const std::exception& e){std::cerr<<"FAIL after "<<checks<<" checks: "<<e.what()<<'\n';return 1;}
