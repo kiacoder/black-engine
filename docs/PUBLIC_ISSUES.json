@@ -350,7 +350,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Bone keys are removed by exact double equality",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {

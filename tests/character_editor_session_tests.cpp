@@ -207,6 +207,42 @@ void syntheticAuthoring(const Temp& temp){
     require(editor.Open(p,e)&&editor.State()==v1.State(),"legacy v1 settings project migration");
     static_cast<void>(old);
 }
+void boneKeyTimeRemoval(const Temp& temp){
+    Sentinels f;
+    f.nodes[0].bone=f.nodes[1].bone=true;
+    std::string e;
+    CharacterEditorSessionV1 editor;
+    require(editor.Configure(std::string(64,'a'),f.nodes,f.clips,{}, {},e),"time removal configure");
+    CharacterEditorBoneKeyV1 key;key.nodeSourceId=7;key.clipIndex=0;key.seconds=.3;
+    require(editor.SetBoneKey(key,e),"author decimal key");
+    auto other=key;other.nodeSourceId=19;
+    auto otherClip=key;otherClip.clipIndex=1;
+    require(editor.SetBoneKey(other,e)&&editor.SetBoneKey(otherClip,e),"other track keys");
+    const auto original=editor.State();
+    const auto p=temp.dir/"bone-time.bceditor";
+    require(editor.Save(p,e)&&editor.Open(p,e),"time key persistence");
+    const double computed=.1+.2;
+    require(computed!=key.seconds&&editor.RemoveBoneKey(7,0,computed,e),"arithmetic-roundoff key removal");
+    require(editor.State().boneKeys.size()==2&&
+        std::find(editor.State().boneKeys.begin(),editor.State().boneKeys.end(),other)!=editor.State().boneKeys.end()&&
+        std::find(editor.State().boneKeys.begin(),editor.State().boneKeys.end(),otherClip)!=editor.State().boneKeys.end(),
+        "near removal only affects requested track");
+    require(editor.Undo(e)&&editor.State()==original&&editor.Redo(e)&&editor.State().boneKeys.size()==2,
+        "near removal undo and redo preserve exact times");
+    require(editor.Undo(e)&&editor.State()==original&&editor.CanRedo(),"undo removal");
+    require(!editor.RemoveBoneKey(7,0,.31,e)&&!editor.RemoveBoneKey(19,1,computed,e)&&
+        !editor.RemoveBoneKey(7,0,std::numeric_limits<double>::quiet_NaN(),e)&&
+        !editor.RemoveBoneKey(7,0,-.1,e)&&editor.State()==original&&editor.CanRedo(),
+        "missing, wrong track and invalid time leave history intact");
+    auto close=key;close.seconds=std::nextafter(computed,1.0);
+    require(editor.SetBoneKey(close,e),"distinct close authored keys remain representable");
+    const auto ambiguous=editor.State();
+    require(!editor.RemoveBoneKey(7,0,computed,e)&&editor.State()==ambiguous,
+        "ambiguous approximate removal refuses to delete either key");
+    require(editor.RemoveBoneKey(7,0,key.seconds,e)&&
+        std::find(editor.State().boneKeys.begin(),editor.State().boneKeys.end(),close)!=editor.State().boneKeys.end(),
+        "exact match wins even when nearby authored key exists");
+}
 template<class Source>
 void rigAuthoring(const Source& source,const std::string& fingerprint,const std::filesystem::path& project){
     std::string e;std::vector<std::vector<std::uint32_t>> paletteIds;
@@ -344,4 +380,4 @@ void fixtures(const Temp& temp){
 #endif
 }
 }
-int main(){try{const Temp temp;synthetic(temp);syntheticAuthoring(temp);logicalUsdDriver(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}
+int main(){try{const Temp temp;synthetic(temp);syntheticAuthoring(temp);boneKeyTimeRemoval(temp);logicalUsdDriver(temp);fixtures(temp);std::cout<<"character editor session tests passed\n";return 0;}catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}}

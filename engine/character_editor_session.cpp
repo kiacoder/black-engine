@@ -5,6 +5,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <set>
 #include <tuple>
@@ -489,10 +490,28 @@ bool CharacterEditorSessionV1::SetBoneKey(CharacterEditorBoneKeyV1 key,std::stri
 }
 bool CharacterEditorSessionV1::RemoveBoneKey(std::uint32_t node,std::uint32_t clip,double seconds,std::string& error){
     try{
-        auto next=state_;const auto it=std::find_if(next.boneKeys.begin(),next.boneKeys.end(),[&](const auto& v){
-            return v.nodeSourceId==node&&v.clipIndex==clip&&v.seconds==seconds;});
-        if(it==next.boneKeys.end())return Fail(error,"No character bone key at that time");
-        next.boneKeys.erase(it);return Edit(std::move(next),error);
+        if(!std::isfinite(seconds)||seconds<0||(clip==Invalid&&seconds!=0))
+            return Fail(error,"Invalid character bone key removal time");
+        const auto sameTrack=[&](const auto& v){return v.nodeSourceId==node&&v.clipIndex==clip;};
+        const auto& keys=state_.boneKeys;
+        // Exact authored identity always wins. A computed time (e.g. .1+.2)
+        // can differ from the stored decimal by a few floating-point steps.
+        auto it=std::find_if(keys.begin(),keys.end(),[&](const auto& v){
+            return sameTrack(v)&&v.seconds==seconds;});
+        if(it==keys.end()&&clip!=Invalid){
+            constexpr double maxTolerance=1e-9; // seconds; never frame snapping
+            const double tolerance=(std::min)(maxTolerance,
+                8*std::numeric_limits<double>::epsilon()*(std::max)(1.0,std::abs(seconds)));
+            for(auto candidate=keys.begin();candidate!=keys.end();++candidate){
+                if(!sameTrack(*candidate)||std::abs(candidate->seconds-seconds)>tolerance)continue;
+                if(it!=keys.end())return Fail(error,"Ambiguous character bone key time; select an exact key");
+                it=candidate;
+            }
+        }
+        if(it==keys.end())return Fail(error,"No character bone key at that time");
+        auto next=state_;
+        next.boneKeys.erase(next.boneKeys.begin()+(it-keys.begin()));
+        return Edit(std::move(next),error);
     }catch(...){return Fail(error,"Character bone key removal failed");}
 }
 bool CharacterEditorSessionV1::SetVertexWeights(CharacterEditorVertexWeightsV1 w,std::string& error){

@@ -102,6 +102,9 @@ public:
     bool Scrub(double seconds,std::string& error);
     bool SetMorphOverride(CharacterEditorMorphKeyV1 key,std::optional<float> weight,std::string& error);
     bool SetBoneKey(CharacterEditorBoneKeyV1 key,std::string& error);
+    // Exact time wins; otherwise a unique same-track key within a bounded
+    // floating-point roundoff tolerance (at most 1 ns) may be removed.
+    // Ambiguous, missing and invalid times leave state and history unchanged.
     bool RemoveBoneKey(std::uint32_t nodeSourceId,std::uint32_t clipIndex,double seconds,std::string& error);
     bool SetVertexWeights(CharacterEditorVertexWeightsV1 replacement,std::string& error);
     bool ClearVertexWeights(CharacterEditorPartKeyV1 key,std::uint32_t vertexIndex,std::string& error);

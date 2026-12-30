@@ -4,9 +4,9 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 172 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 52 published verified.
+**228 registered**: 171 open/untriaged, 3 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 52 published verified.
 
-Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are locally verified pending hosted checks: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md).
+Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are locally verified pending hosted checks: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is locally verified pending hosted checks: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -64,7 +64,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A3-PHYS-01 | medium | open | bug | Physics2D tick failure may publish partial state despite 'no partial step' contract |
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
 | A3-STEP-01 | medium | fixed | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
-| A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
+| A4-F-08 | medium | local-verified | bug | Bone keys are removed by exact double equality |
 | A5-F-29 | medium | fixed | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
 | A5-F-32 | medium | fixed | enhancement | CPU skinning recomputes palette cofactors for every vertex |
