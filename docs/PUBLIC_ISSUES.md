@@ -4,7 +4,7 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 163 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 60 published verified.
+**228 registered**: 163 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 2 disputed/historical, 61 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -20,7 +20,7 @@ A5-F-38: monotonic draw queues bypass sorting and temporary scene/tile/overlay q
 
 A6-F-37: static instances of the exact same glTF source primitive now share immutable decoded material assets while preserving per-instance transforms, validation and logical resource budgets. Seven alternating CPU pairs: 811.796 to 13.3737 ms median and 352,387,840 compared bytes exact. [Import evidence](BLACK_ENGINE_CORE_GLTF_INSTANCE_CACHE_2026-12-31.md); hosted qualification pending.
 
-A5-F-36: validated reference raster rows and clamped texture indices eliminate redundant per-pixel bounds checks, with triangle and public sampler validation preserved. Exact byte-matched A/B across 21 images and 512 seeded triangle parity checks. [Raster evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); hosted qualification pending.
+A5-F-36: validated reference raster rows and clamped texture indices eliminate redundant per-pixel bounds checks, with triangle and public sampler validation preserved. Exact byte-matched A/B across 21 images and 512 seeded triangle parity checks. [Raster evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); original 5be3649 passed seven of eight workflows (standalone GCC test build failed), then corrective 469f6ed passed all six triggered workflows, including standalone physics. The runtime raster and sampler did not change in the test correction.
 
 A5-F-41: the 2D scene allocator now uses a minimum-index heap; existing ID reuse, generation retirement and child detachment semantics are preserved. Exact 2e2f32a passed all eight hosted workflows after the Linux Clang retry; attempt 1 was cancelled during dependency installation, while GCC passed. [Allocator evidence](BLACK_ENGINE_CORE_SCENE2D_RECYCLE_2026-12-30.md).
 
@@ -87,7 +87,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A5-F-33 | medium | fixed | enhancement | LOD transition copies both meshes four times per call |
 | A5-F-34 | medium | fixed | bug | 2D scene collection throws when the draw budget is hit, dropping the whole frame |
 | A5-F-35 | medium | fixed | enhancement | 2D scene recomputes every sprite's world transform each frame |
-| A5-F-36 | medium | local-verified | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
+| A5-F-36 | medium | fixed | enhancement | The 2D reference rasterizer validates and bounds-checks every pixel |
 | A6-F-37 | medium | local-verified | enhancement | glTF static scene import re-decodes shared textures per node instance |
 | A6-F-38 | medium | open | enhancement | QEM simplification rebuilds RB-trees per collapse batch; FBX dedup uses std::map |
 | A6-F-41 | medium | open | enhancement | Cooked .bchar assets duplicate raw RGBA8 textures, store dense morphs, and bloat sampled clips |

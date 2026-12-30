@@ -21,3 +21,7 @@ These are isolated CPU reference-render timings, not production renderer FPS or 
 ## Hosted test portability follow-up
 
 Exact commit 5be3649: seven of eight hosted workflows passed. Standalone CPU physics workflow 52838002753 failed its Ubuntu 24.04 integration-test compilation with GCC -Werror=maybe-uninitialized on the ternary-constructed optional clip; the 3D reference job passed. The 2D test was not run. The test now constructs engaged and absent clips on separate control-flow paths, preserving all seeded cases and strict warnings. The production raster and sampler are unchanged. Corrected test: MSVC Release, GCC 15.2 -O3 strict warnings, and GCC ASan/UBSan each passed 567 checks. An initial local CTest invocation selected no tests (incorrect test-name expression); the rebuilt executable was then run directly and passed. Hosted requalification is pending.
+
+## Final hosted qualification
+
+Exact corrective source 469f6ed54ea02df461e2dbadfe4e49f56dc3676d: all six triggered push workflows completed successfully: repository integrity (52840761503), standalone CPU physics (52840761468), Linux GCC/Clang CPU (52840761442), parser sanitizers (52840761498), Windows CPU smoke (52840761415), and scene interchange SDK/cache (52840761639). The correction only changed the test and evidence note; original production source and prior successful browser WASM and Pages evidence remain applicable. Original 5be3649 is still recorded as seven of eight, not retroactively green. A5-F-36 is published verified.

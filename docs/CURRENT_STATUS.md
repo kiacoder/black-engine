@@ -8,7 +8,7 @@ Immutable per-import material reuse eliminates repeated texture decoding for ins
 
 ## 31 December 2026 - 2D reference raster inner loop
 
-Validated row and texel accesses avoid redundant bounds checks, edge invariants are hoisted, and blend arithmetic retains validation at the public entry point. 21 A/B images byte-identical, 512 seeded triangle parity assertions. Isolated CPU rendering median untextured 7.04774 to 6.01573 ms, nearest 25.28 to 22.4899 ms, linear 47.1124 to 44.8280 ms. [Local evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); hosted qualification pending.
+Validated row and texel accesses avoid redundant bounds checks, edge invariants are hoisted, and blend arithmetic retains validation at the public entry point. 21 A/B images byte-identical, 512 seeded triangle parity assertions. Isolated CPU rendering median untextured 7.04774 to 6.01573 ms, nearest 25.28 to 22.4899 ms, linear 47.1124 to 44.8280 ms. [Evidence](BLACK_ENGINE_CORE_REFERENCE_RASTER_2026-12-31.md); 5be3649 seven of eight workflows, then 469f6ed six of six corrective workflows passed; original GCC test compilation failure retained.
 
 ## 30 December 2026 - 2D draw queue preparation
 

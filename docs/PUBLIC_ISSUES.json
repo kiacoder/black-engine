@@ -406,7 +406,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "The 2D reference rasterizer validates and bounds-checks every pixel",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
