@@ -6,6 +6,8 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <new>
+#include <unordered_map>
 #include <stdexcept>
 #include <vector>
 
@@ -15,6 +17,24 @@ struct Entity2D {
     std::uint32_t generation=0;
     std::uint64_t scene=0;
     constexpr bool operator==(const Entity2D&) const noexcept = default;
+};
+// Caller-owned cache: one instance per collecting thread/consumer. Scene
+// reads remain const and do not write shared state. Entries are bounded and
+// keyed by scene identity, generation and whole-scene transform revision.
+class SceneWorldCache2D {
+    friend class Scene2D;
+    struct Entry {
+        std::uint32_t generation;
+        Affine2 world;
+        std::size_t visits;
+    };
+    std::uint64_t scene_=0,revision_=0;
+    std::size_t capacity_;
+    std::unordered_map<std::uint32_t,Entry> entries_;
+public:
+    explicit SceneWorldCache2D(std::size_t capacity=65536):capacity_(capacity) {}
+    void clear() noexcept { entries_.clear();scene_=revision_=0; }
+    std::size_t size() const noexcept { return entries_.size(); }
 };
 class Scene2D {
     struct Slot {
@@ -37,6 +57,13 @@ class Scene2D {
     // Min-heap of reusable indices preserves the historical lowest-slot order.
     std::vector<std::uint32_t> free_slots_;
     std::size_t count_=0;
+    // Zero disables caching permanently on exhaustion rather than reusing a
+    // previous revision; mutations themselves remain valid.
+    std::uint64_t revision_=1;
+    void changed() noexcept {
+        if(revision_==std::numeric_limits<std::uint64_t>::max()) revision_=0;
+        else if(revision_!=0) ++revision_;
+    }
     const Slot& checked(Entity2D e) const {
         if (!alive(e)) throw std::invalid_argument("stale 2D entity");
         return slots_[e.index];
@@ -63,7 +90,7 @@ public:
             std::pop_heap(free_slots_.begin(),free_slots_.end(),std::greater<>{});
             free_slots_.pop_back();
             auto& s=slots_[i];
-            s.local=local; s.parent.reset(); s.alive=true; ++count_;
+            s.local=local; s.parent.reset(); s.alive=true; ++count_;changed();
             return {i,s.generation,identity_};
         }
         constexpr auto limit=static_cast<std::size_t>(std::numeric_limits<std::uint32_t>::max());
@@ -78,7 +105,7 @@ public:
             free_slots_.reserve(capacity>limit/2?limit:std::max(needed,capacity*2));
         }
         slots_.push_back({1,true,local,{}});
-        ++count_;
+        ++count_;changed();
         return {static_cast<std::uint32_t>(slots_.size()-1),1,identity_};
     }
     // Children become roots, keeping their local (not world) transforms.
@@ -97,19 +124,19 @@ public:
         // Retire the slot instead of allowing an old generation to recur.
         if (s.generation==std::numeric_limits<std::uint32_t>::max()) s.generation=0;
         else ++s.generation;
-        --count_;
+        --count_;changed();
     }
     Affine2 local(Entity2D e) const { return checked(e).local; }
     void set_local(Entity2D e,Affine2 local) {
         if (!local.valid()) throw std::invalid_argument("nonfinite local transform");
-        checked(e).local=local;
+        checked(e).local=local;changed();
     }
     std::optional<Entity2D> parent(Entity2D e) const { return checked(e).parent; }
     void set_parent(Entity2D child,std::optional<Entity2D> parent) {
         auto& s=checked(child);
         for (auto p=parent;p;p=checked(*p).parent)
             if (*p==child) throw std::invalid_argument("2D hierarchy cycle");
-        s.parent=parent;
+        s.parent=parent;changed();
     }
     // Charge actual ancestor visits, including the entity itself. The caller's
     // budget is only committed if the transform was successfully computed.
@@ -128,6 +155,36 @@ public:
         }
         if(!result.valid()) throw std::overflow_error("unrepresentable world transform");
         remaining=available;
+        return result;
+    }
+    // Cached results use the exact original leaf-to-root multiplication.
+    // Charge the original logical visits even for a hit, preserving budget
+    // rejection and counter semantics independently of cache warmth.
+    Affine2 world_bounded_cached(Entity2D e,std::size_t& remaining,SceneWorldCache2D& cache,
+                                  bool* hit=nullptr) const {
+        (void)checked(e);
+        if(hit) *hit=false;
+        if(cache.scene_!=identity_||cache.revision_!=revision_) {
+            cache.clear();cache.scene_=identity_;cache.revision_=revision_;
+        }
+        if(revision_==0||cache.capacity_==0) return world_bounded(e,remaining);
+        const auto it=cache.entries_.find(e.index);
+        if(it!=cache.entries_.end()&&it->second.generation==e.generation) {
+            if(remaining<it->second.visits) throw std::length_error("scene transform budget exceeded");
+            remaining-=it->second.visits;
+            if(hit) *hit=true;
+            return it->second.world;
+        }
+        const auto before=remaining;
+        const auto result=world_bounded(e,remaining);
+        if(cache.entries_.size()<cache.capacity_) {
+            // The cache is optional: allocation failure cannot turn a valid
+            // transform into a render failure.
+            try { cache.entries_.insert_or_assign(e.index,SceneWorldCache2D::Entry{
+                e.generation,result,before-remaining}); }
+            catch(const std::bad_alloc&) {}
+            catch(const std::length_error&) {}
+        }
         return result;
     }
     Affine2 world(Entity2D e) const {

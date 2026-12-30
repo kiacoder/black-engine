@@ -23,6 +23,7 @@ struct SpriteCollection2D {
     Prepared2D prepared;
     std::size_t visible=0,culled=0,disabled=0,stale=0;
     std::size_t transform_visits=0;
+    std::size_t world_cache_hits=0; // logical visits are still charged on cache hits
 };
 enum class SceneCollectStatus2D {
     success, entry_budget, draw_budget, transform_budget,
@@ -58,7 +59,8 @@ public:
     }
 private:
     SceneCollectStatus2D collect_impl(const Camera2D& camera,std::size_t max_batch,
-                                     SceneCollectBudget2D budget,SpriteCollection2D& result) const {
+                                     SceneCollectBudget2D budget,SpriteCollection2D& result,
+                                     SceneWorldCache2D* cache=nullptr) const {
         const auto view=camera.world_to_screen();
         if(!max_batch||max_batch>16384) throw std::invalid_argument("invalid collection batch size");
         if(entries_.size()>budget.max_entries) return SceneCollectStatus2D::entry_budget;
@@ -70,7 +72,11 @@ private:
             if (!c.enabled) { ++result.disabled; continue; }
             auto sprite=c.sprite;
             try {
-                sprite.transform=scene_.world_bounded(entry.entity,remaining)*sprite.transform;
+                bool hit=false;
+                const auto world=cache?scene_.world_bounded_cached(entry.entity,remaining,*cache,&hit):
+                                       scene_.world_bounded(entry.entity,remaining);
+                sprite.transform=world*sprite.transform;
+                if(hit) ++result.world_cache_hits;
             } catch(const std::length_error&) {
                 return SceneCollectStatus2D::transform_budget;
             }
@@ -86,12 +92,10 @@ private:
         result.prepared=queue.prepare(max_batch);
         return SceneCollectStatus2D::success;
     }
-public:
-    // Compatibility entry point: retain the strict throwing budget contract.
-    SpriteCollection2D collect(const Camera2D& camera,std::size_t max_batch=16384,
-                               SceneCollectBudget2D budget={}) const {
+    SpriteCollection2D collect_throwing(const Camera2D& camera,std::size_t max_batch,
+                                         SceneCollectBudget2D budget,SceneWorldCache2D* cache) const {
         SpriteCollection2D result;
-        switch(collect_impl(camera,max_batch,budget,result)) {
+        switch(collect_impl(camera,max_batch,budget,result,cache)) {
         case SceneCollectStatus2D::success: return result;
         case SceneCollectStatus2D::entry_budget: throw std::length_error("scene entry budget exceeded");
         case SceneCollectStatus2D::draw_budget: throw std::length_error("scene draw budget exceeded");
@@ -99,16 +103,13 @@ public:
         default: throw std::logic_error("unexpected scene collection status");
         }
     }
-    // Checked entry point for render loops: never publish a partial collection.
-    // A failed request leaves the last complete prepared frame and counters
-    // untouched, allowing the caller to retry or keep presenting that frame.
-    [[nodiscard]] SceneCollectStatus2D try_collect(const Camera2D& camera,SpriteCollection2D& output,
-                                                   std::size_t max_batch=16384,
-                                                   SceneCollectBudget2D budget={}) const noexcept {
+    SceneCollectStatus2D collect_checked(const Camera2D& camera,SpriteCollection2D& output,
+                                          std::size_t max_batch,SceneCollectBudget2D budget,
+                                          SceneWorldCache2D* cache) const noexcept {
         static_assert(std::is_nothrow_move_assignable_v<SpriteCollection2D>);
         try {
             SpriteCollection2D candidate;
-            const auto status=collect_impl(camera,max_batch,budget,candidate);
+            const auto status=collect_impl(camera,max_batch,budget,candidate,cache);
             if(status==SceneCollectStatus2D::success) output=std::move(candidate);
             return status;
         } catch(const std::invalid_argument&) { return SceneCollectStatus2D::invalid_input; }
@@ -116,6 +117,27 @@ public:
           catch(const std::bad_alloc&) { return SceneCollectStatus2D::resource_failure; }
           catch(const std::length_error&) { return SceneCollectStatus2D::resource_failure; }
           catch(...) { return SceneCollectStatus2D::unexpected_failure; }
+    }
+public:
+    // Compatibility entry point: retain the strict throwing budget contract.
+    SpriteCollection2D collect(const Camera2D& camera,std::size_t max_batch=16384,
+                               SceneCollectBudget2D budget={}) const {
+        return collect_throwing(camera,max_batch,budget,nullptr);
+    }
+    SpriteCollection2D collect_cached(const Camera2D& camera,SceneWorldCache2D& cache,
+                                      std::size_t max_batch=16384,SceneCollectBudget2D budget={}) const {
+        return collect_throwing(camera,max_batch,budget,&cache);
+    }
+    // Checked entry point: failure preserves the last complete frame.
+    [[nodiscard]] SceneCollectStatus2D try_collect(const Camera2D& camera,SpriteCollection2D& output,
+                                                  std::size_t max_batch=16384,
+                                                  SceneCollectBudget2D budget={}) const noexcept {
+        return collect_checked(camera,output,max_batch,budget,nullptr);
+    }
+    [[nodiscard]] SceneCollectStatus2D try_collect_cached(const Camera2D& camera,SpriteCollection2D& output,
+                                                         SceneWorldCache2D& cache,std::size_t max_batch=16384,
+                                                         SceneCollectBudget2D budget={}) const noexcept {
+        return collect_checked(camera,output,max_batch,budget,&cache);
     }
 };
 } // namespace black::two_d

@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 30 December 2026 - 2D world-transform cache
+
+Optional caller-owned cache reuses exact static world transforms across sprite collections, preserves logical hierarchy budgets and invalidates on scene changes. Measured 20 static frames with 4,096 sprites and 64 ancestors: 24.6257 to 6.05986 ms median CPU collection, exact prepared data. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_WORLD_CACHE_2026-12-30.md); hosted checks pending. No GPU FPS or changing-scene speed claim.
+
 ## 30 December 2026 - recoverable 2D scene collection
 
 Scene sprite consumers can opt into transactional `try_collect` with explicit budget/failure statuses instead of exceptions. The last complete frame remains unchanged through six tested failure paths, and a successful retry replaces it. Native Windows and GCC 8/8 each, 42 focused checks including ASan/UBSan. [Local evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md); hosted qualification pending. Legacy throwing API unchanged.

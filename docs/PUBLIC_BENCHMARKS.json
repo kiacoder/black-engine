@@ -122,6 +122,12 @@
       "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
     },
     {
+      "label": "2D static world-transform cache",
+      "value": "24.63 to 6.06 ms",
+      "detail": "20 static frames of 4,096 sprites with 64 ancestors each; seven alternating pairs, exact prepared-frame data. Warm CPU collection only; cold population excluded, not FPS or changing-scene performance.",
+      "scope": "Local GCC 15.2 CPU microbenchmark, Dec 30"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

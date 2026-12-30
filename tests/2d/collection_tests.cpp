@@ -95,6 +95,17 @@ int main() try {
     const auto prior=frame_sprites.collect(frame_camera,1,{2,2,2});
     check(prior.visible==2&&prior.prepared.draws.size()==2&&same(prior.prepared,output.prepared),
           "checked and legacy prepared frame parity");
+    SceneWorldCache2D world_cache;
+    const auto cached_cold=frame_sprites.collect_cached(frame_camera,world_cache,1,{2,2,2});
+    const auto cached_warm=frame_sprites.collect_cached(frame_camera,world_cache,1,{2,2,2});
+    check(cached_cold.world_cache_hits==0&&cached_warm.world_cache_hits==2&&
+          cached_warm.transform_visits==prior.transform_visits&&same(cached_warm.prepared,prior.prepared),
+          "cached collection exact prepared frame parity");
+    SpriteCollection2D cached_output;
+    check(frame_sprites.try_collect_cached(frame_camera,cached_output,world_cache,1,{2,2,2})==Status::success&&
+          cached_output.world_cache_hits==2&&same(cached_output.prepared,prior.prepared),"checked warm cache");
+    check(frame_sprites.try_collect_cached(frame_camera,cached_output,world_cache,1,{2,2,1})==Status::transform_budget&&
+          cached_output.world_cache_hits==2&&same(cached_output.prepared,prior.prepared),"cached budget refuses partial publication");
     const auto* draw_address=output.prepared.draws.data();
     const auto* batch_address=output.prepared.batches.data();
     ReferenceImage2D original(16,16);render_reference_2d(original,prior.prepared);
@@ -103,11 +114,15 @@ int main() try {
               same(prior.prepared,output.prepared),"failed collection preserves full frame buffers");
         check(output.visible==prior.visible&&output.culled==prior.culled&&
               output.disabled==prior.disabled&&output.stale==prior.stale&&
-              output.transform_visits==prior.transform_visits,"failed collection preserves counters");
+              output.transform_visits==prior.transform_visits&&output.world_cache_hits==prior.world_cache_hits,
+              "failed collection preserves counters");
         ReferenceImage2D retained(16,16);render_reference_2d(retained,output.prepared);
         check(retained.pixels()==original.pixels(),"retained frame still renders exactly");
     };
     frame_scene.set_local(one,Affine2::trs({3,2},0));
+    check(frame_sprites.try_collect_cached(frame_camera,cached_output,world_cache,1,{2,2,2})==Status::success&&
+          cached_output.world_cache_hits==0&&same(cached_output.prepared,frame_sprites.collect(frame_camera,1,{2,2,2}).prepared)&&
+          !same(cached_output.prepared,prior.prepared),"cached edit invalidates complete scene");
     check(frame_sprites.try_collect(frame_camera,output,1,{1,2,2})==Status::entry_budget,
           "entry budget status");unchanged();
     check(frame_sprites.try_collect(frame_camera,output,1,{2,1,2})==Status::draw_budget,
