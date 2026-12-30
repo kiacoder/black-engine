@@ -45,3 +45,7 @@ This is a researched chapter-by-chapter guide using the actual 2026 UE5.8 course
 [Native level editor](Native-Level-Editor.md) · [Terrain and procedural worlds](Terrain-and-Procedural-Worlds.md) · [Materials and Lighting](Materials-and-Lighting.md) · [Sensei environment workflow](Sensei-Environment-Workflow.md) · [Unreal 5.9 research playbook](Unreal-59-Research-Playbook.md)
 
 **Source rights:** link to the original video and use original reproduction fixtures; do not rehost its full transcript or course assets.
+
+## Chapter index check
+
+The [chapter report](../docs/research/UNREAL_SENSEI_UE58_FULL_COURSE_2026-12-30.md) contains 31 consecutive intervals. The first starts at zero and the last ends at 21,019 seconds (5:50:19). Each URL offset matches its printed start time. This verifies the index internally. The underlying video and transcript were unavailable for independent review.

@@ -165,10 +165,6 @@ https://github.com/facebook/zstd/blob/dev/contrib/seekable_format/zstd_seekable_
 Python stdlib documentation https://docs.python.org/3/library/compression.zstd.html ;
 pinned package https://pypi.org/project/zstandard/0.25.0/ .
 
-## Blender 5.3 compatibility target (2026-12-22)
-
-Blender 5.3.0 released 2026-11-10 ([official Blender 5.3 release](https://www.blender.org/releases/5-3/)). Track it as an explicit second compatibility target alongside 5.2 LTS (including newer maintenance builds). The tested pin remains 5.2.2 d13f752e3b9c; do not broaden the file-header/host allowlist without testing actual 5.3-created raw and compressed files, re-exported geometry/PBR/multi-rig fidelity, malformed refusals and source-free outcomes on Windows and Linux. New 5.3 scene types (including Gaussian splats) need a separate explicit semantic lane, not silent mesh substitution.
-
 ## Latest stable Blender 5.3.0 host qualification (December 22, 2026)
 
 Official release index and download page identify 5.3.0, released November
@@ -233,15 +229,6 @@ Primary references:
 Same limits remain for arbitrary project-aware dependencies, color config,
 procedural geometry, NLA/shape-key animation, splats/point clouds, older/newer
 unqualified source generations and hostile-file processing.
-
-## Blender 5.3 stable qualification (2026-12-22)
-
-Blender 5.3.0 stable (build 02f0899d78e3) and existing pinned 5.2.2 LTS now have verified Windows and WSL source-to-cooked mesh/rig/PBR/modifier profiles. Explicit backward support: 5.2.45 source on 5.3.0. 5.3.31 source on 5.2.2 refuses; no silent downgrade. All eight real 5.3 sources yield byte-identical native assets across OS. Other versions, pointcloud/Gaussian splats, arbitrary modifiers, NLA, shapes and hostile-file processing remain open. [Release and test evidence](../../../docs/BLACK_ASSET_SCENE_INTERCHANGE_BLENDER_53.md).
-
-## Scene interchange Batch 5 (2026-12-22)
-
-Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](../../../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).
-
 
 ## Batch 6: worker hardening and strict-route boundary (2026-12-22)
 
@@ -334,3 +321,5 @@ python tests/blender_shape_integration.py --blender /path/to/blender --cook /pat
 For same-source cross-platform proof, reuse the generated originals folder with
 `--fixtures /path/to/originals`. The output contains each cooked archive,
 JSON receipt, authored source and independent geometry reference.
+
+Related evidence · [Native importer milestone](../../../docs/BLACK_ASSET_PIPELINE_ROADMAP.md#essential-native-import-milestone-complete-2026-12-22) · [Scene interchange reports by batch](../../../wiki/Scene-Interchange-Production-Gates.md#evidence-by-batch)

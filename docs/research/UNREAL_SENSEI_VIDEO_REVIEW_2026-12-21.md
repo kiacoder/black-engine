@@ -71,3 +71,7 @@ The controlled Windows benchmark ran four real MCP sessions using identical Blen
 ## Separate 2026 UE5.8 starter-course study (2026-12-30)
 
 The [new 31-chapter study of Unreal Sensei's 5:50:19 UE5.8 starter course](UNREAL_SENSEI_UE58_FULL_COURSE_2026-12-30.md) is a different video from those reviewed above. It is based on the creator's complete chapter listing, official Epic documentation and Black Engine repository evidence. No direct full-video or caption-track access was available, so it must not be conflated with the verified full-caption reviews in this older record.
+
+## Reading the evidence
+
+Treat captions as evidence of what the presenter described. To assess city reconstruction, hold the camera and map extent fixed, compare building footprints and heights against the same source revision, and count missing objects separately from alignment error. For camera motion, use the [camera checks](CAMERA_BLOCKING_RESEARCH_2026-12-21.md#independently-check-a-camera-handoff). These checks would require source assets or measurements beyond the caption tracks.

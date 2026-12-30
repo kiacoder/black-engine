@@ -1,6 +1,8 @@
 # Black-Horizon BH-001 — Lighting Foundation
 
-**2026-11-21 status note:** This is the **BH-001 prototype chronology**. Early 55-test counts were accurate historical snapshots, not current totals. Later native H0.1A–H0.1C.2 implementation and 57/57 enabled Debug/Release suite evidence is in [current checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md). Sky/IBL/shadows are not implemented.
+**Build note.** Generated header paths below describe the original build. See the [shader synchronization policy](SHADER_SYNC_POLICY.md) for current inputs and generated outputs.
+
+**Prototype history.** The [November checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) predates the [baked sky](../engine/black_horizon_baked_sky.h) and [local shadow](../engine/black_horizon_local_shadow.h) paths. Test counts and missing features below refer to individual milestones. See [current scope](CURRENT_STATUS.md#feature-scope).
 
 **Status:** BH-001A/B and BH-001C.1–C.5 verified on D3D12/Vulkan; BH-001D.1 classic-mesh production Renderer preview implemented and tested, off by default. Black-Mesh atlas/streamed lighting, configurable light/material authoring, and HDR/IBL remain pending.
 **Date:** 2026-11-20

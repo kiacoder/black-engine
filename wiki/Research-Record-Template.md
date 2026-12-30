@@ -10,6 +10,9 @@ Use this form for a finding, experiment, negative result, proposed architecture 
 | Claim | One bounded, falsifiable sentence |
 | Baseline and change | Same inputs, describe the one changed variable |
 | Reproduction | Commit/build, hardware, driver, command, assets, trace, seed, flags |
+| Evidence location | Tracked relative path or explicitly local artifact, exact revision and availability to another reader |
+| Timing definition | Start and stop events, clock, warm-up, sample count, percentile rule and treatment of missing frames |
+| Verification | Distinguish source inspection, recomputation from raw data, comparison to a summary and a fresh run |
 | Observations | Units and sample count; retain failures, artifacts and measurement gaps |
 | Known limitations | What the run did not test; copyright/redistribution constraints as needed |
 | Alternatives | Prior art, closest competing technique, why this experiment is different |

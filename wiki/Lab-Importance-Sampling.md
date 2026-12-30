@@ -18,7 +18,9 @@ for values in (uniform, importance):
 assert pvariance(importance) < pvariance(uniform) / 4
 for name, values in [('uniform', uniform), ('importance', importance)]:
     print(name, f'estimate={mean(values):.6f}',
-          f'sample variance={pvariance(values):.6f}')
+          f'empirical variance (divisor N)={pvariance(values):.6f}')
 ```
 
 **Try it:** Remove the division by the density. The estimate now approaches 1/2, not 1/3. More samples cannot correct this bias. Variance here is the variance of individual contributions, not the variance of the mean: for independent samples, divide it by sample count to estimate the latter. See [Monte Carlo light transport](Monte-Carlo-Light-Transport.md) and [pbrt: Improving Efficiency](https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency).
+
+**Analytic check.** The uniform contribution has variance 1/5 − 1/9 = 4/45. The importance contribution has variance 1/8 − 1/9 = 1/72. Their ratio is 5/32. The two estimators reuse the same uniform draws, so their outputs are correlated even though draws within each sequence are independent.

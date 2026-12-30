@@ -4,4 +4,4 @@ SceneCollectBudget2D defaults to 65,536 registered sprite entries and 65,536 emi
 
 DrawMergeBudget2D defaults to 4,096 source lists and 65,536 total draws. Preflight checks aggregate sizes without overflowing, then validates every source without expanded geometry allocation before reserving the result. Stable painter ordering and batch rebuilding are preserved. Empty sources count toward the source cap. The default limits intentionally reject oversized requests; callers can override them.
 
-This complements Ahura's H-007 raster budget, which is included in this isolated integration candidate. Merge preflight now delegates to H-007's allocation-free geometry helper. No whole-frame allocation or timing guarantee, and no GPU performance claim. Regression coverage includes a malformed later source and exact/short budgets.
+Merge preflight uses the allocation-free geometry helper shared with the [CPU raster budget](reference_budget.md). No whole-frame allocation or timing guarantee, and no GPU performance claim. Regression coverage includes a malformed later source and exact/short budgets.

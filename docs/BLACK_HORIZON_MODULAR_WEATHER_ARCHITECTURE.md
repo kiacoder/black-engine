@@ -8,7 +8,11 @@ The optional BakedSkyLayerV1 is rendered in the sky background slot. It does not
 
 > **2026-11-29 implementation reconciliation:** Original ADR remains the design authority. The previously design-only provider contracts now have implementations: H3.6B Scene-owned weather registry, analytic height fog, native HDR depth composition and local/planetary cloud paths. Extensibility does not imply all provider types are implemented. See [current status](CURRENT_STATUS.md) and [Horizon findings](PROJECT_HORIZON_FINDINGS.md).
 
-**Decision status:** Accepted architectural requirement; **design only**. Not implemented by this document.
+## Implementation and tests
+
+The [weather registry](../engine/black_horizon_weather_environment.h) separates fog, cloud density and cloud lighting. Look for `FogModelV1`, `CloudDensityProviderV1` and `CloudLightingProviderV1`. The [foundation tests](../tests/black_horizon_weather_foundation_tests.cpp), [composition tests](../tests/black_horizon_weather_composition_tests.cpp) and [graph tests](../tests/black_horizon_weather_graph_tests.cpp) cover distinct parts of that contract. A passing CPU test does not qualify a GPU path or establish visual acceptance.
+
+The original requirements below describe the intended design. Check each provider against its implementation before assuming support.
 
 ## Non-negotiable requirement
 

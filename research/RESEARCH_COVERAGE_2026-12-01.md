@@ -109,3 +109,21 @@ Selected tasks: 91; all 91 have targeted review or experiment-design references.
 ## CPU experiment results
 
 See [script](experiments/creative_reference_spikes.py) and [measured JSON](experiments/creative_reference_results_2026-12-01.json).
+
+## Reproduce the two reference suites
+
+The registry contains 91 distinct task IDs. Each has a matching entry in the [746-item roadmap](../docs/BLACK_ENGINE_MASTER_ROADMAP.md). The mapping records research coverage. Checking that an ID exists does not close its acceptance criteria.
+
+Run these from the repository root with Python 3 and assertions enabled.
+
+```sh
+python research/experiments/creative_reference_spikes.py
+python research/experiments/frontier_reference_spikes.py
+```
+
+| Suite | Seed | Results to compare |
+| --- | ---: | --- |
+| [Creative](experiments/creative_reference_spikes.py) | 20261201 | [Eight groups](experiments/creative_reference_results_2026-12-01.json) including timeline, alpha order, bounds and rollback |
+| [Frontier](experiments/frontier_reference_spikes.py) | 20261202 | [Six groups](experiments/frontier_reference_results_2026-12-01.json) covering intervals, sprite bins, curve bounds, quaternions, clip lookup and shading order |
+
+A Windows Python 3.12 rerun reproduced both saved JSON objects, including the numeric fields. The seed is an input, independent of the filename date. Different floating-point libraries may affect low-order digits. Investigate changed cases before deciding whether a deviation is meaningful.

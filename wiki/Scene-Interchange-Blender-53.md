@@ -68,6 +68,4 @@ Fresh packages contain 12 cooked assets, with all Blender slots populated from a
 
 [Exact version/host matrix and native receipt ledger](../docs/media/scene-interchange-blender53-results.json) | [Actual image metrics](../docs/media/scene-interchange-blender53-proof.json). No full Blender authoring semantics claim. Proceed to [production gates](../docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) and next planned Alembic batch.
 
-## Scene interchange Batch 5 (2026-12-22)
-
-Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).
+Related evidence · [Native importer milestone](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md#essential-native-import-milestone-complete-2026-12-22) · [Scene interchange reports by batch](Scene-Interchange-Production-Gates.md#evidence-by-batch)

@@ -1,6 +1,6 @@
 # Black-Horizon H3.5A — Direct Sun atmospheric extinction (2026-11-23)
 
-> **2026-11-23 documentation navigation note:** This is **dated milestone / test-probe evidence**, not the latest whole-engine status. Use [CURRENT_STATUS](CURRENT_STATUS.md) for versions and qualified 81-test registry, [NEXT](NEXT.md) for active research, and the [modular-weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) for approved **design only**. Earlier pass counts are valid for their dated checkpoint, not automatically for the current worktree.
+> **Historical test evidence.** The 81-test registry belongs to the November checkpoint. See [current status](CURRENT_STATUS.md), [next work](NEXT.md) and the [weather provider implementation](../engine/black_horizon_weather_environment.h).
 
 
 **State:** implementation complete; targeted Release verification passed. Full

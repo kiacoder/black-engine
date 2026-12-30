@@ -27,3 +27,7 @@ Temporal antialiasing and temporal upscaling may share inputs, but reconstructio
 Use the [temporal debugging playbook](Temporal-Debugging-Playbook.md) for minimal test scenes and input checks.
 
 Read the [PSSR guide](PSSR-Research-Guide.md) for a dated case study in combining analytical filtering with learned decisions.
+
+## Compare against a recorded sequence
+
+In the [V22 motion test](../docs/BLACK_HORIZON_QUALITY_V22_TEMPORAL_VALIDATION.md), the startup and cut controls are frames 0 and 11. Inspect them separately from the moving interval (1–7). A smaller difference from an unfiltered frame measures less change, not necessarily better reconstruction. The [native fixture](../tests/black_horizon_temporal_resolve_gpu_tests.cpp) tests specific failure modes.

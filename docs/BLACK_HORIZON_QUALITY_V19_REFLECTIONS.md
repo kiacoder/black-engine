@@ -13,3 +13,7 @@ Validation: four Vulkan SPIR-V variants compile and validate; native Release bui
 Difference metrics show the effect executes, not accuracy or visual fidelity. The normal scene is mostly rough, so no dramatic mirror-like change is expected. Reflection runtime performance, full DX12 implementation, independent nearest-hit oracle, roughness filtering and moving geometry qualification are outstanding. Keep opt-in. Next: dedicated reflective test scene and ray hit/radiance reference, then roughness-aware reconstruction and temporal stability. Previous generator, field header, renderer, capture script and executable saved under analysis/gi_quality_v19_reflection_checkpoint. No commit/push.
 
 Captures: cinematics/gi_quality_v19_reflection_on_fixed/1080p.png and comparison.png; cinematics/gi_quality_v19_reflection_angles/comparison_0.png and comparison_1.png.
+
+## Reproducing the image counts
+
+Use the corrected main-view `v19_reflection_on_fixed` image and the matching off image. Count a pixel once if any RGB channel differs, then average absolute differences over all RGB channels including unchanged ones. The saved images reproduce all three rows above. The [next reflection study](BLACK_HORIZON_QUALITY_V20_REFLECTION_VALIDATION.md) adds an independent CPU oracle and a smoother floor.

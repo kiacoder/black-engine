@@ -33,3 +33,7 @@ Build up one mental model: represent a pixel, decide what is visible, shade it i
 Render a tiny [fog-wall scene](Workshop-Capstone-Fog-Wall.md) in Python. Its pixel assertions distinguish visible surface selection, fog integration, and display encoding. Add one intentionally broken variant and compare it to known sample values before judging the screenshot.
 
 Use the [complete lesson index](Learn.md) for additional labs, and the [research library](Research-Library.md) to trace these ideas into real techniques.
+
+## Check your work
+
+The [triangle exercise](Tutorial-First-Rasterizer.md) covers 1,500 samples with the supplied vertices. The [shared-edge test](Lab-Shared-Edge-Rasterizer.md) checks 64 samples for exactly one owner each. The [fog wall](Workshop-Capstone-Fog-Wall.md) checks 1,120 wall pixels. If coverage changes before lighting is enabled, inspect coordinates and edge rules first.

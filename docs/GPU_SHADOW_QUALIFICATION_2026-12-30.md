@@ -32,4 +32,4 @@ Strict compiler inventory passed: 734 files, 226 exact SPIR-V modules. The offli
 
 ## Follow-up
 
-These are local native RTX 4060 results, not a hosted CI result or general GPU-performance claim. The published commit must pass its own hosted workflows. Unrelated pixelated-shadow quality requests, other hardware/drivers and unsupported backend/material combinations remain distinct qualification topics.
+The local native RTX 4060 results are not a general GPU-performance claim. Published [02bc48e](https://github.com/kiacoder/black-engine/commit/02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) passed [10/10 hosted push workflows plus the separate dynamic main check](https://github.com/kiacoder/black-engine/actions?query=sha%3A02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) on 30 December 2026, with zero failures or cancellations. Unrelated pixelated-shadow quality requests, other hardware/drivers and unsupported backend/material combinations remain distinct qualification topics.

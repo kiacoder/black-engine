@@ -54,6 +54,8 @@ A navigation index of public Markdown as of this wiki revision. Start with the [
 
 ## Project design (0)
 
+No entries were assigned to this category in the historical inventory. For current design decisions, see the [master plan](../docs/MASTER_PLAN.md).
+
 
 ## Engineering documents (316)
 

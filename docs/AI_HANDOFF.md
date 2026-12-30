@@ -2,9 +2,15 @@
 
 ## GPU handoff - 30 December 2026
 
-Start with [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Published terrain regressions at 0ba84ef passed 6/6 hosted workflows; the unpublished integrated shadow candidate passed 29/31 native tests. Historical v47 shadow-enabled terrain parity passed on the candidate. Keep both issues open until final qualified source is published; the discarded D3D12 fine-derivative experiment is not a fix.
+Start with [final GPU qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md). Published [02bc48e](https://github.com/kiacoder/black-engine/commit/02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) passed 43/43 native CTests, the shadow-enabled five-camera terrain replay, and [10/10 hosted push workflows plus the dynamic main check](https://github.com/kiacoder/black-engine/actions?query=sha%3A02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf). The earlier 29/31 candidate and rejected fine-derivative experiment remain in the [historical handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). #7 is a scoped verified repair; #8 is an investigation with bounded parity evidence, not a second confirmed bug fix. Retain broader shadow quality and streamed/alpha-clustered qualification gaps.
 
 Engineering checkpoint: 30 December 2026. Development preview. Read [current status](CURRENT_STATUS.md), [next checkpoint](NEXT.md), [version policy](VERSION_POLICY.md), and [master plan](MASTER_PLAN.md) first. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/AI_HANDOFF.md) contains the original extensive history, exact earlier test claims and dated handoffs.
+
+## Check a claim before editing
+
+1. Identify the revision. Use `git status --short` and `git rev-parse HEAD` to distinguish local experiments from committed code. For a release, use its own source revision.
+2. Follow the [build targets](../CMakeLists.txt) to the implementation and the relevant test. Use `ctest --test-dir build -C Release -N` to see which tests this configuration registered. A listing is not a test result.
+3. Record the platform, backend, fixture and remaining limits in the subsystem report. Link it from the [documentation map](README.md) or [wiki](../wiki/README.md). Keep roadmap goals, measured results and public availability separate.
 
 ## Working contract
 

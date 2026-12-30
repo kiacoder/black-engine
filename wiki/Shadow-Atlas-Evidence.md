@@ -2,7 +2,7 @@
 
 ## Dated local qualification - 30 December 2026
 
-[GPU qualification handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md): local candidate 29/31 native regressions, Vulkan curved exact, two D3D12 curved failures. Compiler inventory passed but is not pixel qualification. The failed fine-derivative experiment was discarded; no published shadow repair claimed.
+[Final GPU qualification](../docs/GPU_SHADOW_QUALIFICATION_2026-12-30.md): published 02bc48e passed all 43 native checks, including 16 material-family curved-shadow cases with zero false unoccluded pixels and all 514 contact blocker samples retained per case; 10/10 hosted push workflows plus dynamic main check passed. [Earlier handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md) records the failed 29/31 candidate and discarded fine-derivative experiment. This is a scoped repair, not all shadow quality.
 
 [Page and residency code](../engine/black_horizon_shadow_pages.cpp) · [CPU page tests](../tests/black_horizon_shadow_pages_tests.cpp) · [Physical atlas prototype](../docs/BLACK_ENGINE_BEP028_PHYSICAL_SHADOW_ATLAS.md) · [Clipmap prototype](../docs/BLACK_ENGINE_BEP030_MULTILEVEL_SHADOW_CLIPMAPS.md).
 

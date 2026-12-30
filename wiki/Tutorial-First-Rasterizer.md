@@ -45,3 +45,5 @@ Open the PPM in an image viewer that supports Netpbm. You should see a colored t
 **Try it:** Move one vertex and make sure `area > 0` still holds. Then invert two vertices and explain why the assertion should fail. Next, add a second triangle with a shared edge and count exact edge hits before choosing a rule.
 
 **Next:** [Image formation](Image-Formation.md), including perspective-correct interpolation, clipping and depth.
+
+**Reference output.** The supplied 96 × 64 fixture covers 1,500 pixel centers. Its RGB payload has 18,432 bytes before the PPM header. Coverage is a discrete count. Do not expect it always to equal the triangle’s continuous area.

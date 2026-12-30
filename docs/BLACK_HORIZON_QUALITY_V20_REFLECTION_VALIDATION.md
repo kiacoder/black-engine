@@ -17,3 +17,9 @@
 Different disabled baselines between variants preclude an absolute speed comparison. Within each paired run near-first showed a higher incremental cost than stackless. No promotion or speedup claimed. Saved near-first generator and binary; active source restores stackless traversal but retains hemisphere safety and reflection lab support. Full runtime remains far above 8.33 ms. Reflection remains opt-in static Vulkan, approximate secondary-hit material and radiance, not full roughness convolution or dynamic RT. Next architectural work: separate reflection shading from full-rate raster, reduced-resolution ray dispatch and depth/normal-aware temporal reconstruction. No commit/push.
 
 Final stackless Release rebuild and 1080p lab capture passed. Comparison with near-first lab: 0 changed pixels; maximum channel difference 0, MAE 0.000000. Final image: cinematics/gi_quality_v20_lab_final/1080p.png.
+
+## Timing and image cross-check
+
+For each 48-frame CSV, take the median of `gpu_frame_ns` before converting to milliseconds. Subtract the unrounded medians. The four increments in table order are 6.423488, 6.516384, 7.604736 and 7.632976 ms. Rounding each input first can shift the displayed difference by 0.001 ms.
+
+The saved lab images reproduce 833,135 changed RGB pixels and 647,436 in the bottom 380 rows, with a maximum channel change of 46 there. The normal-room V20 image matches the corrected V19 image exactly.

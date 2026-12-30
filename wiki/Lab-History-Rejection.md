@@ -32,3 +32,5 @@ With a fixed history weight and no depth test, the newly revealed surface would 
 **Change one variable:** Flip the motion-vector sign. Note that a failed motion lookup and genuinely invalid history can both show the current color even though they have different causes. Add a diagnostic acceptance flag before choosing blend weights.
 
 Read [Temporal debugging](Temporal-Debugging-Playbook.md), [Black Engine's native temporal fixture](Temporal-Resolve-Evidence.md), and [AMD's temporal reconstruction reference](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/).
+
+**Scope of the toy model.** Motion here is an integer offset in samples. A fractional offset needs a sampling rule and a validity check for each contributing tap. The [native resolve shader](../engine/shaders/black_horizon_temporal_resolve.frag) provides a separate implementation to inspect.

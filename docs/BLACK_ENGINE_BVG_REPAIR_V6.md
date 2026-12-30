@@ -25,3 +25,7 @@ Visual/optical/reference/temporal/motion/scale checks pass. Relative to V5 selec
 ## Remaining
 1080p median, p99 and pacing fail. Investigate diagnostic transfer scheduling/overlap and reduce GI costs without quality degradation. Exact geometry intersection auditing remains incomplete. Source distribution not repackaged in this iteration. No universal rendering correctness claim.
 Evidence: artifacts/visual_guardian/v6_* and v5_strict_replay_1080p.
+
+## Reconcile replay and capture counts
+
+The saved selective capture reports contain 60/60 at 720p and 60/63 at 1080p. The separate strict replays add one passing repeatability check, giving 61/61 and 61/64. The three 1080p failures therefore remain. The local pair summary lists 99 files with no differences, and the oracle accounts for 2,073,073 classified + 527 excluded samples = 2,073,600. Zero mismatches applies only to the classified set.

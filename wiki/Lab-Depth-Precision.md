@@ -19,6 +19,8 @@ def f32(x):
 def conventional_step(z):
     d = f32(1 - near/z)
     hi = next_f32(d)
+    if hi >= 1.0:
+        return float("inf")  # No finite farther neighbor.
     return near/(1-hi) - near/(1-d)
 
 def reversed_step(z):
@@ -33,3 +35,5 @@ for z in (1, 10, 100, 1000):
 ```
 
 **Try it:** Move the near plane closer and see how conventional depth behaves far from the camera. Avoid increasing distance until conventional depth rounds to 1 without handling that endpoint: there is no finite inverse there. To swap a real renderer, audit clears, compare operators, hierarchical depth, shadows, and depth reconstruction. See [Depth buffers](Depth-Buffers.md) and [NVIDIA’s depth-precision analysis](https://developer.nvidia.com/blog/visualizing-depth-precision/).
+
+**Direction matters.** The next larger stored value moves farther in conventional depth and closer in reversed depth. This lab compares the sizes of those local steps. For a strict comparison toward the far plane, step to the next smaller positive stored value in the reversed case. A conventional result of infinity means the adjacent endpoint has no finite inverse.

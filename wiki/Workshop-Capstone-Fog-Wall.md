@@ -37,6 +37,11 @@ assert isclose(ray(48, 32)[0], 0.15 + 0.65 * exp(-0.4))
 assert ray(0, 0) == ray(0, 0, True)
 assert ray(48, 32)[0] > ray(48, 32, True)[0]
 assert image(False) != image(True)
+changed = {(x, y) for y in range(H) for x in range(W)
+           if ray(x, y) != ray(x, y, True)}
+assert changed == {(x, y) for y in range(18, 46) for x in range(28, 68)}
+assert len(changed) == 1120
+assert encode(0.) == 0 and encode(1.) == 255 and encode(0.5) == 188
 
 Path('fog-depth-correct.ppm').write_bytes(image(False))
 Path('fog-past-wall-bug.ppm').write_bytes(image(True))

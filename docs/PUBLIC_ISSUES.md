@@ -276,9 +276,9 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 
 ## Existing GitHub issue conversations
 
-These public discussions may overlap registered records; do not count them as extra cubes. The [December 30 GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md) records the historical terrain replay and the two remaining D3D12 curved-shadow failures on an unpublished candidate; no issue status was promoted solely on that evidence.
+These public discussions may overlap registered records; do not count them as extra cubes. The [final December 30 GPU qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md) is published at 02bc48e and fully green. GitHub #7 closed as a scoped verified repair and #8 closed as a bounded investigation; no audit ID has been promoted solely because these conversations closed. The historical candidate is preserved in the [earlier handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md).
 
-- [Directional shadow bias and clipmap edge artifacts](https://github.com/kiacoder/black-engine/issues/7)
-- [Terrain/vegetation rendering differences in Black-Mesh LOD paths](https://github.com/kiacoder/black-engine/issues/8)
+- [Directional shadow bias and clipmap edge artifacts (closed: verified repair)](https://github.com/kiacoder/black-engine/issues/7)
+- [Terrain/vegetation rendering differences in Black-Mesh LOD paths (closed: scoped investigation)](https://github.com/kiacoder/black-engine/issues/8)
 - [Upstream Pillow patch availability and dependency pins](https://github.com/kiacoder/black-engine/issues/9)
-- [Selection outline fragments across irregular rock surfaces](https://github.com/kiacoder/black-engine/issues/10)
+- [Selection outline fragments across irregular rock surfaces (closed: verified repair)](https://github.com/kiacoder/black-engine/issues/10)

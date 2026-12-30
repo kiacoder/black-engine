@@ -27,3 +27,7 @@ Reversed-Z is a coordinated choice: projection, clear value, comparison, and eve
 ## Next steps
 
 Continue with [Coordinate spaces](Coordinate-Spaces.md), [Depth buffers](Depth-Buffers.md), and the [shared-edge lab](Lab-Shared-Edge-Rasterizer.md).
+
+## Isolate a wrong pixel
+
+Hold the camera fixed. Check coverage first, then depth, interpolated UVs, the material sample, linear lighting and display encoding. The [shared-edge](Lab-Shared-Edge-Rasterizer.md), [perspective](Lab-Perspective-Correct-UVs.md) and [linear-light](Tutorial-Linear-Light.md) exercises isolate three of those steps with numeric checks.

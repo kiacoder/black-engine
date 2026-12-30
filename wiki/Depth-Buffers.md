@@ -21,3 +21,7 @@ Integer depth has uniform quantization in stored depth; flipping the mapping alo
 - **Shadows change unexpectedly:** Shadow maps can use a separate convention. Check bias direction, sampler comparisons, and projection independently.
 
 Run the [precision lab](Lab-Depth-Precision.md), then read [NVIDIA’s depth-precision analysis](https://developer.nvidia.com/blog/visualizing-depth-precision/).
+
+## A numerical check
+
+For near 0.1 and far 100, a point at view distance 1 maps to approximately 0.900901 with conventional zero-to-one depth and 0.099099 with reversed depth. A stored value near 0.9 is therefore compatible with a point only one unit away. Use the same projection when reconstructing the distance.

@@ -15,3 +15,7 @@
 **Try it:** Render two cubes that overlap. Explain which one's depth wins and which data you would inspect if the far cube suddenly bleeds through.
 
 **Tools and sources:** [Nsight Graphics capture guide](https://docs.nvidia.com/nsight-graphics/UserGuide/graphics-capture-overview.html), [RenderDoc project and documentation](https://renderdoc.org/). See [GPU architecture](GPU-Architecture.md) and [image formation](Image-Formation.md) for concepts.
+
+## Record the observation
+
+Save the backend, build revision, camera, frame index, event number, attachment and pixel coordinate. Check the same coordinate before and after the event. If capture changes scheduling, use a separate uninstrumented run for timing and retain both configurations.

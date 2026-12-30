@@ -3,8 +3,8 @@
 2026-12-23 | Source-free real animation profiling, shared frame benchmark contract.
 
 ## Implementation
-- black_character_player <asset.bchar> --profile-frames 100..2000 measures SampleDeformed on the first clip (including a synthetic static clip when present), no hashing in the timed interval. Every output is checked for finite mesh streams and unchanged vertex count after timing; no asset modifications.
-- black_skin_preview --asset <asset.bchar> --vulkan|--d3d12 --pbr --cpu-skin|--gpu-skin --profile-frames 100..2000 measures CPU pose evaluation, CPU draw wall time (includes CPU deformation in CPU-skin lane or GPU-pose submission in resident lane), their total, and renderer Frame-scope GPU time.
+- `black_character_player <asset.bchar> --profile-frames 100..2000` measures SampleDeformed on the first clip (including a synthetic static clip when present), no hashing in the timed interval. Every output is checked for finite mesh streams and unchanged vertex count after timing; no asset modifications.
+- `black_skin_preview --asset <asset.bchar> --vulkan|--d3d12 --pbr --cpu-skin|--gpu-skin --profile-frames 100..2000` measures CPU pose evaluation, CPU draw wall time (includes CPU deformation in CPU-skin lane or GPU-pose submission in resident lane), their total, and renderer Frame-scope GPU time.
 - New profiling mode excludes verification readback, transitions, editor changes, capture and non-PBR modes. Existing --benchmark and --verify behavior retained. Frame counters validated and complete GPU submission receipt required for success.
 - Shared frame_benchmark.h bounds iteration count and implements nearest-rank percentiles. Real portable CI test generates a known cache and cooked character, runs three valid profiles, rejects 13 invalid command combinations/counts, checks byte-identical source-free assets and repeats ordinary playback. Two synthetic validator contract tests cover incorrect/missing count and malformed percentile ordering.
 
@@ -52,3 +52,9 @@ The 36-part warehouse Blender stress asset provides an instructive comparison. V
 Run tools/qualify_scene_latency.py <runtime-dir> <extracted-assets-dir> <new-output-dir> --frames 180. [Machine proof](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_28_29_PROOF.json). CI uses tests/scene_latency_contract_tests.py for functional boundaries, not timing thresholds on uncontrolled hosted hardware.
 
 BAP-F004, F005, F006 stay open. Performance now has repeatable p50/p99 baseline evidence on the available hardware; no formal real-time budget or broad workloads/peak process memory/persistent clean-machine deployment, physical Linux Vulkan, strict Windows/Blender source containment or full schema breadth sign-off.
+
+## Reading the machine evidence
+
+Match the platform and case name in the [latency report](../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_28_29_PROOF.json). The portable CPU column uses `cpu_deform`. The native columns use `cpu_total` and `gpu_timestamp`. At 180 observations, nearest-rank p50 and p99 select the 90th and 179th sorted samples. The report retains summary statistics, so the table can be checked against the report without claiming to have recomputed percentiles from raw frames.
+
+The shared Batch 28–29 report records 42 matching image hash pairs against Batch 27. Equality of those recorded digests is separate from the timing checks and from a fresh render.

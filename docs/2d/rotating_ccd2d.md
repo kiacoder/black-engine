@@ -76,9 +76,8 @@ This is a **CPU reference experiment**, not an event scheduler or GPU solver.
 The shared stop clips even unrelated bodies and does not replay the remainder.
 Gravity uses the existing full-substep velocity update. Initial contacts are
 still handled discretely. Telemetry counts selected stops, not every simultaneous
-contact, and fractions are measured on the configured substep timeline. The
-next solver milestone is bounded remaining-time advancement and contact-island
-handling. Keep this mode off by default.
+contact, and fractions are measured on the configured substep timeline. This mode stops at the selected impact.
+[Room 8](#finish-the-tick-experimental-room-8) demonstrates bounded advancement through the remaining time. Keep the experimental mode opt-in.
 
 Regression cases include the analytic head-on swap at 1/2/4 substeps with both
 insertion orders, a lateral near miss, safe iteration exhaustion, spin against

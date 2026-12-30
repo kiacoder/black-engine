@@ -23,3 +23,5 @@ print('64 samples; each covered exactly once')
 ```
 
 **Try it:** Replace the tie rule with unconditional acceptance and count the diagonal samples drawn twice. Then reverse a triangle's winding: its edge signs reverse too, so normalize vertex order before rasterizing if you want to accept either winding. More to read: [Coordinate spaces](Coordinate-Spaces.md) and [Direct3D rasterization rules](https://learn.microsoft.com/en-us/windows/win32/direct3d11/d3d10-graphics-programming-guide-rasterizer-stage-rules).
+
+**Expected failure counts.** The shared diagonal passes through eight sample centers. Accepting equality on both triangles produces eight double hits. Rejecting it on both produces eight holes. Count zero and double coverage separately because their errors can cancel in a total.

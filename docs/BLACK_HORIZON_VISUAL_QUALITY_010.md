@@ -4,3 +4,7 @@
 
 
 **VQ010 final (2026-11-24):** 192^3 RG16-encoded density atlas (27 MiB logical RGBA8 payload), validated GLSL/SPIR-V and native Release main/test build. Focused 12/12 PASS (113.51s), 128 registered tests not full sweep. High extinction .95, outside/entry/interior max RGB 11/1/1 on both APIs, unchanged max16 threshold; outside MAE .01797, 173 pixels >3. Showcase max2, zero pixels >3. RTX4060 Laptop GPU warmed 3200x1859 mean two run medians procedural12->cached12 D3D12 24.719->4.743ms, Vulkan 30.456->5.759ms. CPU edit Render() mean sync->async D3D12 1032.84->.52485ms, Vulkan 883.742->1.51025ms; async publication resolve 22.94-30.67ms; completion .83-1.08s. Not interactive FPS or broad visual approval. Large cache bake/upload cost remains; next bounded parallel CPU bake and upload staging optimization, then adaptive march. No commit/push/reset/clean.
+
+## How to read this experiment
+
+Compare camera fixtures independently. Cache resolution and the full render call cover different intervals. See the [weather implementation](../engine/black_horizon_weather_environment.cpp) and [renderer](../engine/renderer.cpp) for the current paths. Historical timings apply only to the configuration recorded above.

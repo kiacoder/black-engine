@@ -20,3 +20,7 @@ These are new independent negative tests, not accepted model support. All runs m
 ## Batch 9 explicit skeletal bake lane
 
 RiggedSimple/RiggedFigure still must refuse in the default static/discrete geometry bridge when the skeletal flag is omitted. The separate explicit opt-in --bake-skeleton evaluates supported native USD Skel linear-blend skinning through the pinned SDK into a source-free geometry cache. It does not expose an editable native skeleton, blend shapes, or arbitrary USD Skel. See [independent LBS oracle and actual source-free runtime tests](../../usd_skeletal_bake_tests.py).
+
+## Reading the fixture manifest
+
+The [manifest](MANIFEST.json) distinguishes expected acceptance (AnimatedTriangle and BoxAnimated) from expected refusal (InterpolationTest, RiggedFigure, RiggedSimple and RoughnessTest). A refusal can be the correct result for the bounded importer profile. All six local archives matched their recorded sizes and SHA-256 values and passed ZIP member integrity checks during review. These checks cover file identity and archive integrity. They do not execute the importer or validate the authored animation.

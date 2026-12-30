@@ -12,10 +12,6 @@ The [complete development history](../docs/BLACK_ENGINE_HISTORY.md) traces the r
 
 [Archived handoffs](../docs/archive/INDEX.md) | [Current status](../docs/CURRENT_STATUS.md) | [Release gates](../docs/BLACK_ENGINE_V1_RELEASE_GATES.md)
 
-**Batch 7:** [Resident GPU animation, state graph, root translation and core glTF morphs](../docs/BLACK_ASSET_INTERCHANGE_BATCH_07.md). Native flat preview and portable CPU checks; full qualification remains open.
-
-**Batch 8:** [Scene GPU PBR animation and format fidelity](../docs/BLACK_ASSET_INTERCHANGE_BATCH_08.md). [Batch 9 production acceptance](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09_PLAN.md) is qualified for the bounded runtime profile below; broader acceptance remains open.
-
 ## Batch 9 asset runtime qualification (2026-12-22)
 
 Native cooked .bchar static/animated assets, BSX v3 eight-influence storage, native Win32 character inspector, per-actor GPU residency lifecycle and licensed interchange corpus now have scoped acceptance evidence. The 11-asset offline Windows package passed 46/46 entry checks on RTX 4060 Vulkan/Direct3D 12 CPU/GPU paths; the identical cooked assets passed Linux CPU playback. Full format conformance, arbitrary source curves, full rig/mesh authoring, advanced animated render modes, clean-machine packaging and physical Linux graphics remain open. BAP-F001/F002/F003 are not marked fully complete. See [Batch 9 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_09.md).
@@ -169,3 +165,5 @@ Fresh, manifest-verified ZIP release candidates cover 30 native cooked assets, r
 ## Scene interchange Batches 28–29 (2026-12-23)
 
 Real native cache and character latency profiling adds bounded 100–2000 iteration modes, 30 warmup frames, measured CPU stage/pose/render/deform wall times and serial-matched renderer GPU Frame-scope p50/p99/max. Fixed missed GPU samples by draining every completed timestamp, requiring exact sample coverage; separates retained static playback from explicitly forced restaging. 31/31 Windows and 11/11 WSL functional qualification, 20 total 180-frame Windows native Vulkan/D3D12 timing runs with complete 3,600 GPU observations, plus 4 post-hardening native 100-frame checks and 42/42 matching prior capture images. Warehouse Blender resident GPU skin CPU-wall p50 0.779 ms Vulkan / 0.572 ms D3D12 versus CPU skin 10.592 / 10.556 ms. G-05 gains bounded real timing evidence, not displayed FPS, peak process memory or broad target budgets. Batch 26–27 exact hosted CI all green; BAP-F004/F005/F006 remain open for broader semantics, real isolation, independent clean machine and physical Linux graphics. [Batch 28](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_28.md) | [Batch 29](https://github.com/kiacoder/black-engine/blob/main/docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_29.md).
+
+[Native import test history](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md#native-importer-evidence)

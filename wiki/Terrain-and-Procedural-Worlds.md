@@ -16,3 +16,7 @@ Distinguish silhouette detail from surface detail. A rocky ridge that changes th
 **Test grid:** two adjacent chunks generated in opposite orders, a path crossing LOD and chunk edges, a lake/shore line, and a distant pullback. Check border samples, topology, collision agreement, frozen-seed repeatability, and shadow contact in motion. Report geometry/VRAM data separately from aesthetic judgments.
 
 **Sources:** [Losasso and Hoppe, Geometry Clipmaps](https://hhoppe.com/proj/geomclipmap/), [SIGGRAPH 2021 terrain rendering course archive](https://advances.realtimerendering.com/s2021/index.html), [Project Horizon empirical research](../research/22-project-horizon-empirical-findings.md).
+
+## Interpreting terrain evidence
+
+Check the [GPU qualification handoff](../docs/GPU_QUALIFICATION_HANDOFF_2026-12-30.md) for the exact revision and camera set. Ordinary versus clustered rendering on one backend tests a different property from D3D12 versus Vulkan parity. Keep both comparisons separate from curved-shadow failures and from frame time.

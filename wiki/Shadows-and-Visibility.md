@@ -18,3 +18,7 @@ Cascades divide view depth into ranges, while directional clipmaps retain multip
 **Fixture:** plane, vertical and sloped casters, thin edges and a moving object crossing a clip boundary. Capture the light-space map, receiver coordinates, per-tap comparison, direct-only image, and camera sequence. Validate on a second view before treating a local mask as solved.
 
 **Sources:** [Reeves et al., Rendering Antialiased Shadows with Depth Maps](https://doi.org/10.1145/37402.37435), [Microsoft cascaded shadow mapping](https://learn.microsoft.com/en-us/windows/win32/dxtecharts/cascaded-shadow-maps), [Project Horizon research](../research/22-project-horizon-empirical-findings.md).
+
+## A point-shadow check
+
+The [receiver table](../engine/black_horizon_local_shadow.h) occupies 80 bytes with 16-byte alignment. Test a valid face, an absent face and an out-of-range receiver separately. Unshadowed visibility does not grant a light unlimited range. See the [receiver fixture](../tests/black_horizon_point_shadow_receiver_gpu_test.h).

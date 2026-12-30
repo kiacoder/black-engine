@@ -26,3 +26,5 @@ These functions are for normalized sRGB channels in this exercise; they are not 
 **Next:** [Color and HDR](Color-and-HDR.md), [materials](Materials-and-Lighting.md).
 
 **Source:** [W3C CSS Color 4 transfer-function reference](https://www.w3.org/TR/2026/CRD-css-color-4-20261207/).
+
+**Check the variation.** For encoded inputs 0.2 and 0.8 the direct midpoint is 0.5. Decoding, averaging and re-encoding produces approximately 0.600, or 153 in 8-bit sRGB.

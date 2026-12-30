@@ -30,3 +30,5 @@ Naively averaged straight RGB would be (0.25, 0, 0.75). Multiplying it by the av
 **Change one variable:** Make a blue texel 50% opaque and predict the new blue contribution and alpha. Inspect the mip value and then the composite; confusing these two views can lead to chasing the wrong bug.
 
 Read [Textures and sampling](Textures-and-Sampling.md), [linear-light blending](Tutorial-Linear-Light.md), and [W3C compositing: simple alpha compositing](https://www.w3.org/TR/compositing-1/#simplealphacompositing).
+
+**Check the variation.** With one blue texel at half opacity, the premultiplied average is (0.25, 0, 0.125) and alpha is 0.375. Over opaque green the linear RGB result is (0.25, 0.625, 0.125).

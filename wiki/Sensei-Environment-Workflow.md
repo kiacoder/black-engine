@@ -76,3 +76,7 @@ Future benchmark protocol: compare official Lab and community MCP on identical s
 
 ## Next action
 Keep these principles as a design reference and future benchmark acceptance checklist. Resume current USD/Blender/Alembic production qualification independently; research does not close its outstanding gates. No changes were made to engine runtime or game files for this audit.
+
+## What can be reproduced locally?
+
+The pinned workflow review describes a source snapshot. It does not time the workflow. The [four-session benchmark](../docs/media/blender-mcp-dual-benchmark-results.json) measures separate Blender control sessions. Compare query samples by operation and session. The pinned source tree could not be independently retrieved during the follow-up review, so the file counts remain attributed to the original inventory.

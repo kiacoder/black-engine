@@ -1,6 +1,6 @@
 # Horizon One H0.1C.1 — D3D12 Paged Graphics Descriptors
 
-**2026-11-21 milestone follow-up:** The historical H0.1C.1 next step has since completed at H0.1C.2; current next H0.1C.3. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md). Original milestone measurements are preserved.
+**Historical milestone.** The [November 21 checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) was followed by [H0.1C.3](BLACK_HORIZON_H0_1C_3.md). See [current status](CURRENT_STATUS.md) for later work.
 
 **Implemented and verified:** 2026-11-21
 **Status:** COMPLETE for this narrowly scoped D3D12 allocator milestone

@@ -18,10 +18,10 @@
 
 | Verified snapshot | Scale or result |
 | --- | ---: |
-| Project code, shaders, tests and tooling (physical lines) | **340,729** |
-| All tracked text, including docs, fixtures, vendor and generated data | **579,434 lines** |
-| Markdown documentation and wiki | **701 files / 44,552 lines** |
-| Complete tracked source tree, including assets and research | **2,967 files / 126.20 MB** |
+| Project code, shaders, tests and tooling (physical lines) | **346,998** |
+| All tracked text, including docs, fixtures, vendor and generated data | **585,738 lines** |
+| Markdown documentation and wiki | **702 files / 44,587 lines** |
+| Complete tracked source tree, including assets and research | **2,968 files / 125.99 MB** |
 | Portable Project Horizon engine executable | **20.50 MB** |
 | Playable preview, entire ZIP download | **201.44 MB** |
 | Playable preview, extracted files | **201.42 MB** |
@@ -32,9 +32,10 @@
 | Merged Windows verification executable | **21,340,672 bytes / 21.34 MB** |
 | Merged-source local qualification | **11/11 scoped CTests; native/WARP/asset preflight passed** |
 | December audit cycle | **100 of 179 scoped findings fixed** |
+| Latest GPU repair qualification | **43/43 native CTests; 10/10 hosted push workflows plus main check** |
 | December 25 hosted CI checkpoint (historical) | **10/10 applicable jobs passed** |
 
-*Tracked source measured 30 December 2026; portable release sizes measured 25 December 2026.* These are tracked-tree physical lines (including comments and blanks), **not handwritten LOC** or a performance score. The code subtotal excludes reviewed vendor paths, generated shader headers and asset-fixture text. The 20.50 MB executable alone does not include the demo world. The extracted size is the exact sum of archive member sizes, not OS disk-allocation overhead. [Full measurements and reproducible counting method](docs/REPOSITORY_SIZE.md).
+*Tracked source measured at [02bc48e](https://github.com/kiacoder/black-engine/tree/02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) on 30 December 2026; portable release sizes measured 25 December 2026.* These are tracked-tree physical lines (including comments and blanks), **not handwritten LOC** or a performance score. The code subtotal excludes reviewed vendor paths, generated shader headers and asset-fixture text. The 20.50 MB executable alone does not include the demo world. The extracted size is the exact sum of archive member sizes, not OS disk-allocation overhead. [Full measurements and reproducible counting method](docs/REPOSITORY_SIZE.md).
 
 ## Download and play
 
@@ -62,7 +63,7 @@ The release was published December 25, 2026. The exact ZIP checksum, executable 
 | **Scene interchange** | Bounded USD/OpenUSD, Blender and Alembic source-to-cooked workflows, cache playback and cross-platform CPU evidence; not full-format conformance. [Production gates](docs/BLACK_ASSET_SCENE_INTERCHANGE_PRODUCTION_GATES.md) |
 | **Windows native level editor (source build)** | Compact workspace, exact static-mesh picking, volumetric translate/rotate/scale gizmos, hierarchy, multi-selection, undo/redo, searchable assets, optional object tags, viewport modes, portable .beproject files and background save/open/recovery. [Editor guide](docs/BLACK_ENGINE_EDITOR.md) |
 | **2D and physics** | CPU sprite and tile rendering, fixed-step simulation, collisions and deterministic replay tooling. Separate [3D Crate Lab](docs/3d/crate_lab.md) uses Jolt/Bullet reference experiments. [2D physics](docs/2d/physics2d.md) |
-| **Black Echo — audio foundation** | Portable CPU stereo PCM block mixer, 64 bounded voices, gain/pan and looping; native Windows shared-mode WASAPI finite and continuous playback, 128-entry game/audio command queue and concurrent voice control. Listener/emitter positioning, equal-power stereo pan, finite-distance attenuation, smooth gain/pitch transitions, bounded Doppler and direct-path geometry-proxy occlusion with high-band muffling are implemented; A finite-plane first-reflection geometry query, live per-voice echo taps with smooth transitions, and release tails are implemented; algorithmic late-room reverb, per-voice sends, Scene listener/emitter and acoustic proxy bindings, and authored indoor/outdoor room selection are implemented. Persistent editor audio components, HRTF, asset streaming and non-Windows device output are planned. [Audio roadmap](docs/BLACK_ECHO_AUDIO_ROADMAP.md) |
+| **Black Echo — spatial audio** | The portable stereo mixer supports 64 voices, distance attenuation, Doppler, material occlusion, early reflections and room reverb. Scene bindings connect listeners, emitters and acoustic zones. Windows supports live WASAPI playback. Persistent editor components, HRTF, streaming and non-Windows output remain planned. [Audio guide](wiki/Black-Echo-Audio.md) · [Verification](docs/BLACK_ECHO_AUDIO_ROADMAP.md) |
 | **Rendering hardware interface (RHI)** | Windows Vulkan and D3D12 as primary backends; narrower D3D9, D3D11 and OpenGL, and experimental browser WebGL 1/2 and WebGPU previews. [RHI contract](docs/RHI_CONTRACT.md) |
 
 ### Platform support

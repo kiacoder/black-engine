@@ -1,5 +1,7 @@
 # Black Engine Repository Checkpoint — 2026-11-23
 
+> **Historical snapshot.** The next task and test counts below were recorded on November 23. Use [current status](CURRENT_STATUS.md) and [next work](NEXT.md) for continuation.
+
 **Branch:** `main`
 **Purpose:** end-of-session preservation checkpoint before commit/push.
 **Scope:** whole repository, with Black-Mesh v1 and Black-Horizon/Horizon One state summarized for safe continuation.

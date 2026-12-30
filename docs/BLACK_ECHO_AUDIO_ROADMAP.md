@@ -2,6 +2,24 @@
 
 Design started 29 December 2026. **Development plan, not a feature-completeness or production-readiness claim.** Black Engine previously tracked spatial audio and environmental acoustics as CORE-8/9 in the master roadmap. The aim is a first-party portable audio subsystem integrated with the scene/editor, not just a sound-player wrapper.
 
+## Status
+
+Finite/continuous Windows output, bounded game controls, basic spatial stereo,
+parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion,
+first-reflection geometry, live voice echo routing/tails, algorithmic late-room reverb, game-side Scene bindings and indoor/outdoor room-zone selection are implemented.
+Automatic device recovery, asset decoding/streaming, anti-aliased conversion,
+persistent editor authoring/serialization, room portals, Linux/browser device output, HRTF and GPU propagation remain separate milestones.
+
+### Verify the implementation
+
+| Scope | Implementation | CTest name and source |
+| --- | --- | --- |
+| Portable PCM mixing, spatial controls and reverb | [Mixer](../engine/black_echo.h) and [control queue](../engine/black_echo_control.h) | [black_echo](../tests/black_echo_tests.cpp) |
+| Listener, emitter and room bindings | [Scene bridge](../engine/black_echo_scene.h) | [scene](../tests/scene_tests.cpp) |
+| Windows output | [WASAPI](../engine/black_echo_wasapi.cpp) | [black_echo_wasapi_contract](../tests/black_echo_wasapi_tests.cpp) |
+
+The Windows contract test runs without a physical playback check. The endpoint commands below require an available device. The numbered sections describe design goals. Dated results describe what each milestone tested at that time.
+
 ## 1. Portable mixer and offline reference
 
 - Fixed-capacity voice storage; immutable PCM assets, explicit ownership and lifetime.
@@ -369,11 +387,3 @@ test rendered/submitted/drained 48,000 frames on the actual shared Windows
 endpoint; room tail ended, 7,280 storage floats and no endpoint error.
 This is algorithmic numeric and endpoint-completion evidence, not an
 acoustic capture, HRTF, subjective sound quality or full-engine FPS claim.
-
-## Status
-
-Finite/continuous Windows output, bounded game controls, basic spatial stereo,
-parameter smoothing, Doppler, CPU geometry-proxy direct-path occlusion,
-first-reflection geometry, live voice echo routing/tails, algorithmic late-room reverb, game-side Scene bindings and indoor/outdoor room-zone selection are implemented.
-Automatic device recovery, asset decoding/streaming, anti-aliased conversion,
-persistent editor authoring/serialization, room portals, Linux/browser device output, HRTF and GPU propagation remain separate milestones.

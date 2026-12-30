@@ -1,12 +1,22 @@
 # Benchmark data — provenance and correctness
 
+## Choosing the right measurement
+
+| Question | Data and calculation |
+| --- | --- |
+| Did the CPU submission cost change? | In [Wave 1](2026-11-14-wave1-review.jsonl), group by backend and workload. Take the median of five run-level `cpuRenderMs.p50` values. Historical percentage change uses the historical point as denominator. |
+| What did GPU timestamps cover? | Use the final [D3D12](2026-11-15-final-paired-d3d12.jsonl) and [Vulkan](2026-11-15-final-paired-vulkan.jsonl) logs. Each of the 12 runs has 600 measured timestamps. Average the three run-level medians per backend and mode. |
+| Can I pool the earlier paired rows? | Keep them separate. The [preliminary D3D12](2026-11-15-release-paired-20k-d3d12.jsonl) sample counts range from 493 to 545. The [preliminary Vulkan](2026-11-15-release-paired-20k-vulkan.jsonl) rows have 599 each. |
+
+Read the files as UTF-8 with optional BOM. A run-level median cannot recover the distribution of its 600 underlying frame times. For example, averaging the three final Vulkan graph medians gives 0.2867 ms of GPU frame time. That number is neither a pooled p50 nor a presentation interval.
+
 ## Project Horizon cumulus evidence (2026-12-20)
 
 The matched clear/0 s/60 s frames qualify visual behavior on NVIDIA Vulkan, not performance or Direct3D 12. The local demo capture directory contains PPMs and boot logs. Historical timing rows were not updated with these captures.
 
 [Findings and fixture scope](../PROJECT_HORIZON_FINDINGS.md)
 
-## Current reconciliation — 2026-11-29
+## Historical checkpoint — 2026-11-29
 
 Project Horizon v0.23 submission counts and image comparisons: [findings](../PROJECT_HORIZON_FINDINGS.md). Raw local engine.log and frame.png files live under artifacts/project-horizon/captures; these are not calibrated performance logs. Existing dated raw benchmark data is untouched.
 
@@ -144,7 +154,7 @@ keeps DeviceLocal on D3D12.
 The separate `2026-11-14-wave1-review.jsonl` contains **20 real harness rows**:
 5 runs for each backend/workload pair, 120 warmup frames and 600 measured frames
 per run, 1280×720, VSync off. Values below are the median of the five run-level
-`cpuRenderMs.p50` values; ranges show the minimum and maximum of those five p50s.
+`cpuRenderMs.p50` values; ranges show the minimum and maximum of those five p50s. The signed delta uses the historical point as denominator: (current / historical - 1) x 100; positive means longer CPU render time.
 
 | Backend | Workload | Current median p50 (range) | Historical Wave 3 p50 (single row) | Raw delta vs historical point |
 |---|---|---:|---:|---:|

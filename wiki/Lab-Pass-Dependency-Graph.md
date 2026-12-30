@@ -38,3 +38,5 @@ The alphabetical tie-breaker gives repeatable teaching output; it doesn't model 
 **Change one variable:** Add a parallel UI pass, then make present depend on both tone map and UI. Check only the required ordering relationships; independent passes can be scheduled in either order.
 
 Read [Frame graph evidence](Frame-Graph-Evidence.md), [GPU synchronization](GPU-Synchronization-and-Frame-Graphs.md), and [Khronos synchronization examples](https://docs.vulkan.org/guide/latest/synchronization_examples.html).
+
+**Failure order.** An unknown dependency is an input error even if the remaining graph is acyclic. Only after every referenced pass exists does an empty ready set with unfinished work establish a cycle.

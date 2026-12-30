@@ -20,3 +20,7 @@ The first implementation increased disabled-path GPU cost substantially, despite
 Penumbra remains disabled by default: its measured cost is too high for 120 FPS. Standard rendering restored to approximately 26.8 ms. Reflection improvement is preliminary, with only one paired run per variant. No reduced-resolution reflection pass or full TAA yet.
 
 Captures: cinematics/gi_quality_v23_slab/1080p.png; cinematics/gi_quality_v23_shadow_on/comparison.png; cinematics/gi_quality_v23_shadow_small/crop_comparison.png; cinematics/gi_quality_v23_shadow_isolated/1080p.png. Source/binary checkpoints in analysis/gi_quality_v23_checkpoint. No commit/push.
+
+## Recomputed paired increments
+
+The 48-sample GPU frame CSVs give 6.709904, 6.421200, 0.002240 and 8.462864 ms in table order. The inline off baseline already includes the expensive variant. Its small on/off difference cannot establish that penumbra is free. The saved slab image matches the V20 final lab image exactly in RGB.

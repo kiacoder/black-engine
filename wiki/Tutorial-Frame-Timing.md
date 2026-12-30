@@ -10,7 +10,9 @@ samples = [7.6, 8.0, 7.9, 8.1, 7.8, 8.2, 8.0, 8.3, 8.5, 24.0]
 budget = 1000 / 120
 ordered = sorted(samples)
 def nearest_rank(values, percentile):
-    return values[ceil(percentile * len(values)) - 1]
+    if not values or not 0 < percentile <= 1:
+        raise ValueError("need samples and a percentile in (0, 1]")
+    return sorted(values)[ceil(percentile * len(values)) - 1]
 
 over_budget = sum(value > budget for value in samples)
 print(f"median={median(samples):.2f} ms")

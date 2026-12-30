@@ -8,7 +8,7 @@ The shared playable sky fits the preview scope as an authored background. A scen
 
 > **2026-11-29 implementation reconciliation:** Scope remains unchanged. Native layered depth-aware fog and planetary clouds now exist experimentally, alongside clustered lights and persistent clipmap shadows. Full physical IBL/GI, material coverage, weather visual approval and performance remain acceptance gates. [Current implementation](CURRENT_STATUS.md).
 
-**2026-11-23 current-worktree clarification:** This charter defines the **v1 acceptance goal**, not which subsystems are already complete. The last committed H3.4 [checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) is historical. Current experimental H3.6A.1 weather is **not visually approved** and not all-material fog. The approved [modular fog/cloud ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) calls for extensibility, but does **not** imply all fog/cloud implementations exist or must ship in v1. [Current code/test status](CURRENT_STATUS.md).
+**November 23 acceptance boundary:** This charter defines the **v1 acceptance goal**, not which subsystems are already complete. The H3.4 [checkpoint](REPOSITORY_CHECKPOINT_2026-11-23.md) is historical. The experimental H3.6A.1 weather prototype was **not visually approved** and not all-material fog. The approved [modular fog/cloud ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) calls for extensibility, but does **not** imply all fog/cloud implementations exist or must ship in v1. [Current code/test status](CURRENT_STATUS.md).
 
 **Decision date:** 2026-11-21
 **Decision owner:** Black Engine project direction (user-delegated technical scoping)

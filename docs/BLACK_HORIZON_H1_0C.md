@@ -1,5 +1,7 @@
 # Horizon One H1.0C — GLB, PNG and metallic-roughness ingress
 
+**Historical importer scope.** The restrictions and next steps below apply to the November 22 build. The [current glTF reader](../engine/gltf_import.cpp) handles bounded sparse accessors and uses the [JPEG decoder](../engine/jpeg_image.h). See [import tests](../tests/gltf_import_tests.cpp) and [later format qualification](BLACK_ASSET_PIPELINE_ROADMAP.md#native-importer-evidence) before deciding whether a particular asset is supported.
+
 **Date:** 2026-11-22
 **State:** H1.0C.1 through H1.0C.3 are implemented and native-D3D12/Vulkan accepted.
 **Previous:** [H1.0B](BLACK_HORIZON_H1_0B.md).

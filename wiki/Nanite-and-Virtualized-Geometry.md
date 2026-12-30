@@ -62,3 +62,7 @@ Do not describe Black-Mesh as Nanite parity. Follow [Black-Mesh Research Trace](
 ## Original deep-research report
 
 The full Nanite-specific original investigation is preserved at [Research 32 — Nanite and Virtualized Geometry](../research/32-nanite-virtualized-geometry-original-research-2026-12-27.md). It contains the detailed UE 5.9-era architecture research, cluster/DAG construction, culling, dual rasterization, visibility/material shading, page streaming, compression, shadows, ray-tracing clusters, programmable rasterization, foliage, animation, platform constraints, and Black Engine recommendations. The separate [Research 31 synthesis](../research/31-nanite-deep-research-2026-12-27.md) connects those findings to the existing Black-Mesh engineering records.
+
+## Primary architecture reference
+
+Karis, Stubbe and Wihlidal presented *A Deep Dive into Nanite Virtualized Geometry* in the [2021 SIGGRAPH course](https://advances.realtimerendering.com/s2021/). Use that dated presentation for the original architecture. For Black Engine, inspect the [selection tests](../tests/black_mesh_lod_selection_tests.cpp) before drawing comparisons about hierarchy coverage.

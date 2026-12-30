@@ -1,6 +1,6 @@
 # Black Engine Research 07 — Materials, Textures & Transparency
 
-**2026-11-21 project-status cross-reference:** This is a dated research/engineering record; its original findings, historic targets and benchmark observations are preserved as written. For the current Black-Mesh/Horizon One implementation state (native D3D12/Vulkan H0.1C.2 complete; H0.1C.3 next), see [engine checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md). For the updated lighting research synthesis and explicit v1 scope boundary, see [research 21](21-black-horizon-v1-lighting-foundations.md). Do not confuse a research proposal with implemented functionality.
+**Evidence scope.** The [November 21 checkpoint](../docs/REPOSITORY_CHECKPOINT_2026-11-21.md) and [lighting study](21-black-horizon-v1-lighting-foundations.md) record earlier work. For supported features and open tasks, use [current status](../docs/CURRENT_STATUS.md) and [next work](../docs/NEXT.md).
 
 **Research date:** 2026-11-07 · **Researcher:** ZCode fleet (serpkite primary) · **Scope:** texture representation/compression, virtual texturing, material shading models, order-independent transparency. Reference tier GTX 1650-class.
 **Evidence rules:** identical to briefs 01–06 — "proven" = linked source reports it with hardware attached; "unverified" = could not check primary; no Black Engine measurements performed.

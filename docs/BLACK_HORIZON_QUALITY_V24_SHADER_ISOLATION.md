@@ -9,3 +9,7 @@ Eight additional Vulkan permutations remove unused reflection traversal when loc
 
 ## GI ablation
 One paired run (48 measured frames per configuration): no GI 4.610 ms, certified static world GI 26.701 ms. Increment 22.091 ms. This includes the GI shader permutation cost, not a separately timed GI pass. Target 8.333 ms. Next priority is reducing per-pixel GI receiver work using a dedicated reduced-resolution resolve and depth/normal-aware reconstruction; exact visibility reference must be retained for quality tests. No commit/push.
+
+## Paired timing and image checks
+
+The saved CSVs give reflection increments of 6.569168 and 6.692672 ms. In the separate ablation, 26.701344 − 4.610416 = **22.090928 ms**. All three archived V24 images matched their respective V23 RGB controls (`final_off`, `slab`, `shadow_isolated`). These checks cover one fixture per variant.

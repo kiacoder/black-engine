@@ -1,6 +1,6 @@
 # Black Engine vs Unreal Engine: competitive benchmark protocol
 
-## Current reconciliation — 2026-11-29
+## Historical checkpoint — 2026-11-29
 
 Comparison remains planned, not measured. Project Horizon captures and local shadow counters are not comparative Unreal benchmarks. [Local evidence](PROJECT_HORIZON_FINDINGS.md). No parity/superiority conclusion.
 

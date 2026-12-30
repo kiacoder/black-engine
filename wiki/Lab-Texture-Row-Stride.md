@@ -22,3 +22,5 @@ print('Correct stride reveals cyan; tight packing reads padding instead.')
 ```
 
 **Try it:** Change the layout to BGRA and recover the same colors by swizzling the first and third channels. GPU copy alignment is API- and operation-specific: 16 is only this exercise's example. See [Memory layout for graphics](Memory-Layout-for-Graphics.md) and [WebGPU image data layouts](https://www.w3.org/TR/webgpu/#dictdef-gputexelcopybufferlayout).
+
+**Offset check.** The first byte of pixel (2, 1) is at 1 × 16 + 2 × 4 = 24. A tightly packed interpretation instead reads offset 20, which belongs to pixel (1, 1).

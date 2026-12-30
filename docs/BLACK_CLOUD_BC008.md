@@ -4,3 +4,7 @@
 
 
 **2026-11-26 engine-wide pivot:** User requests optimize whole engine, not clouds alone. Research and audited priorities saved in docs/BLACK_ENGINE_ENGINE_WIDE_PERFORMANCE_RESEARCH.md (33 primary references). BC008 recovered 5/5 pass; Vulkan clean720p 16 samples per track frame p50 71.4474/105.234/82.2514ms. Prioritize BEP-00 profiling plus BEP-01 built-in D3D12 offline bytecode/PSO startup (existing Vulkan disk cache must be audited, not duplicated), then BEP-02 CPU submission and BEP-03 existing Black-Mesh GPU geometry. Clouds continue as independent track. No engine source changes in research turn.
+
+## Rechecking this experiment
+
+The byte counts describe the November binaries. Use the [shader inventory](../tools/shaders/shader_sync_manifest.json) to identify current variants and [renderer](../engine/renderer.cpp) to check selection. Separate first-use construction from steady-state dispatch. A smaller module alone cannot establish lower GPU time.

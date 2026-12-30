@@ -13,3 +13,7 @@ Obstacle proxies are incomplete, not triangle-accurate; already-overlapping pivo
 
 ## Qualification
 Release rebuild started through BlackBridge using the CMake executable recorded in the existing cache. Existing cache uses C: junction to D: repository. Native capture and CPU regression result not yet recorded at authoring time. Do not treat source implementation as visual acceptance.
+
+## Later source and test check
+
+The [camera implementation](../apps/engine/project_horizon_game.h) still specifies 4.35 m desired distance, 0.22 m clearance and 0.12 m minimum. The [grounding fixture](../tests/project_horizon_grounding_tests.cpp) passed in the existing Windows Release build during review. This checks the scripted cases only. The original visual acceptance question remains separate.

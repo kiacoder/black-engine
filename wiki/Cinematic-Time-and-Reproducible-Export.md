@@ -13,3 +13,7 @@ Keep clips in half-open ranges [start, end), so two adjacent camera sections agr
 Use two cameras, a rotating object, a visible intensity ramp and a click precisely on the cut. For each frame store scene, dependency hashes, camera ID, sample seed and expected frame time. Render twice: once straight through and again in a shuffled order if the scene is purely evaluable. Compare camera changes and check audio against sample positions. Reset render history at camera cuts and document the shutter sampling convention. Encode the final video separately; use the intermediate frames for measurements.
 
 This article distills the project's [public Black Cinema proposal](../research/24-black-cinema-animation-2d-2026-12-01.md), not a claim that the whole editor, export pipeline or mocap hardware is implemented. [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/index.html) is useful for editorial interchange but does not evaluate arbitrary rig and scene behavior. See [Animation and assets](Animation-and-Asset-Pipelines.md).
+
+## Sample boundaries at 48 kHz
+
+At 30000/1001 fps, one frame spans 1601.6 audio samples. With a floor convention, compute boundary `b(n) = (n * 48000 * 1001) // 30000` and take samples in `[b(n), b(n+1))`. The first five lengths are 1601, 1602, 1601, 1602 and 1602. They sum to 8008. Rounding each frame independently to 1602 would already put the next boundary two samples late. Apply any edit offset once, using the same clock.

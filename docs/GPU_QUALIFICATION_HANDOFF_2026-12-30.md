@@ -1,5 +1,7 @@
 # GPU qualification handoff - 30 December 2026
 
+> Historical snapshot: superseded by [final qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md) on published 02bc48e (43/43 native, 10/10 hosted push workflows plus dynamic check). The following observations and failed experiments remain unchanged for traceability.
+
 ## Published baseline versus unpublished work
 
 Published main checkpoint [0ba84ef](https://github.com/kiacoder/black-engine/commit/0ba84efc1640e263faa9cba2c14a4504ad73ddea) contains the three terrain/foliage regression modes and documentation. Six of six triggered hosted workflows passed. It does **not** contain the experimental directional-shadow receiver changes. The following physical RTX 4060 native Windows results were collected from a local integrated candidate based on that checkpoint, not a released binary or hosted qualification. Neither GitHub issue is declared closed by this report.

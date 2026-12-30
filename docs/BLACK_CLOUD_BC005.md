@@ -4,3 +4,7 @@
 
 
 **BC005 dependency validation final:** Release rebuild and focused foundation CTest 1/1 PASS (1.24s). Exact settings/sun/offset mismatch rejects reuse; all 10368 probe checks and counts unchanged. CPU research only; GPU bounds and useful hit rate remain open.
+
+## Reuse decision
+
+Read the [solar certificate and cache types](../engine/black_horizon_weather_environment.h) alongside the [foundation tests](../tests/black_horizon_weather_foundation_tests.cpp). The acceptance fraction is 27/384 = 7.03% of tested regions. The 10,368 probe comparisons test containment, a different question. A rejected certificate requires fallback even when all sampled probes happened to pass. The final validation above supersedes the earlier pending rebuild.

@@ -6,4 +6,6 @@ The 2D reference renderer is the executable semantics baseline: ordered flat-col
 
 GPU adapters must advertise their implemented capabilities and target extent limits and preserve all required semantics. The test double executes CPU code and is solely a dispatch/transaction regression, not GPU support. The candidate contains no native 2D GPU adapter yet. In particular straight-alpha destination-dependent blending and exact integer sampling/rounding require deliberate implementation and parity evidence, not an assumption that fixed-function blending matches the reference.
 
-Next coordinated gate: Agent A reviews RHI resource/pipeline/readback contracts; B implements a minimal real GPU adapter in an isolated branch after ownership agreement; C independently verifies actual adapter identity, supported capabilities, output parity and error paths; Ahura defines physics workload parity including determinism/tolerances and unsupported features. No heavy GPU tests on THINKCOCO. GPU physics, full 3D CPU equivalents, cross-platform GPU parity and native presentation are open, not claimed.
+## GPU acceptance
+
+Use the [backend interface](../../engine/2d/frame_backend2d.h) and [dispatch tests](../../tests/2d/frame_backend_tests.cpp) to check fallback and failure handling. A native adapter also needs device identity, capability checks, readback comparisons and failure cases on hardware. GPU physics requires its own determinism and tolerance criteria. Native presentation and cross-platform parity remain separate tests.

@@ -31,3 +31,5 @@ At the screen midpoint, affine interpolation gives 0.500 while the perspective-c
 **Change one variable:** Swap the two w values and predict the new midpoint before running. The expected result is 2/3. Treat this as a test for UVs or similar varyings, not a recipe to re-interpolate already normalized device depth using the same formula. The toy assumes finite, positive w and an already-clipped edge.
 
 Read [Coordinate spaces](Coordinate-Spaces.md), then [WGSL interpolation modes](https://www.w3.org/TR/WGSL/#interpolation).
+
+**Midpoint calculation.** The weighted numerator is 0.5 × 0/1 + 0.5 × 1/2 = 0.25. The denominator is 0.5/1 + 0.5/2 = 0.75. Dividing gives 1/3.

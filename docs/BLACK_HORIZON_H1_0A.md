@@ -1,5 +1,7 @@
 # Horizon One H1.0A — Textured GGX Direct Material Shader
 
+**Build note.** Generated header paths below describe the original build. See the [shader synchronization policy](SHADER_SYNC_POLICY.md) for current inputs and generated outputs.
+
 **Date:** 2026-11-21
 **Status:** IMPLEMENTED, verified on native D3D12 and Vulkan; full Debug and Release regressions green.
 **Previous:** [H0.2C.3B.2 combined HDR Cube/material/light descriptors](BLACK_HORIZON_H0_2C_3B_2.md)

@@ -6,7 +6,7 @@ The approved cumulus backdrop is a separate baked render path. Its animated atla
 
 [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
 
-**Latest status 2026-11-23:** **Technically tested H3.6A.1 prototype, NOT visually accepted.** The user rejected the cloud silhouettes and fog rendering, then explicitly selected research/architecture mode. Further arbitrary shader-noise tuning is not the next approved design task. [Modular fog/cloud ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) is **design only**, not an implemented runtime provider registry. See [CURRENT_STATUS](CURRENT_STATUS.md) for qualified latest QA and the intermittent iGPU teardown issue.
+**November 23 prototype.** H3.6A.1 passed technical checks but failed visual review for cloud silhouettes and fog. Work shifted to provider architecture. See the [subsequent registry and tests](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md#implementation-and-tests) and [current status](CURRENT_STATUS.md).
 
 ## Why this replaces the terrain experiment
 

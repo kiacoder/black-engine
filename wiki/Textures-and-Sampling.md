@@ -1,11 +1,5 @@
 # Texture sampling, mipmaps, and material inputs
 
-**Batch 3:** [Native expanded importer evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_03.md) adds sparse GLB/glTF, OBJ shading/object groups, FBX tangent/material/motion and JPEG; full animation and rendering still unqualified.
-
-**Batch 2:** [Essential 3D interchange](Essential-3D-Interchange.md) now includes expanded static parts and material ingest, with the full feature checklist remaining open.
-
-**Implemented Batch 1:** [Essential 3D interchange](Essential-3D-Interchange.md) documents the Windows/Linux tested static CPU subset for GLB/glTF, FBX and OBJ/MTL and separates remaining visual/editor/runtime gates.
-
 **Future texture formats:** [Black Asset Pipeline](Black-Asset-Pipeline.md) tracks LDR/HDR, GPU containers/compression, layered/vector sources and CPU decode/transcode fallback.
 
 **Reference article.** A texture filter estimates an average over the footprint of a screen sample in texture space. Bilinear filtering interpolates neighboring texels at one mip level. Trilinear filtering blends between the corresponding two levels. Anisotropic filtering attempts to use a footprint that better approximates an elongated view, such as a road receding toward the horizon. Increasing texture resolution cannot cure an incorrect footprint.
@@ -30,10 +24,10 @@ Compare explicit atlas borders and hardware sparse mappings in [Virtual textures
 
 Use the [alpha-aware mip lab](Lab-Alpha-Aware-Mipmaps.md) to reproduce an edge color leak.
 
-**Batch 4:** [Native GLB/glTF transform motion](../docs/BLACK_ASSET_INTERCHANGE_BATCH_04.md) samples LINEAR, STEP and CUBICSPLINE CPU poses from original files; editable rigs, skinning, morphs and visual/cook acceptance remain open.
-
 ## Native interchange lessons and reusable qualification (2026-12-22)
 
 Shared PNG/JPEG decoder paths have explicit bounds and semantics, not full-format qualification. Next image/container family must independently verify channels, alpha, encoding, UV/sample behavior, mipmaps, GPU upload and packaged runtime.
 
 [Engineering retrospective](../docs/BLACK_ASSET_INTERCHANGE_ENGINEERING_LESSONS.md) | [Importer qualification playbook](../docs/BLACK_ASSET_IMPORTER_QUALIFICATION_PLAYBOOK.md) | [AI authoring transfer](../docs/research/ASSET_IMPORT_AI_AUTHORING_TRANSFER_2026-12-22.md) | [Batch 10 evidence](../docs/BLACK_ASSET_INTERCHANGE_BATCH_10.md)
+
+[Native import test history](../docs/BLACK_ASSET_PIPELINE_ROADMAP.md#native-importer-evidence)

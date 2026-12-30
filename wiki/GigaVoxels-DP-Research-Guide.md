@@ -20,3 +20,7 @@ A camera-centered clipmap maps (brick coordinate, LOD) to a resident pool slot o
 On the paper's Linux RTX 4080 setup at 1500×1000, the reported speedup against a modified static-scheduling version of the prototype spans **1.1× to 4.4×**, averaging **2.1×** over the tested cases (p. 9, Table 1). The total GPU memory was slightly above 4 GB; the authors attribute about 2 GB to the brick pool, 1 GB to indirection, and 1 GB to dynamic-parallelism allocations. The test used procedural production and pre-baked shading data. It does not establish a memory or speed advantage for unrelated scenes, platforms, or production lighting.
 
 **Suggested experiment:** On a fixed repeated camera trace, compare steady motion, rapid reversal and a cold-cache reveal. Record unique requests, duplicate suppressions, queue stalls, residency and p95/p99, not average FPS alone. Compare an oracle without missing data against visible output. See [Virtual textures](Virtual-Texturing-Research-Guide.md) and [GPU synchronization](GPU-Synchronization-and-Frame-Graphs.md).
+
+## Baseline for comparisons
+
+The [local paper text](../research/pdfs/gigavoxels-dp-2024-text.txt) identifies the comparison in Table 1 as dynamic versus static scheduling. Calculate the ratio within each scene and motion pattern before averaging. A ratio of aggregate frame rates weights the cases differently. The paper’s gain is not a forecast for the mesh renderer.

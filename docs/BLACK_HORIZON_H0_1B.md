@@ -1,6 +1,8 @@
 # Horizon One H0.1B — Vulkan Graphics Sampled Texture Descriptors
 
-**2026-11-21 milestone follow-up:** The historical H0.1B next step has since completed through H0.1C.2; current next H0.1C.3. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md). Original milestone measurements are preserved.
+**Build note.** Generated header paths below describe the original build. See the [shader synchronization policy](SHADER_SYNC_POLICY.md) for current inputs and generated outputs.
+
+**Historical milestone.** The [November 21 checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) was followed by [H0.1C.3](BLACK_HORIZON_H0_1C_3.md). See [current status](CURRENT_STATUS.md) for later work.
 
 **Date:** 2026-11-21
 **Status:** Implemented and hardware-verified (D3D12 + Vulkan).

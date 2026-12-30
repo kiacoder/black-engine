@@ -26,3 +26,7 @@ See [LOD error and hysteresis](LOD-Error-and-Hysteresis.md) for the actual selec
 ## Nanite comparison and research synthesis
 
 For the external architecture comparison and the evidence boundary between Nanite and Black-Mesh, see [Nanite and virtualized geometry](Nanite-and-Virtualized-Geometry.md) and [Research 31](../research/31-nanite-deep-research-2026-12-27.md). Research 31 consolidates the older Nanite research tracks with the Black-Mesh continuous-LOD implementation record; it does not assert parity.
+
+## A reproducible first check
+
+Read the [LOD selection tests](../tests/black_mesh_lod_selection_tests.cpp) with the selection implementation above. For each fixture, record which source regions are represented, whether an ancestor and descendant are both selected and whether a resource fallback changed the frontier. Measure queue cost only after checking coverage.

@@ -8,7 +8,7 @@ Use the approved single cumulus family in the game and mountain-base demo. Keep 
 
 [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
 
-## Current reconciliation — 2026-11-29
+## Historical checkpoint — 2026-11-29
 
 Current user direction: build Project Horizon and rendering technology together, editor later; preserve visual quality while optimizing. 120 FPS at native 1080p is a qualification target. [Current status](CURRENT_STATUS.md) · [Next work](NEXT.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Historical scope decisions remain intact.
 

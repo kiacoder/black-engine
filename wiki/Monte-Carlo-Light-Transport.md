@@ -18,3 +18,7 @@ If X is drawn with probability density p(x), the contribution f(X)/p(X) has expe
 Use a tiny emitter above a diffuse surface, then introduce a glossy material. Compare equal ray budgets and wall-clock costs. Save linear HDR outputs, use multiple seeds, and report both error and visible artifacts. Outlier clamping can reduce fireflies but may remove legitimate energy. A denoiser's result is a separate comparison, not direct evidence of estimator correctness.
 
 Start with [the integral lab](Lab-Importance-Sampling.md). Primary implementation reference: [pbrt fourth edition: Improving Efficiency](https://pbr-book.org/4ed/Monte_Carlo_Integration/Improving_Efficiency). Related: [Global illumination](Global-Illumination.md).
+
+## A variance sanity check
+
+The [importance-sampling lab](Lab-Importance-Sampling.md) has a known answer and two analytic variances. It tests weighting independently of scene visibility. In a renderer, also check whether multiple sampled points can map to one direction. For a many-to-one mapping the directional density must account for every relevant preimage.

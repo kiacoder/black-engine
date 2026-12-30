@@ -5,7 +5,7 @@
 - Four numerical tests passed, including 10,000 random visibility combinations. Eight GI variants synchronized, Vulkan SPIR-V validated, filmic HLSL compiled, Release build and GI atlas GPU suite passed.
 - Static 1080p Vulkan GI render at the normal budget exactly matches v17. Reduced-budget 64 test showed no benefit. 360p paired sweep below uses the same scene and saved previous executable.
 
-| Budget | Previous MAE vs full budget | New MAE | Changed pixels |
+| Budget | Previous MAE vs full budget | New MAE | Pixels changed between previous and new images |
 |---|---:|---:|---:|
 | 256 | 28.2989 | 18.0189 | 183607 |
 | 1024 | 1.9993 | 0.6971 | 27659 |
@@ -22,3 +22,7 @@ The normal-budget image still shows ceiling artifacts, so traversal exhaustion i
 5. PBR: material response calibration and texture/normal filtering; preserve physical dielectric/metal separation.
 6. Post: filmic candidate implemented; bloom, exposure metering and grading remain.
 7. Scene: overhaul after rendering foundations, preserve current scene as regression baseline.
+
+## Image cross-check
+
+In the local `gi_quality_v18_budget_sweep` captures, MAE averages absolute RGB channel differences against the full-budget reference. The last column instead counts pixels where any RGB channel changed between builds. At budgets 256 and 1024, the new images still differ from the reference at **217,632 and 25,917 pixels** respectively. At 4096 both match. This distinction matters when comparing artifacts across budgets.

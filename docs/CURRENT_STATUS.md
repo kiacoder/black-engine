@@ -1,12 +1,14 @@
 # Black Engine — current implementation status
 
+Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
+
 ## 30 December 2026 - Black Echo room reverberation and Scene audio
 
-Black Echo now has four-delay late-room DSP, per-voice sends, smooth global presets and bounded tails. Actual Scene generation/revision-safe listener/emitter bindings, material-box occlusion, authored reflective faces and room-zone selection are available on the game side. 45,537 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native and CPU-only Windows 3/3 CTests passed, and an actual shared endpoint rendered/drained 48,000 room-reverb frames. Previous audio entries below are dated history. Automatic editor serialization, HRTF, streaming and non-Windows output are separate milestones. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
+Black Echo now has four-delay late-room DSP, per-voice sends, smooth global presets and bounded tails. Actual Scene generation/revision-safe listener/emitter bindings, material-box occlusion, authored reflective faces and room-zone selection are available on the game side. 45,537 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native and CPU-only Windows 3/3 CTests passed, and an actual shared endpoint rendered/drained 48,000 room-reverb frames. See the [mixer](../engine/black_echo.h), [Scene bridge](../engine/black_echo_scene.h) and [Scene regression tests](../tests/scene_tests.cpp). Automatic editor serialization, HRTF, streaming and non-Windows output are separate milestones. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
 
 ## 30 December 2026 - terrain and foliage path qualification
 
-Native opaque lossless cluster and ordinary alpha-cutout fixtures passed on D3D12/Vulkan; actual legacy sloping GPU-atlas all-base/mixed/far CPU selection and strict near image/depth matched both APIs. The shadow-enabled v47 historical five-camera replay on an unpublished integrated candidate now passed 10/10 exact ordinary/clustered images and all 10 cross-backend thresholds (maximum MAE .067279, .847174% affected pixels). The separate local shadow candidate passed 29/31 native tests; two strict D3D12 curved tests remain failing. No code fix claimed or released. See [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md) and [Black-Mesh evidence](../research/BLACK_MESH_FINDINGS.md).
+Native opaque lossless clustering, ordinary alpha cutout and separate legacy terrain atlas fixtures passed D3D12/Vulkan. The integrated directional-shadow precision repair and final v47 shadow-enabled terrain replay are published at [02bc48e](https://github.com/kiacoder/black-engine/commit/02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf); **43/43 native CTests** passed, including 16 curved-material cases with zero false unoccluded shadow pixels and all 514 contact blocker samples retained per case. All ten ordinary/clustered images are pixel-exact within each API; all ten cross-API thresholds passed (worst MAE 0.067306617, 0.847559799% affected). Hosted [10/10 push workflows and the separate dynamic main check](https://github.com/kiacoder/black-engine/actions?query=sha%3A02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) passed. The earlier 29/31 candidate and rejected fine-derivative experiment remain historical evidence. This verifies the scoped shadow defect and terrain investigation, not arbitrary streamed or alpha-clustered PBR or all shadow quality. [Final qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md) / [Earlier handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md).
 
 ## 30 December 2026 - selection contour repair
 
@@ -16,53 +18,6 @@ with hidden samples still rejected. Complete local editor-render probes
 passed on D3D12 WARP and D3D12/Vulkan native supported editor mode;
 controlled irregular framebuffer restoration exact. Published as 8874d8a;
 all 6/6 triggered hosted workflows passed. Original rock/camera unreplayed; see [editor guide](BLACK_ENGINE_EDITOR.md).
-
-## 30 December 2026 - Black Echo live voice reflections
-
-Up to eight taps per voice use opt-in caller-owned history, fractional
-delay/gain/filter transitions and independent wet paths. Natural end and
-Release drain the reflection tail, while Stop remains immediate. 12,576
-CPU checks and native/portable Windows CTests passed; live shared output
-drained 49,632 frames, 7 commands applied and no rejects. Native Scene
-binding and late room reverb remain separate. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
-
-## 30 December 2026 - Black Echo first-reflection reference
-
-Finite planar image-source paths support up to eight earliest arrivals,
-material loss along both legs, directional panning and fractional wet-only
-delay through 250 ms. 10,296 CPU checks and native/portable Windows CTests
-passed; geometry-derived diagnostic playback drained 36,000 frames with
-two echoes delayed 64.3825 and 110.933 ms. Live per-voice echo rendering and
-scene binding remain next. [Audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
-
-## 30 December 2026 - Black Echo direct-path acoustics
-
-Finite listener-emitter segment clipping against up to 4,096 authored
-material boxes provides thickness-based broad-band transmission and
-high-frequency muffling. The CPU mixer smoothly applies the two-band
-reference; 5,111 numeric/control checks and both Windows audio CTests
-passed, with actual shared endpoint streaming (52,896 submitted/drained
-frames, 14 controls, zero rejects). Native Scene binding and reflections
-are not implemented; see the [audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
-
-## 30 December 2026 - Black Echo transitions and Doppler
-
-Playback-speed control (0.25-4), bounded sample-by-sample gain/pitch ramps and
-velocity-based Doppler are available through the existing game command queue.
-4,651 synthetic CPU checks passed strict GCC, ASan/UBSan and TSan; both native
-and CPU-only Windows Release passed 2/2 audio CTests. No new hardware endpoint
-or acoustic quality claim; geometric occlusion and reflections are next.
-See the [audio roadmap](BLACK_ECHO_AUDIO_ROADMAP.md).
-
-## 29 December 2026 — Black Echo audio foundation, Windows output and spatial control
-
-The first dedicated audio module is a portable device-independent stereo PCM
-mixer supporting 64 voices, gain/pan, looping and fixed-storage block output.
-Strict GCC, sanitizer, and native/CPU-only Windows tests passed 211 synthetic PCM checks. This is audio
-DSP foundation with Windows shared-mode playback now verified for two finite diagnostic streams. Continuous WASAPI output now supports one game producer and one audio-owner thread, a bounded 128-entry control queue, prevalidated immutable clips and explicit stop/drain. A real device start/gain/pan/stop sequence and 30,000-command CPU concurrency test passed. The first spatial model computes listener-relative stereo pan and inverse-distance attenuation with a smooth audible-range cutoff; a moving mono emitter passed an actual Windows endpoint smoke. This is not binaural HRTF, geometric acoustics or an integrated scene audio service.
-[Black Echo roadmap](BLACK_ECHO_AUDIO_ROADMAP.md) defines subsequent stages.
-Core Batch 3 passed nine hosted workflows; Batch 4 (437d219) passed local
-native 4/4, strict GCC and sanitizers and is awaiting hosted qualification.
 
 ## 29 December 2026 — native authoring and project files
 
@@ -108,6 +63,7 @@ The WebGL 1, WebGL 2 and WebGPU targets are explicitly **experimental RHI sample
 
 | Area | Verified scoped implementation | Remaining qualification |
 | --- | --- | --- |
+| [Black Echo](BLACK_ECHO_AUDIO_ROADMAP.md#status) | CPU mixer, Windows WASAPI, spatial stereo, occlusion, reflections, room reverb and Scene bindings | Streaming, persistent editor components, HRTF and Linux/browser playback |
 | Black-Mesh | Static virtual geometry pipeline; native clustered geometry, GPU LOD, indirect drawing and streamed-page facilities. Accepted shared-static workload: one 32,768-triangle asset × 320 instances = 10,485,760 **effective** source triangles before selection. | Unique-geometry scalability, arbitrary production content/deformation, native streamed PBR, measured matched-workload comparison; no Nanite parity or superiority claim. |
 | Black-Horizon | Native lighting, PBR, atmosphere, shadow and HDR experiments with documented actual captures and CPU/GPU oracles. BVG current-scene V58 is a diagnostic 60/68 original, 61/71 expanded; V46 accepted experimental baseline. | Production timing, residual lighting masks, general GI/reflections/atmosphere coverage; no promotion or gameplay FPS claim. |
 | 2D / physics | First-party CPU sprite/tiles, deterministic fixed-step simulation, collisions and replay tooling; hardware parity is per-feature. | Remaining reported physics/2D audit findings and complete GPU parity; standalone Crate Lab references are not the first-party general solver. |
@@ -129,6 +85,6 @@ For immutable dated results and the full project's history: [development history
 
 ## Security and dependency scope
 
-Eight previous CodeQL alerts were repaired and confirmed fixed (not dismissed). One underlying Pillow advisory had multiple alert manifestations at the latest documented security triage; it remains open pending an upstream patched release; the USD decode boundary is hardened and strict tests passed, not represented as a dependency patch. Original engine code is licensed under [0BSD](LICENSING.md); the approved scoped importer libraries and separate isolated reference labs retain their own terms and linked [dependency notices and Article Zero boundaries](MASTER_PLAN.md).
+Eight previous CodeQL alerts were repaired and confirmed fixed (not dismissed). One underlying Pillow advisory had multiple alert manifestations at the latest documented security triage; it remains open pending an upstream patched release; the USD decode boundary is hardened and strict tests passed, not represented as a dependency patch. Original engine code is licensed under [0BSD](LICENSING.md); the approved scoped importer libraries and separate isolated reference labs retain their own terms and [dependency notices](../THIRD_PARTY_NOTICES.md) and [Article Zero boundaries](MASTER_PLAN.md).
 
 Next work: [active continuation](NEXT.md). Historical raw local capture files are not guaranteed to be present in a public clone; do not infer fresh verification from a historical report.

@@ -8,17 +8,17 @@ This remains the separate subsystem backlog. For whole-engine prioritization use
 
 The v4 preview is public, but backend support remains scoped by the capability contract and verified tests. [Public preview guide](PUBLIC_PREVIEW.md).
 
-## Current reconciliation — 2026-11-29
+## Historical checkpoint — 2026-11-29
 
 **Historical Project Horizon demo checkpoint v0.32:** Horizon 2,226,166 triangles, 1,310,304 actual Black Mesh source triangles/20,474 clusters across high-density mountains, valley and rocks. Native full-source clustered path exact to ordinary raster in both APIs; optional prepared shadow envelope 61,240,791->23,844,421 submitted triangles, exact HDR/LDR in close fixture. Not streamed LOD; timings pending. [Findings](PROJECT_HORIZON_FINDINGS.md).
 
-Black Mesh next: S38 lossless native PBR cluster adapter is verified but full-source. S39 cluster-order representation, conservative camera/light selection, then native persistent PBR page streams and GPU frontier. Ordinary shadow envelope is a separate opt-in optimization, not streamed Black Mesh LOD. [S38](BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) · [Current status](CURRENT_STATUS.md) · [Next](NEXT.md).
+At that checkpoint, S38 lossless native PBR cluster adapter is verified but full-source. S39 cluster-order representation, conservative camera/light selection, then native persistent PBR page streams and GPU frontier. Ordinary shadow envelope is a separate opt-in optimization, not streamed Black Mesh LOD. [S38](BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) · [Current status](CURRENT_STATUS.md) · [Next](NEXT.md).
 
 ---
 
 ## Historical material (retained; not current status)
 
-**Reconciled 2026-11-23:** this is Black-Mesh **v1/1.x** post-static-milestone optimization/extension backlog. Its Nov 17 dated task history and CTest counts below are preserved as historical evidence. The current engine status is [CURRENT_STATUS](CURRENT_STATUS.md); the live next decision is [NEXT](NEXT.md), namely Black-Horizon modular fog/cloud **research/design** under [ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md). The H3.6A.1 weather prototype is visually rejected. Latest registry 81 total/80 enabled/1 disabled; intermittent Intel D3D12 teardown failure remains. No commit/push authorization.
+**November 23 scope.** This backlog covered Black-Mesh 1.x after the static milestone. The registry then had 81 tests, including one disabled test. The H3.6A.1 prototype failed visual review. Follow the [weather decision](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) for subsequent implementations and [known failures](KNOWN_FAILURES.md) for the unresolved Intel D3D12 issue.
 
 **Snapshot:** 2026-11-17
 **Scope:** Black-Mesh only. Whole-engine completion is outside this task. Black-Mesh 1.0 is static-mesh focused; foliage/trees are deferred.

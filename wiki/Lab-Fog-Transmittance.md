@@ -30,3 +30,5 @@ The one-step and split cases should agree to floating-point tolerance. Reorderin
 **Change one variable:** Put an opaque wall at distance 2, so the integral stops there. Compare against accidentally integrating to 5. This exercise assumes scalar linear radiance and does not model changing illumination, phase functions or nonlinear tone mapping.
 
 Read [Atmosphere and volumes](Atmosphere-and-Volumes.md) and [pbrt: Transmittance](https://pbr-book.org/4ed/Volume_Scattering/Transmittance).
+
+**Check the split.** Optical depths add, so two segments with optical depth 1 give total transmittance exp(−2) ≈ 0.135335. If the split changes the result beyond rounding, check whether the far segment’s contribution was attenuated by the near segment.

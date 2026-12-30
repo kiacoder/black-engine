@@ -21,3 +21,7 @@ Reference implementation and input conventions: [AMD FidelityFX temporal super-r
 See the [native temporal resolve fixture](Temporal-Resolve-Evidence.md) for five scalar checks.
 
 Try a one-row [history rejection lab](Lab-History-Rejection.md) before debugging a native frame.
+
+## Compare against a recorded sequence
+
+In the [V22 motion test](../docs/BLACK_HORIZON_QUALITY_V22_TEMPORAL_VALIDATION.md), the startup and cut controls are frames 0 and 11. Inspect them separately from the moving interval (1–7). A smaller difference from an unfiltered frame measures less change, not necessarily better reconstruction. The [native fixture](../tests/black_horizon_temporal_resolve_gpu_tests.cpp) tests specific failure modes.

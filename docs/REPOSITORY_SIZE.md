@@ -1,48 +1,48 @@
 # How big is Black Engine?
 
-## Current measurement — December 30, 2026
+## Measurement at 02bc48e — December 30, 2026
 
-This snapshot counts the exact staged publication tree including this README/measurement refresh, engine, apps, tests, tooling, documentation, wiki, research and model/evidence files. Each tracked Git blob is counted by path. No untracked game, local build, download, cache or Git history is counted. Repeat the script below on the publication commit.
+This snapshot counts the exact committed GPU qualification tree at 02bc48e, before the subsequent documentation review, including engine, apps, tests, tooling, documentation, wiki, research and model/evidence files. Each tracked Git blob is counted by path. No untracked game, local build, download, cache or Git history is counted. Repeat the script below on the publication commit.
 
-**579,434 physical tracked text lines**, **340,729 code/test/tool lines**, **44,552 Markdown lines**, **2,967 tracked files**, and **126,196,952 tracked bytes (126.20 MB, 120.35 MiB)**. The line count includes comments, blank lines, serialized fixtures and repeated tracked paths; it is **not** a count of handwritten code or logically unique implementation lines. Binary files are counted as files/bytes, never as lines.
+**585,738 physical tracked text lines**, **346,998 code/test/tool lines**, **44,587 Markdown lines**, **2,968 tracked files**, and **125,992,753 tracked bytes (125.99 MB, 120.16 MiB)**. The line count includes comments, blank lines, serialized fixtures and repeated tracked paths; it is **not** a count of handwritten code or logically unique implementation lines. Binary files are counted as files/bytes, never as lines.
 
-The current tree contains 2,552 text files and 415 binary/non-UTF-8 files. The code subtotal excludes the generated-shader directory, named vendor directories and asset-fixture text. It is an explicit path/extension classification, not a proof of individual authorship.
+The measured tree contains 2,553 text files and 415 binary/non-UTF-8 files. The code subtotal excludes the generated-shader directory, named vendor directories and asset-fixture text. It is an explicit path/extension classification, not a proof of individual authorship.
 
 | Mutually exclusive tracked category | Files | Physical lines |
 | --- | ---: | ---: |
-| Native runtime/app C/C++ and Win32 resources — engine/apps, excluding vendor/generated | 380 | 156,049 |
-| Native GLSL/HLSL shader source — engine/apps, excluding generated | 250 | 54,656 |
-| Other project code, tests, tooling and CMake (excluding asset fixtures) | 839 | 130,024 |
-| **Project engineering code subtotal** | **1,469** | **340,729** |
-| Markdown, excluding vendor directories | 696 | 44,287 |
+| Native runtime/app C/C++ and Win32 resources — engine/apps, excluding vendor/generated | 380 | 159,798 |
+| Native GLSL/HLSL shader source — engine/apps, excluding generated | 250 | 56,612 |
+| Other project code, tests, tooling and CMake (excluding asset fixtures) | 839 | 130,588 |
+| **Project engineering code subtotal** | **1,469** | **346,998** |
+| Markdown, excluding vendor directories | 697 | 44,322 |
 | Tracked generated shader text and metadata | 98 | 27,851 |
 | Vendored text under engine/third_party and engine/alembic_vendor | 11 | 39,939 |
 | Other text in tests/assets (fixtures, generation scripts, etc.) | 143 | 24,526 |
 | Other tracked text — JSON, model data, benchmark data, configuration, etc. | 135 | 102,102 |
-| **Total tracked text** | **2,552** | **579,434** |
+| **Total tracked text** | **2,553** | **585,738** |
 | Binary/non-UTF-8 paths | 415 | n/a |
-| **Complete tracked tree** | **2,967** | **579,434** |
+| **Complete tracked tree** | **2,968** | **585,738** |
 
-Of the engineering code subtotal, 210,705 lines are native runtime/app resources and shader source; 330,663 of the 340,729 code/test/tool lines are nonblank, still including comments. Including vendor Markdown files, there are **701 Markdown files / 44,552 physical lines**. The aggregate table keeps vendor Markdown in the vendor category so it is counted only once.
+Of the engineering code subtotal, 216,410 lines are native runtime/app resources and shader source; 336,881 of the 346,998 code/test/tool lines are nonblank, still including comments. Including vendor Markdown files, there are **702 Markdown files / 44,587 physical lines**. The aggregate table keeps vendor Markdown in the vendor category so it is counted only once.
 
 ### Text lines and tracked bytes by repository area
 
 | Path | All tracked files | Physical text lines | Tracked bytes |
 | --- | ---: | ---: | ---: |
 | .github/ | 20 | 1,869 | 100,955 |
-| Root files | 33 | 2,352 | 164,243 |
+| Root files | 33 | 2,384 | 166,964 |
 | apps/ | 61 | 20,571 | 1,292,584 |
 | assets/ | 2 | 7 | 597,812 |
 | benchmarks/ | 1 | 49,411 | 1,039,818 |
 | cmake/ | 12 | 820 | 52,213 |
 | design/ | 3 | 122 | 161,867 |
-| docs/ | 643 | 56,642 | 16,555,040 |
-| engine/ | 912 | 258,173 | 27,806,314 |
+| docs/ | 644 | 56,677 | 16,559,949 |
+| engine/ | 912 | 263,878 | 27,567,680 |
 | research/ | 102 | 19,339 | 63,353,094 |
-| tests/ | 567 | 106,266 | 10,475,710 |
-| tools/ | 494 | 56,106 | 3,399,580 |
+| tests/ | 567 | 106,341 | 10,480,433 |
+| tools/ | 494 | 56,563 | 3,421,662 |
 | wiki/ | 117 | 7,756 | 1,197,722 |
-| **Total** | **2,967** | **579,434** | **126,196,952** |
+| **Total** | **2,968** | **585,738** | **125,992,753** |
 
 Directory totals include mixed text and binary bytes. Benchmark model data is not engine code. The source checkout alone does not include the full redistributed Project Horizon demo world. The previous December 25 measurement was 536,215 physical text lines, 304,874 code/test/tool lines, 40,719 Markdown lines, 2,848 files and 122,992,509 bytes.
 
@@ -63,14 +63,14 @@ GitHub's repository metadata reported size **106,759 KiB** before this documenta
 
 ## Reproduce the current measurement
 
-The following Python 3 script reads committed Git blobs by tracked path. UTF-8 decodable, NUL-free blobs count as text. It counts LF delimiters (including CRLF as a single line) plus one for a nonempty unterminated final line. It uses no files from the untracked working directory and counts binary files/bytes without assigning LOC. Run from the repository root; replace HEAD with the desired commit to compare snapshots.
+The following Python 3 script reads committed Git blobs by tracked path. UTF-8 decodable, NUL-free blobs count as text. It counts LF delimiters (including CRLF as a single line) plus one for a nonempty unterminated final line. It uses no files from the untracked working directory and counts binary files/bytes without assigning LOC. Run from the repository root; set revision to "HEAD" for the current commit or another Git revision to compare snapshots.
 
 ```python
 import collections
 import subprocess
 from pathlib import PurePosixPath
 
-revision = "HEAD"
+revision = "02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf"
 groups = collections.defaultdict(lambda: [0, 0, 0])
 dirs = collections.defaultdict(lambda: [0, 0, 0])
 rows = subprocess.check_output(["git", "ls-tree", "-r", "-z", revision])
@@ -138,6 +138,8 @@ print("total", *(sum(record[i] for record in groups.values()) for i in range(3))
 ```
 
 The existing [historical counting tool](../tools/count_repository_lines.py) remains available for like-for-like comparison with previous documented milestones; it has different source grouping and accepts BOM-marked UTF-16. Both methodologies count physical text, not semantic code-only LOC. Use the same classifier for a trend analysis.
+
+At the earlier 8cb72d9 snapshot the same classifier counted 579,434 text lines, 340,729 engineering lines, 44,552 Markdown lines in 701 files, and 2,967 tracked files / 126,196,952 bytes. The separately maintained historical counting tool counts 585,775 lines at 02bc48e using its different text decoder and classifier; do not combine the two series.
 
 ## Historical context — not comparable to handwritten LOC
 

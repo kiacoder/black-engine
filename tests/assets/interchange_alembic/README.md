@@ -72,10 +72,6 @@ Important exporter limitation: Blender 5.3 original author-space intent differed
 
 Scope remains bounded triangle geometry cache, not full Alembic conformance: point and curve representation, SubD tessellation, camera data, full material interpretation, HDF5, arbitrary channels, decoder isolation and physical GPU qualification are not provided by this lane.
 
-## Scene interchange Batch 5 (2026-12-22)
-
-Batch 5 verifies native Alembic animated inherited visibility and independent property clocks, explicit v2 mixed empty/visible frames, bounded disk-range streaming with single encoded-frame cache, actual Blender 5.3 issued-archive numeric oracle, and source-free Windows Vulkan/D3D12 and WSL CPU. In a 64 MiB archive peak process memory fell about 89.6% Windows/82.4% Linux with identical eager playback. Fresh package 73/73 Windows and 23/23 Linux CPU. Blender hidden-frame export timing discrepancy is documented, not silently corrected. All three production rows remain open. [Detailed Batch 5 evidence](../../../docs/BLACK_ASSET_SCENE_INTERCHANGE_BATCH_05.md).
-
 ## Batch 6 qualification: parser resource bounds and malformed archive regression
 
 The native reader snapshots a regular file into a private bounded in-memory stream after measuring the opened file, with a 128 MiB source cap, a minimum 16-byte source and Ogawa magic. The read must match the measured length before SDK parsing begins. Source paths have a 32767-character upper bound and embedded NUL is rejected. This prevents subsequent file mutations from altering the parser input; it is not an atomic filesystem snapshot or a sandbox.
@@ -108,3 +104,5 @@ Actual Windows MSVC and WSL GCC 1.8.13 native builds and tests pass. tests/alemb
 Run: python tests/alembic_instance_cache_test.py --cli <actual-native-cli> --source tests/assets/interchange_alembic/instance_sdk.abc (append --strict on a qualified nonroot Linux host). Existing triangle-only cache limitations remain: Points, Curves, SubD, cameras, material authoring, HDF5, arbitrary attributes, external/alias-to-alias targets and nontriangle primitives are not claimed. Source graph is flattened, not retained as editable native instances.
 
 Source-free native Windows renderer verification used the actual 1635-byte cooked cache and the existing graphics executable (no SDK source needed). Both Vulkan and D3D12 passed --stream --verify --verify-all --expect-motion, rendering both authored checkpoints (4 then 3 parts, 5 then 4 lit draws; 2 range reads, peak frame buffer 895 bytes). All 960x640 pixels match exactly between backends for each corresponding checkpoint, while the two authored images differ. PPM SHA256 frame 0: 8fee99993cfd12d4fe5f2aea0aea6ee79fe5abab7663dafc084e72c91b5415ed; frame 1: 1aafa4bf32f113b2496deee795a0ab851c359a23cd7e1160799c0170f9e027b1. See [native capture contact sheet](../../../docs/media/alembic-instance-batch25.png). This is one local Windows GPU parity demonstration, not broad physical Linux graphics qualification.
+
+Related evidence · [Native importer milestone](../../../docs/BLACK_ASSET_PIPELINE_ROADMAP.md#essential-native-import-milestone-complete-2026-12-22) · [Scene interchange reports by batch](../../../wiki/Scene-Interchange-Production-Gates.md#evidence-by-batch)

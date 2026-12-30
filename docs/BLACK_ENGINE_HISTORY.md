@@ -6,7 +6,7 @@ The portable reference mixer gained a bounded four-delay room reverb network, sm
 
 ## 30 December 2026: native terrain and directional-shadow investigation
 
-Main [0ba84ef](https://github.com/kiacoder/black-engine/commit/0ba84efc1640e263faa9cba2c14a4504ad73ddea) published three terrain/foliage regression modes; 6/6 hosted workflows passed. A separate local shadow candidate passed 29/31 native tests and the five-camera historical v47 shadow-enabled terrain parity. D3D12 curved failures and the unsuccessful fine-derivative candidate are explicitly retained in the [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). Neither issue is declared fixed by this checkpoint.
+Main [0ba84ef](https://github.com/kiacoder/black-engine/commit/0ba84efc1640e263faa9cba2c14a4504ad73ddea) published three terrain/foliage regression modes (6/6 hosted workflows). The subsequent 29/31 native candidate left 407 D3D12 curved false-shadow pixel/cases; the fine-derivative attempt was rejected. Same-primitive clip-depth reconstruction and bounded curvature/subpixel handling resolved the strict residuals. Main [02bc48e](https://github.com/kiacoder/black-engine/commit/02bc48ed8bfcc0b99e207e1935d7f744e74ee4cf) passed 43/43 native tests, all 16 curved scenarios with preserved contact shadows, final v47 five-camera replay and 10/10 hosted workflows plus the dynamic check. [Final evidence](GPU_SHADOW_QUALIFICATION_2026-12-30.md) / [Historical candidate](GPU_QUALIFICATION_HANDOFF_2026-12-30.md). #8 is a scoped investigation, not an additional confirmed bug fix.
 
 ## 27–29 December 2026: native level editing and project files
 

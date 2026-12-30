@@ -19,7 +19,7 @@ The optional bake replaces the original atmosphere background draw inside the ex
 
 > **2026-11-29 implementation reconciliation:** Normative contract remains unchanged. Earlier live-state notes below are historical. Native HDR Scene/depth weather composition has since been integrated; preserve resource ownership, transitions and fence lifetime contracts. No claim of full multi-queue production support. [Current status](CURRENT_STATUS.md).
 
-> **2026-11-23 live-state note:** This is the normative FrameGraph contract, NOT the current test ledger. See [CURRENT_STATUS](CURRENT_STATUS.md) for uncommitted H3.6A.1 weather. Scene-depth HDR composition for modular layered fog/clouds is an **approved design, not implemented provider architecture** ([ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md)); preserve FrameGraph ownership and resource-lifetime semantics.
+> **Weather integration.** The [provider registry](../engine/black_horizon_weather_environment.h) and [composition tests](../tests/black_horizon_weather_composition_tests.cpp) postdate the original design. Weather passes must preserve FrameGraph ownership and resource lifetimes. See the [weather architecture](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) for provider boundaries.
 
 
 **2026-11-23 continuation:** the accepted H3.2/H3.3/H3.4 atmosphere passes are still standalone RHI proofs; the immediate next task is real Renderer/FrameGraph ownership and scheduling. See [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md).

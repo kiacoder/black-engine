@@ -4,7 +4,7 @@ Date: 2026-12-01. Source-linked research and original implementation proposals; 
 
 ## 1. Black Cinema and interchange
 
-[OpenUSD 26.11 time and animated values](https://openusd.org/release/user_guides/time_and_animated_values.html) describes layering and sequencing animation data in clips without reauthoring scene assets. [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/index.html) covers editorial interchange. [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) is suited to runtime clip/skeleton/mesh interchange. Keep Black Cinema native timeline independent of all three; adapters are versioned optional modules. USD composition, OTIO editorial timing and engine animation semantics are not interchangeable.
+[OpenUSD time and animated values](https://openusd.org/release/user_guides/time_and_animated_values.html) explains time samples. [USD Value Clips](https://openusd.org/release/api/_usd__page__value_clips.html) describe how metadata sequences time-varying attributes across layers. These release links may advance beyond the original 26.11 review. [OpenTimelineIO](https://opentimelineio.readthedocs.io/en/latest/index.html) covers editorial interchange. [glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) is suited to runtime clip/skeleton/mesh interchange. Keep Black Cinema native timeline independent of all three; adapters are versioned optional modules. USD composition, OTIO editorial timing and engine animation semantics are not interchangeable.
 
 Concrete runtime rules: signed integer ticks, rational frame rate, half-open section ranges, stable track IDs, documented extrapolation and gap policy. Sorted nonoverlapping section lookup by binary search; overlaps use explicit priority and blend. Pure seek evaluation returns state, while events are emitted only by a separate traversal of the previous and current playback times. Negative time and reverse playback need explicit event rules. Nested sequences map local to parent time with rational rate and offset; detect graph cycles and bound depth. Timeline evaluation must use asset revision and clip hash. Cache only immutable derived results; changing a track invalidates dependent evaluations.
 
@@ -33,3 +33,11 @@ Use learned outputs as drafts: verify source rights, file type and bytes, inspec
 Connect generation to typed recipes and Black Cinema rather than model-specific UI. Request revisions with stable object IDs and preconditions. Preview operations in a separate sandbox scene; import only validated artifacts, record license/version and hashes. Use mocked providers for deterministic integration tests. Model outputs are untrusted; permission checks remain in host. Benchmark local/offline, remote authorized and deterministic procedural paths separately. Consent and provenance are required for face/voice/reference motion data; do not infer identity or transfer raw user media automatically.
 
 First showcase: code-generated robot arm with named joints, artist-authored 3D camera move, animated 2D face panel and optional generated motion draft; validate bounds, transforms, contacts, exact time mapping, render frames and rollback. This exercises CINE, ANIM, PROC, AIM, D2 and A2 without requiring editor completion.
+
+## Distinguish playback from editorial interchange
+
+Inspect the [animation runtime](../engine/animation_runtime.h) for engine playback and the [glTF motion tests](../tests/gltf_motion_import_tests.cpp) for imported curves. Neither by itself demonstrates nested timeline editing. A useful acceptance test seeks directly to each side of a cut, then plays across it in both directions. Compare evaluated transforms and separately log which events fired.
+
+## Reproduction
+
+Run the [frontier suite](experiments/frontier_reference_spikes.py) with seed 20261202 and compare its output with the [saved results](experiments/frontier_reference_results_2026-12-01.json). The [coverage registry](RESEARCH_COVERAGE_2026-12-01.md#reproduce-the-two-reference-suites) describes the two suites and their different seeds.

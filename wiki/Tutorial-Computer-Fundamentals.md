@@ -29,3 +29,5 @@ Open your operating system's task view. Find the CPU, memory, disk and GPU reado
 **Expected answer:** 33,177,600 bytes per image; 66,355,200 for two. Depth, textures, alignment, and temporal buffers are not in either count.
 
 **Next:** [Build a rasterizer](Tutorial-First-Rasterizer.md) or read [GPU architecture](GPU-Architecture.md).
+
+**Byte check.** The decimal value 255 fits in one unsigned byte. By itself it is not valid UTF-8. Decoding only the first two bytes yields `AB`, while a hex dump preserves all three values.

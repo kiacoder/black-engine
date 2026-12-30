@@ -1,5 +1,7 @@
 # Horizon One H0.2C.3B.2 — HDR environment/material graphics bindings
 
+**Build note.** Generated header paths below describe the original build. See the [shader synchronization policy](SHADER_SYNC_POLICY.md) for current inputs and generated outputs.
+
 **Date:** 2026-11-21
 **Status:** IMPLEMENTED and verified using native D3D12/Vulkan GPU pixel tests.
 **Previous:** [H0.2C.3B.1 scene HDR graph](BLACK_HORIZON_H0_2C_3B_1.md).

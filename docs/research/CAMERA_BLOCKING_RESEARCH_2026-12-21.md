@@ -56,3 +56,7 @@ A complete 1,766-cue English caption review of Unreal Sensei's 70-minute tutoria
 ## Measured MCP and Marso benchmark results (2026-12-23)
 
 The controlled Windows benchmark ran four real MCP sessions using identical Blender scripts and reverse order; all exported the same GLB bytes, identical independent editable geometry/animation data, and zero pairwise render pixel differences. Query medians approximately 51-54 ms on both. Official Lab provided 26 negotiated tools and community 13; different scope, not capability ranking. Marso source inventory 34 skills; four reviewed local helpers tested without external provider access, including an observed nonfinite-box validation gap. Production and AI visual generation claims remain unqualified. [Measured report](BLENDER_MCP_DUAL_BENCHMARK_2026-12-23.md).
+
+## Independently check a camera handoff
+
+For a single shot, record the source and destination coordinate bases, unit scale, frame rate, frame range and lens or field of view. Compare the projected position of three known landmarks at the first, middle and last frames. Then compare a direct seek with sequential playback. Record any mismatch before judging composition. These are proposed checks, separate from the caption review.

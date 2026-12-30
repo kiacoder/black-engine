@@ -2,7 +2,7 @@
 
 ## Immediate GPU task - 30 December 2026
 
-Follow the [GPU qualification handoff](GPU_QUALIFICATION_HANDOFF_2026-12-30.md): resolve the two strict D3D12 curved-shadow failures without global bias or tolerance relaxation, repeat all 31 exact native tests and v47 shadow-enabled parity, then verify the exact publication and hosted CI. Preserve local unfinished shader changes and unrelated agent work.
+The [final GPU qualification](GPU_SHADOW_QUALIFICATION_2026-12-30.md) is published at 02bc48e: 43/43 native CTests, shadow-enabled v47 parity and 10/10 hosted push workflows plus the dynamic main check passed. Record the scoped #7 repair and #8 investigation separately; do not promote unrelated audit IDs. Continue outstanding shadow quality, physical-device and renderer coverage without lowering gates.
 
 Current engineering checkpoint: 30 December 2026. Project version **0.1.0** (development preview). See [current implementation status](CURRENT_STATUS.md) for verified scope and [active prioritized backlog](BACKEND_OPEN_TASKS.md) for detailed subsystem tasks. [Complete prior working document (immutable e1d3afd snapshot)](https://github.com/kiacoder/black-engine/blob/e1d3afdffc1025fbf0e6158078aacc08f8670aaa/docs/NEXT.md) preserves all prior dated plans and their measurements.
 

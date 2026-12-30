@@ -1,6 +1,6 @@
 # Black Engine — Private Source and Research Checkpoint
 
-> **Superseded for continuation:** use [REPOSITORY_CHECKPOINT_2026-11-23.md](REPOSITORY_CHECKPOINT_2026-11-23.md) for the current pushed snapshot. This file is retained as dated historical evidence.
+> **Historical snapshot.** Continue the chronology at [November 23](REPOSITORY_CHECKPOINT_2026-11-23.md). For current work, use [status](CURRENT_STATUS.md) and [priorities](NEXT.md).
 
 **Date:** 2026-11-21
 **Hardware:** THINKCOCO, Windows 11, RTX 4060 Laptop GPU, Intel Core i9-14900HX

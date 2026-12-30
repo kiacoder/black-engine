@@ -11,7 +11,7 @@
 | Incremental V8 save encoding | 7.05× | 22,694.9 ms eager rebuild vs 3,220.05 ms incremental from the same prepared logical input. 3,986/3,989 fragments reused; output identical. Merged source, single in-memory CPU encode with editor open; not disk save throughput. |
 | Lazy scene activation | 2.82× | 14,647.9 ms all archives + startup vs 5,199 ms selected startup only. No inactive archive reconstruction. Merged source, single in-memory CPU measurement with editor open; not UI/GPU loading time. |
 | Horizon picking acceleration | 1.59× | 384.209 ms to 241.274 ms total for 12 gallery rays; exact triangle tests 5,670,058 to 2,894,172, same hits. Merged source, full-scene CPU warm picking test with editor open. |
-| Directional shadow matrix reuse | 14,107 avoided | 14,672 draws; 566 matrix writes and 14,107 reuses recorded on first native Horizon render. This counter is not FPS. RTX 4060 native D3D12 first-frame trace, Dec 29. |
+| Directional shadow matrix reuse | 14,107 matrix reuses | 14,672 draws; 566 matrix writes and 14,107 reuses recorded on first native Horizon render. This counter is not FPS. RTX 4060 native D3D12 first-frame trace, Dec 29. |
 | Cloud-density CPU microbenchmark | 6–9% faster | Nonempty tested cloud cases; sparse empty-mask cases measured approximately 25–35% faster; tested outputs bit-exact. Isolated CPU benchmark from merged cloud PR #5, not full-frame FPS. |
 | Analytic fog CPU microbenchmark | 17.52 → 12.26 ms | 300,000 evaluations in one controlled run; structured output bit-identical, randomized reference quadrature checked separately. Isolated CPU, merged cloud PR #5. |
 | Exact WARP restoration | 3,720,804 bytes | Reference, standalone, managed scenes, semantic project and recovery restore byte-identical framebuffer; not physical GPU qualification. Native Direct3D 12 software adapter. |
@@ -23,8 +23,14 @@
 | 2D sparse default broad phase | 0 / 2,188,800 visits | Adaptive versus all-pairs reference over 96 vertically spaced bodies, 120 ticks × four substeps; exact matching poses and empty contact sets. CPU work count, not a timing or dense-scene guarantee. |
 | LOD boundary stitching mesh copies | 7 to 4 | Ordinary coarse/fine success path: seven to four complete mesh copies; already matching pair eight to four. Exact stream/material and aliasing checks. Source-level count, not timing. CPU source-level work count, Dec 29. |
 | CPU joint-normal skinning | 9.6% lower time | 65,536 vertices, 256 matrices, eight animated frames; seven alternating pairs median 11.96 ms before versus 10.81 ms after. 6,815,744 float values bit-exact. Workload-specific isolated deformation, not FPS. Strict GCC CPU microbenchmark, Dec 29. |
-| Tracked source tree | 2,967 files / 126.20 MB | 126,196,952 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact publication Git tree. |
-| Physical text lines | 579,434 | 340,729 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact source tree classification. |
-| Markdown documentation | 701 files | 44,552 physical Markdown lines including tracked wiki. Exact publication Git tree. |
+| Tracked source tree | 2,968 files / 125.99 MB | 125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts. Exact 02bc48e Git tree. |
+| Physical text lines | 585,738 | 346,998 engineering code, shader, test and tool lines; includes comments and blanks, not handwritten LOC. Exact 02bc48e source tree classification. |
+| Markdown documentation | 702 files | 44,587 physical Markdown lines including tracked wiki. Exact 02bc48e Git tree. |
+
+## How to interpret the counters
+
+The [renderer](../engine/renderer.cpp) decides whether to write or reuse a matrix before testing whether the retained index range requires a draw. The December trace reports 566 writes + 14,107 reuses = **14,673 matrix decisions**, distinct from 14,672 draws. The [grounding test](../tests/project_horizon_grounding_tests.cpp) compares decisions with the unoptimized write count. The aggregate trace cannot identify which operation accounts for the difference.
+
+The final three repository rows use [commit 02bc48e](REPOSITORY_SIZE.md). The documented UTF-8/NUL-free classifier reproduces 2,968 files, 125,992,753 bytes and 585,738 text lines. Five vendor Markdown files account for the difference between 697 non-vendor pages and 702 total pages. The later documentation review is not counted in this pinned snapshot. The historical tool separately reports 585,775 physical lines under its different text-decoding rules.
 
 [Native editor engineering evidence](BLACK_ENGINE_EDITOR.md) · [Geometry benchmark](BLACK_ENGINE_BEP003_GEOMETRY_BENCHMARK.md) · [Merged cloud/mesh PR #5](https://github.com/kiacoder/black-engine/pull/5) · [Repository measurements](REPOSITORY_SIZE.md) · [CI status and public showcase](https://kiacoder.github.io/black-engine/) · [Machine-readable benchmark data](PUBLIC_BENCHMARKS.json).

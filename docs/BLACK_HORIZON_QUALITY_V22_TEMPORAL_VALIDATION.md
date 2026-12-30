@@ -14,7 +14,7 @@
 | Mean RGB absolute delta | 0.651368 | 0.489637 |
 | Pixel-frame differences above 32 levels | 10165 | 40 |
 
-These are differences from the no-history render, not ground-truth aliasing error. The reactive version reduces severe color changes while retaining temporal filtering. Final camera-cut reset is exact.
+These are differences from the no-history render, not ground-truth aliasing error. The reactive version reduces severe color changes while retaining temporal filtering. At the camera cut (index 11), history resets and the output matches the unfiltered control. History resumes for frames 12 and 13.
 
 ## Paired 720p GPU timing (48 measured frames/run; reflections disabled)
 
@@ -24,3 +24,9 @@ These are differences from the no-history render, not ground-truth aliasing erro
 | 2 | 26.840 | 27.074 | 0.233 |
 
 Total frame cost remains far above 8.33 ms. The temporal pass is opt-in. Projection jitter must be reconciled with existing GI, lighting, shadow and atmospheric reconstruction before enabling it. Reduced-resolution reflection dispatch is not implemented. Captures: cinematics/gi_quality_v22_temporal_reactive/comparison_07.png; cinematics/gi_quality_v21_bloom/comparison.png. Source checkpoints are preserved. No commit/push.
+
+## Reproduction details
+
+Compare each filtered frame to the same numbered unfiltered frame. For indices 1 through 7, count a pixel-frame once when its largest absolute RGB channel delta exceeds 32. The saved sequences reproduce 10,165 and 40 such events. Both sequences match the control exactly at indices **0 and 11**. Index 11 is the cut, not the last stored frame (13).
+
+From the local `gi_quality_v22_temporal_perf` CSVs, the unrounded differences of medians are 0.133264 and 0.233424 ms. See the [resolve shader](../engine/shaders/black_horizon_temporal_resolve.frag) for the history test.

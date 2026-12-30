@@ -26,3 +26,5 @@ print(f'Naive atlas: {wrong}; padded atlas: {right}')
 **Try it:** Update tile B's first real texel to 80 without updating the padding. Predict where the seam reappears. Then update the border as part of the same logical residency operation. In 2D and 3D, corners matter too; trilinear filtering additionally samples two mip levels. This example tests a single direction and does not model all the work of a virtual texture.
 
 Read [Virtual textures](Virtual-Texturing-Research-Guide.md) and try the [padded row-stride lab](Lab-Texture-Row-Stride.md) to compare logical tiles with physical buffer rows.
+
+**Expected stale-border result.** With 80 replacing 40, the correct halfway value is 55. The old guard still yields 35, an absolute error of 20. This case catches a stale copy even when the tile mapping itself is correct.

@@ -1,6 +1,8 @@
 # Horizon One H0.1C.2 — Versioned Cross-Backend Graphics Resource Layout
 
-**2026-11-21 execution pointer:** This is the latest implemented Horizon One sub-milestone; next is H0.1C.3. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md).
+**Build note.** Generated header paths below describe the original build. See the [shader synchronization policy](SHADER_SYNC_POLICY.md) for current inputs and generated outputs.
+
+**Historical milestone.** The [November 21 checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) was followed by [H0.1C.3](BLACK_HORIZON_H0_1C_3.md). See [current status](CURRENT_STATUS.md) for later work.
 
 **Date:** 2026-11-21
 **Status:** Completed and verified for first consumer (one sampled fragment Texture2D).

@@ -1,6 +1,6 @@
 # Horizon One H0.1A — D3D12 Sampled Graphics Texture (2026-11-21)
 
-**2026-11-21 milestone follow-up:** The historical H0.1A next step has since completed through H0.1C.2; current next H0.1C.3. See [checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md). Original milestone measurements are preserved.
+**Historical milestone.** The [November 21 checkpoint](REPOSITORY_CHECKPOINT_2026-11-21.md) was followed by [H0.1C.3](BLACK_HORIZON_H0_1C_3.md). See [current status](CURRENT_STATUS.md) for later work.
 
 **Historical H0.1A status:** implemented and verified on native D3D12. At that intermediate stage, Vulkan intentionally refused sampled graphics pipelines. **H0.1B has since completed Vulkan support; see [BLACK_HORIZON_H0_1B.md](BLACK_HORIZON_H0_1B.md).** This was the first narrow building block of H0 in [BLACK_HORIZON_V1_SCOPE_CHARTER.md](BLACK_HORIZON_V1_SCOPE_CHARTER.md).
 

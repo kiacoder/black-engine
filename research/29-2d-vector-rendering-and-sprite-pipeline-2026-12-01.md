@@ -1,6 +1,10 @@
 # 2D graphics frontier: vector coverage, stable tile bins, sprite atlases and hybrid lighting
 
-Date: 2026-12-01. Proposed Black Engine implementation contract and CPU reference results. Not a currently available engine API.
+## Which parts can I run?
+
+The December proposal covers more than the current CPU sprite path. Start with [sprite preparation](../docs/2d/pipeline.md), the [render queue](../engine/2d/render_queue2d.h) and the [reference rasterizer](../engine/2d/reference_raster2d.h). The [standalone test procedure](../docs/2d/foundation.md#run-the-standalone-tests) exercises the implemented subset. The vector and motion-graphics experiment matrix below describes proposed coverage. A passing sprite test cannot establish arbitrary path or GPU support.
+
+Date: 2026-12-01. Proposed Black Engine implementation contract and CPU reference results. The proposed combined API is broader than the implemented CPU modules.
 
 ## Sources and decision
 
@@ -47,3 +51,7 @@ Sprite normals and height maps use explicit coordinate basis, Y convention and t
 - Tilemap: negative coordinates, chunk seam, incremental edits and collision update; independently verify old and new chunks.
 
 Use proposed acceptance gates from 27-acceptance-and-documentation-design-2026-12-01.md; no new native GPU output claimed. Related D2, A2, CINE-32, CORE-13, LAB-7, PERF.
+
+## Reproduction
+
+Run the [frontier suite](experiments/frontier_reference_spikes.py) with seed 20261202 and compare its output with the [saved results](experiments/frontier_reference_results_2026-12-01.json). The [coverage registry](RESEARCH_COVERAGE_2026-12-01.md#reproduce-the-two-reference-suites) describes the two suites and their different seeds.

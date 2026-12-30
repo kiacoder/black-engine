@@ -6,7 +6,7 @@ The playable mountain scene has the approved baked preset and typed scene contro
 
 [Project Horizon cumulus guide](PROJECT_HORIZON_CUMULUS_SKY.md)
 
-## Current reconciliation — 2026-11-29
+## Historical checkpoint — 2026-11-29
 
 Modular provider contracts, depth-aware HDR fog and planetary cloud paths have advanced beyond the design-only historical stage below. Current Project Horizon includes optional analytic hemisphere lighting/specular and virtualized clipmap shadows; physical sky irradiance, filtered specular IBL, real scene reflections, bounded GI and production weather quality remain open. [Current status](CURRENT_STATUS.md) · [Demo evidence](PROJECT_HORIZON_FINDINGS.md). Scope charter remains authoritative.
 
@@ -18,7 +18,7 @@ Modular provider contracts, depth-aware HDR fog and planetary cloud paths have a
 
 **Now implemented/tested, but bounded:** H3.4 HDR sky/Sun, H3.5A attenuated surface Sun, H3.5B.1 opt-in local classic GGX aerial preview, and H3.6A.1 **sky-background-only** fog/cloud experimental first slice. **The user rejected the latest weather visuals**; no production cloud self-shadowing, all-material depth fog or complete environmental IBL is claimed.
 
-**Architecture decision for future features:** fog and clouds must be **independently replaceable, layered, multi-type** Scene modules with separate fog physics, cloud density and cloud lighting providers, HDR composition, capability tiers and validated fallback. This is accepted **design only**, not already implemented multi-provider runtime. See [modular-weather ADR](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md).
+**Weather providers.** The [registry](../engine/black_horizon_weather_environment.h) separates fog physics, cloud density and cloud lighting. The [architecture decision](BLACK_HORIZON_MODULAR_WEATHER_ARCHITECTURE.md) also calls for independent layers, capability tiers and validated fallback. Each combination needs its own evidence.
 
 **Current recommended phase order:** finalize architecture and feature/test contracts → production depth-aware fog and one genuine 3D cloud volume/lighting provider → multi-layer weather/shadows/wind/temporal quality → H4 filtered irradiance/GGX IBL and other Horizon One lighting scope. Historical roadmap milestones below retain original dates/acceptance meanings, not present CTest counts.
 

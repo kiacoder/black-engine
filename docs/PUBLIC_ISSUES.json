@@ -1828,11 +1828,11 @@
   ],
   "externalIssues": [
     {
-      "title": "Directional shadow bias and clipmap edge artifacts",
+      "title": "Directional shadow bias and clipmap edge artifacts (closed: verified repair)",
       "url": "https://github.com/kiacoder/black-engine/issues/7"
     },
     {
-      "title": "Terrain/vegetation rendering differences in Black-Mesh LOD paths",
+      "title": "Terrain/vegetation rendering differences in Black-Mesh LOD paths (closed: scoped investigation)",
       "url": "https://github.com/kiacoder/black-engine/issues/8"
     },
     {
@@ -1840,7 +1840,7 @@
       "url": "https://github.com/kiacoder/black-engine/issues/9"
     },
     {
-      "title": "Selection outline fragments across irregular rock surfaces",
+      "title": "Selection outline fragments across irregular rock surfaces (closed: verified repair)",
       "url": "https://github.com/kiacoder/black-engine/issues/10"
     }
   ]
