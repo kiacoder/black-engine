@@ -10,6 +10,8 @@ The compact workspace exposes a named hierarchical outliner, searchable content,
 
 The authored Horizon level now has 3,420 entities (3,492 with the existing player rig); these counts describe the source editor, not the earlier release’s 151 authored entities.
 
+Delayed editor commands now reject stale/foreign observations before mutation, including modal confirmations, recovery actions and portable asset imports. [Command provenance contract and tests](../docs/BLACK_ENGINE_EDITOR_COMMAND_PROVENANCE_2026-12-30.md).
+
 ## Project storage
 
 | Format | Purpose |

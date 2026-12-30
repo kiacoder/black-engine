@@ -1,5 +1,6 @@
 #pragma once
 #include "scene_editor_model.h"
+#include "scene_editor_command_provenance.h"
 #include "renderer.h"
 #include "scene_editor_resource.h"
 #include "scene_editor_overlay_win.h"
@@ -44,12 +45,30 @@ public:
     HWND Handle()const{return dialog_;}
     bool DocumentLoaded()const noexcept{return documentLoaded_;}
     bool HasUnsavedEdits()const noexcept{return projectDirty_||checkpoint_.Dirty(scene_,outliner_);}
+    // Capture on the UI owner thread, before a picker/dialog/callback can
+    // pump messages. A later command must revalidate before any mutation.
+    [[nodiscard]] EditorCommandObservationV1 ObserveCommand(EntityHandle target={})const noexcept{
+        return commandOwner_.Observe(scene_,CurrentCommandRevisions(target),target);
+    }
+    [[nodiscard]] bool AcceptCommand(const EditorCommandObservationV1& observed,EntityHandle target={})const noexcept{
+        return !DocumentBusy()&&!Dragging()&&
+            commandOwner_.Inspect(observed,scene_,CurrentCommandRevisions(target),target)==EditorCommandValidityV1::Current;
+    }
     bool ConfirmApplicationClose(HWND parent){
+        return ConfirmApplicationCloseWith([&]{
+            return MessageBoxW(parent,L"Save your scene edits before closing? Yes saves the current document (or opens Save As). No discards the edits; any existing recovery copy remains.",
+                L"Unsaved Black Engine scene",MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON1);
+        });
+    }
+    // Shared close-confirmation path; a caller-provided prompt may reenter the
+    // UI owner but must not destroy this controller while its stack is active.
+    template<class Prompt> bool ConfirmApplicationCloseWith(Prompt prompt){
         if(DocumentBusy()){Status(L"Project operation in progress. Wait for completion before closing.");return false;}
         EndViewportDrag(true);
         if(!HasUnsavedEdits())return true;
-        const int choice=MessageBoxW(parent,L"Save your scene edits before closing? Yes saves the current document (or opens Save As). No discards the edits; any existing recovery copy remains.",
-            L"Unsaved Black Engine scene",MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON1);
+        const auto observed=ObserveCommand();
+        const int choice=prompt();
+        if(!AcceptCommand(observed)){Status(L"Editor changed during confirmation. Close again to review current edits.");return false;}
         return choice==IDNO||(choice==IDYES&&Save(false));
     }
     bool SaveDocument(const std::filesystem::path& path){
@@ -62,7 +81,7 @@ public:
             auto published=std::make_shared<const std::string>(std::move(*bytes));
             if(savedProject){savedProject=document::project::OpenLazy(published);if(!savedProject)return false;}
             if(!document::SaveNewFile(absolute,*published))return false;
-            activeDocumentPath_.swap(absolute);activeDocumentBytes_=std::move(published);
+            activeDocumentPath_.swap(absolute);activeDocumentBytes_=std::move(published);++documentCommandRevision_;
             if(savedProject)project_.swap(savedProject);projectDirty_=false;
             checkpoint_.Mark(scene_,outliner_);RecoverySuperseded();return true;
         }catch(const std::bad_alloc&){return false;}
@@ -115,7 +134,7 @@ public:
         }
         if(!result.success){Status(L"Save refused: file changed, locked, unsupported, or unavailable. Edits retained.");return false;}
         const bool exact=CurrentRecoveryStamp()==result.stamp;
-        activeDocumentPath_.swap(result.path);activeDocumentBytes_=std::move(result.bytes);
+        activeDocumentPath_.swap(result.path);activeDocumentBytes_=std::move(result.bytes);++documentCommandRevision_;
         semanticStorage_=result.semantic;lastSemanticStats_=result.stats;
         if(exact){
             if(result.project)project_.swap(result.project);
@@ -181,7 +200,7 @@ public:
             auto published=std::make_shared<const std::string>(std::move(*bytes));
             if(savedProject){savedProject=document::project::OpenLazy(published);if(!savedProject)return false;}
             if(!document::SaveExistingFile(activeDocumentPath_,*activeDocumentBytes_,*published))return false;
-            activeDocumentBytes_=std::move(published);if(savedProject)project_.swap(savedProject);projectDirty_=false;checkpoint_.Mark(scene_,outliner_);RecoverySuperseded();return true;
+            activeDocumentBytes_=std::move(published);++documentCommandRevision_;if(savedProject)project_.swap(savedProject);projectDirty_=false;checkpoint_.Mark(scene_,outliner_);RecoverySuperseded();return true;
         }catch(const std::bad_alloc&){return false;}
     }
     // Load into an isolated CPU Scene; the UI still owns the current scene and
@@ -340,7 +359,9 @@ public:
     bool SaveSemanticProjectAs(){
         if(DocumentBusy()||Dragging())return false;
         if(!project_){Status(L"Enable a multi-scene project in Tools > Manage Project Scenes first.");return false;}
+        const auto observed=ObserveCommand();
         const auto path=document::ChooseFile(dialog_,true,true);if(!path)return false;
+        if(!AcceptCommand(observed)){Status(L"Editor changed during file selection. Retry Save As.");return false;}
         return QueueDocumentSave(*path,false,true);
     }
     const document::project::Manifest* ProjectManifest()const noexcept{return project_?&*project_:nullptr;}
@@ -404,6 +425,15 @@ public:
         }catch(const std::bad_alloc&){return false;}
     }
 
+    bool ImportObservedPortableAsset(EditorCommandObservationV1& observed,
+        const document::MeshOwner& mesh,std::wstring_view label,const math::Mat4& world){
+        if(!AcceptCommand(observed)){Status(L"Editor changed since the asset browser opened. Reopen it before importing.");return false;}
+        if(!ImportPortableAsset(mesh,label,world))return false;
+        // A successful repeatable import may advance its own observation,
+        // never across an editor/scene replacement.
+        observed=commandOwner_.SameOwnerAndScene(observed,scene_)?ObserveCommand():EditorCommandObservationV1{};
+        return true;
+    }
     bool ImportPortableAsset(const document::MeshOwner& mesh,std::wstring_view label,const math::Mat4& world){
         if(Dragging())return false;
         EntityHandle imported{};
@@ -1002,7 +1032,13 @@ private:
     document::EditCheckpoint checkpoint_;
     std::vector<std::wstring> sourcePaths_;
     bool documentLoaded_=false,embeddedCatalog_=false,projectDirty_=false,semanticStorage_=false;
-    std::uint64_t projectRevision_=0;
+    std::uint64_t projectRevision_=0,documentCommandRevision_=0;
+    EditorCommandOwnerV1 commandOwner_;
+    EditorCommandRevisionsV1 CurrentCommandRevisions(EntityHandle target)const noexcept{
+        // Selection/tool changes invalidate entity-specific commands. Scene-wide
+        // save/open/import requests do not depend on transient viewport focus.
+        return {outliner_.MetadataRevision(),projectRevision_,target?interactionRevision_:0,documentCommandRevision_};
+    }
     std::filesystem::path recoveryDirectory_;
     document::recovery::Slot recoverySlot_;
     document::recovery::Cadence recoveryCadence_;
@@ -1799,20 +1835,25 @@ private:
         filter_=value;Refresh();
     }
     void ShowTagMenu(){
-        if(!preferences_.objectTags||!dockParent_||Dragging())return;
+        if(!preferences_.objectTags||!dockParent_||Dragging()||DocumentBusy())return;
+        const EntityHandle target=selected_&&selectedHandles_.size()==1?selected_->handle:EntityHandle{};
+        const auto observed=ObserveCommand(target);
         HMENU menu=CreatePopupMenu();if(!menu)return;
         AppendMenuW(menu,MF_STRING|(selected_&&selectedHandles_.size()==1?MF_ENABLED:MF_GRAYED),1,L"Edit selected object's tags and icon...");
         AppendMenuW(menu,MF_STRING|(sortTags_?MF_CHECKED:MF_UNCHECKED),2,L"Sort siblings by tags");
         AppendMenuW(menu,MF_STRING|MF_GRAYED,3,L"Search matches names and tags");
         RECT anchor{};GetWindowRect(GetDlgItem(dialog_,IDC_EDITOR_TAGS),&anchor);
         const auto command=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_LEFTALIGN|TPM_TOPALIGN|TPM_NONOTIFY,anchor.left,anchor.bottom,0,dialog_,nullptr);DestroyMenu(menu);
+        if(!command)return;
+        if(!AcceptCommand(observed,target)){Status(L"Editor changed while the tag menu was open.");return;}
         if(command==2){sortTags_=!sortTags_;Refresh();return;}
-        if(command!=1||!selected_||selectedHandles_.size()!=1)return;
+        if(command!=1||!target||!selected_||selected_->handle!=target||selectedHandles_.size()!=1)return;
         try{
-            const auto handle=selected_->handle;auto data=outliner_.Tags(handle);
+            const auto handle=target;auto data=outliner_.Tags(handle);
             auto automatic=editor_icons::Icon::Cube;
             if(auto it=std::find(handles_.begin(),handles_.end(),handle);it!=handles_.end()&&std::size_t(it-handles_.begin())<paintedRows_.size())automatic=KindIcon(paintedRows_[std::size_t(it-handles_.begin())].kind);
             if(!object_tags::ShowTagDialog(instance_,dialog_,data,automatic))return;
+            if(!AcceptCommand(observed,handle)){Status(L"Object changed during tag editing; draft discarded.");return;}
             if(!SetObjectTags(handle,data)){Status(L"Invalid or stale tag metadata; object unchanged.");return;}
             Status(L"Object organization updated. Save As preserves tags and icons.");
         }catch(const std::bad_alloc&){Status(L"Tag metadata budget unavailable.");}
@@ -1996,7 +2037,9 @@ private:
     }
     bool SaveAsPortableProject(bool background=true){
         if(DocumentBusy()||Dragging())return false;
+        const auto observed=ObserveCommand();
         const auto path=document::ChooseFile(dialog_,true,true);if(!path)return false;
+        if(!AcceptCommand(observed)){Status(L"Editor changed during file selection. Retry Save As.");return false;}
         if(background)return document::IsProjectPath(*path)&&QueueDocumentSave(*path,false);
         const bool saved=document::IsProjectPath(*path)&&SaveDocument(*path);
         Status(saved?L"Saved portable project with embedded geometry and textures.":L"Portable project save refused: choose a new .beproject file; unsupported content or size limit.");
@@ -2005,7 +2048,9 @@ private:
     bool SaveAs(bool background=true){
         if(DocumentBusy()||Dragging())return false;
         try {
+            const auto observed=ObserveCommand();
             const auto path=document::ChooseFile(dialog_,true,embeddedCatalog_||document::IsProjectPath(activeDocumentPath_));if(!path)return false;
+            if(!AcceptCommand(observed)){Status(L"Editor changed during file selection. Retry Save As.");return false;}
             if(background)return QueueDocumentSave(*path,false);
             const bool saved=SaveDocument(*path);
             Status(saved?L"Saved new editor scene. Original assets untouched.":L"Save refused: choose a new .bescene name; assets or edits may be unsupported.");
@@ -2016,8 +2061,11 @@ private:
         if(DocumentBusy()){Status(L"Wait for the background project operation before opening another scene.");return;}
         if(Dragging())return;
         try {
+            const auto observed=ObserveCommand();
             const auto path=document::ChooseFile(dialog_,false);if(!path)return;
+            if(!AcceptCommand(observed)){Status(L"Editor changed during file selection. Retry Open.");return;}
             if(HasUnsavedEdits()&&MessageBoxW(dialog_,L"Open replaces the current preview and clears undo history. Unsaved edits are discarded. Continue?",L"Open editor scene",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+            if(!AcceptCommand(observed)){Status(L"Editor changed during confirmation. Retry Open.");return;}
             if(!QueueDocumentLoad(*path))Status(L"Open refused: project operation already running or incompatible scene.");
         }catch(const std::bad_alloc&){Status(L"Open budget unavailable.");}
     }
@@ -2146,7 +2194,7 @@ private:
             break;
         case WM_CLOSE:if(!self->dockParent_)self->Close();return TRUE;
         case WM_DESTROY:KillTimer(hwnd,kLoadTimer);KillTimer(hwnd,kSaveTimer);if(self->recoveryTimer_){KillTimer(hwnd,kRecoveryTimer);self->recoveryTimer_=false;}self->ClearAnnotations();if(IsWindow(self->dockTip_))DestroyWindow(self->dockTip_);self->dockTip_=nullptr;break;
-        case WM_NCDESTROY:self->dialog_=nullptr;SetWindowLongPtrW(hwnd,DWLP_USER,0);break;
+        case WM_NCDESTROY:++self->documentCommandRevision_;self->dialog_=nullptr;SetWindowLongPtrW(hwnd,DWLP_USER,0);break;
         }
         return FALSE;
     }

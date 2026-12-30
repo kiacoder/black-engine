@@ -1,4 +1,5 @@
 #include "apps/engine/scene_editor_gizmo.h"
+#include "apps/engine/scene_editor_command_provenance.h"
 #include "apps/engine/scene_editor_preferences.h"
 #include "apps/engine/scene_editor_recovery.h"
 #include "apps/engine/scene_editor_outliner_kind.h"
@@ -25,6 +26,66 @@ Pixel At(const GizmoFrame& f,Point3 p){
     auto r=ProjectWorld(f.view,f.projection,f.viewport,p);Check(bool(r),"project visible");return r->pixel;
 }
 int main(){
+    {
+        namespace app=black::app;
+        using V=app::EditorCommandValidityV1;
+        Scene scene;app::EditorOutlinerV1 tree;app::EntityEditHistoryV1 history;
+        auto mesh=std::make_shared<MeshData>();
+        mesh->vertices={{{-1,-1,0},{1,1,1}},{{1,-1,0},{1,1,1}},{{0,1,0},{1,1,1}}};
+        mesh->indices={0,1,2};
+        const auto entity=scene.Add({mesh}),other=scene.Add({mesh});
+        Check(entity&&other&&tree.Sync(scene),"provenance fixture");
+        auto revisions=[&](){return app::EditorCommandRevisionsV1{tree.MetadataRevision(),2,3,4};};
+        app::EditorCommandOwnerV1 first,second;
+        const auto observed=first.Observe(scene,revisions(),entity);
+        Check(first.Inspect(observed,scene,revisions(),entity)==V::Current,"current observation");
+        Check(second.Inspect(observed,scene,revisions(),entity)==V::Foreign,"same scene and revision foreign controller");
+        Check(first.Inspect({},scene,revisions(),entity)==V::Missing,"missing provenance rejected");
+        Check(first.Inspect(observed,scene,revisions(),other)==V::InvalidTarget,"wrong target rejected");
+        Check(first.Inspect(first.Observe(scene,revisions(),EntityHandle{999,1}),scene,revisions(),EntityHandle{999,1})==V::InvalidTarget,"dead target rejected");
+        for(unsigned i=0;i<4;++i){
+            auto changed=revisions();
+            if(i==0)++changed.metadata;else if(i==1)++changed.project;
+            else if(i==2)++changed.interaction;else ++changed.document;
+            Check(first.Inspect(observed,scene,changed,entity)==V::Stale,"each editor revision invalidates observation");
+        }
+        Scene copy=scene;
+        Check(copy.Revision()==scene.Revision()&&first.Inspect(observed,copy,revisions(),entity)==V::Stale,"same revision scene replacement rejected");
+        std::optional<app::EditorCommandOwnerV1> storage(std::in_place);
+        const auto old=storage->Observe(scene,revisions(),entity);
+        const auto* address=&*storage;
+        storage.reset();Check(old.OwnerExpired(),"destroyed owner token expires");
+        storage.emplace();Check(&*storage==address,"controller reconstructed in same storage");
+        Check(storage->Inspect(old,scene,revisions(),entity)==V::Expired,"storage reuse cannot adopt old command");
+        auto apply=[&](app::EditorCommandOwnerV1& owner,const app::EditorCommandObservationV1& command){
+            if(owner.Inspect(command,scene,revisions(),entity)!=V::Current)return false;
+            const auto before=app::ReadEntity(scene,entity);
+            if(!before)return false;
+            auto next=before->world;next.at(3,0)+=1;
+            if(!scene.UpdateTransform(entity,next))return false;
+            const auto after=app::ReadEntity(scene,entity);
+            return after&&history.CommitGroup(scene.IdentityV1(),std::span{&*before,1},std::span{&*after,1});
+        };
+        const auto base=scene.Revision();
+        Check(!apply(second,observed)&&!apply(first,{})&&!apply(*storage,old),"foreign missing expired commands rejected");
+        Check(scene.Revision()==base&&!history.CanUndo()&&!history.CanRedo(),"rejection leaves world and history unchanged");
+        // Simulate a nested modal message pump modifying metadata after the
+        // initial validation and before its affirmative result is processed.
+        Check(first.Inspect(observed,scene,revisions(),entity)==V::Current,"before modal confirmation");
+        Check(tree.Rename(scene,entity,L"Reentrant rename"),"nested message mutates metadata");
+        const auto afterPrompt=scene.Revision();
+        Check(!apply(first,observed)&&scene.Revision()==afterPrompt&&!history.CanUndo(),"stale affirmative prompt cannot mutate or add history");
+        const auto fresh=first.Observe(scene,revisions(),entity);
+        Check(apply(first,fresh)&&history.CanUndo(),"fresh observed edit records one undo");
+        const auto afterEdit=scene.Revision();
+        Check(!apply(first,fresh)&&scene.Revision()==afterEdit&&history.CanUndo()&&!history.CanRedo(),"stale replay leaves history unchanged");
+        Check(first.SameOwnerAndScene(fresh,scene)&&!second.SameOwnerAndScene(fresh,scene)&&!first.SameOwnerAndScene(fresh,copy),"only same owner and scene can refresh own completed command");
+        const auto priorRemoval=first.Observe(scene,revisions(),entity);
+        Check(scene.Remove(entity),"remove observed entity");
+        const auto replacement=scene.Add({mesh});
+        Check(replacement&&replacement.index==entity.index&&replacement.generation!=entity.generation,"entity slot reused with new generation");
+        Check(first.Inspect(priorRemoval,scene,revisions(),replacement)==V::Stale,"old command cannot target reused slot");
+    }
     {
         namespace ed=black::app::document;namespace pp=ed::portable;
         Scene src;black::app::EditorOutlinerV1 tree;ed::SourceCatalog catalog;

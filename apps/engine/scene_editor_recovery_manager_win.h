@@ -4,6 +4,7 @@
 namespace black::app {
 class RecoveryManager {
     SceneEditorWindow& editor_;
+    EditorCommandObservationV1 observed_;
     std::vector<document::recovery::Snapshot> rows_;
     bool modal_=true;
     const document::recovery::Snapshot* Selected(HWND h)const{
@@ -16,6 +17,7 @@ class RecoveryManager {
         EnableWindow(GetDlgItem(h,IDC_RECOVERY_DELETE),row&&row->path!=editor_.RecoveryPath());
     }
     void Refresh(HWND h){
+        observed_=editor_.ObserveCommand();
         rows_.clear();SendDlgItemMessageW(h,IDC_RECOVERY_LIST,LB_RESETCONTENT,0,0);
         const auto list=document::recovery::List(editor_.RecoveryDirectory());
         if(list)rows_=*list;
@@ -32,18 +34,19 @@ class RecoveryManager {
         Selection(h);
     }
 public:
-    explicit RecoveryManager(SceneEditorWindow& editor,bool modal=true):editor_(editor),modal_(modal){}
+    explicit RecoveryManager(SceneEditorWindow& editor,bool modal=true):editor_(editor),observed_(editor.ObserveCommand()),modal_(modal){}
     static INT_PTR CALLBACK Proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
         auto* self=reinterpret_cast<RecoveryManager*>(GetWindowLongPtrW(hwnd,DWLP_USER));
         if(msg==WM_INITDIALOG){
             self=reinterpret_cast<RecoveryManager*>(lp);SetWindowLongPtrW(hwnd,DWLP_USER,reinterpret_cast<LONG_PTR>(self));
-            if(!self)return FALSE;try{self->Refresh(hwnd);}catch(const std::bad_alloc&){return FALSE;}return TRUE;
+            if(!self||self->observed_.OwnerExpired())return FALSE;try{self->Refresh(hwnd);}catch(const std::bad_alloc&){return FALSE;}return TRUE;
         }
         if(!self)return FALSE;
         if(msg==WM_CLOSE||(msg==WM_COMMAND&&LOWORD(wp)==IDCANCEL)){
             if(self->modal_)EndDialog(hwnd,0);else DestroyWindow(hwnd);return TRUE;
         }
         if(msg!=WM_COMMAND)return FALSE;
+        if(self->observed_.OwnerExpired())return TRUE;
         try{
             const auto command=LOWORD(wp);
             if(command==IDC_RECOVERY_LIST&&HIWORD(wp)==LBN_SELCHANGE){self->Selection(hwnd);return TRUE;}
@@ -53,16 +56,37 @@ public:
             }
             if(command==IDC_RECOVERY_OPEN||(command==IDC_RECOVERY_LIST&&HIWORD(wp)==LBN_DBLCLK)){
                 const auto* row=self->Selected(hwnd);if(!row)return TRUE;
+                if(!self->editor_.AcceptCommand(self->observed_)){
+                    self->Refresh(hwnd);SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Editor changed. Review the refreshed recovery list and retry.");return TRUE;
+                }
+                // Copy the path; a nested dialog may refresh/reallocate rows_.
+                const auto path=row->path,folder=self->editor_.RecoveryDirectory();
+                const auto observed=self->observed_;
                 if(self->editor_.HasUnsavedEdits()&&MessageBoxW(hwnd,L"Recovering replaces the live editor scene. Save current edits first or continue and discard them?",L"Recover snapshot",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return TRUE;
-                if(self->editor_.QueueDocumentLoad(row->path,true)){if(self->modal_)EndDialog(hwnd,1);else DestroyWindow(hwnd);return TRUE;}
+                if(!IsWindow(hwnd)||observed.OwnerExpired())return TRUE;
+                const auto* currentRow=self->Selected(hwnd);
+                if(!currentRow||currentRow->path!=path||!self->editor_.AcceptCommand(observed)||self->editor_.RecoveryDirectory()!=folder){
+                    self->Refresh(hwnd);SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Editor or selection changed during confirmation. Recovery cancelled.");return TRUE;
+                }
+                if(self->editor_.QueueDocumentLoad(path,true)){if(self->modal_)EndDialog(hwnd,1);else DestroyWindow(hwnd);return TRUE;}
                 SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Recovery refused: missing, invalid or damaged snapshot. Current scene preserved.");return TRUE;
             }
             if(command==IDC_RECOVERY_DELETE){
                 const auto* row=self->Selected(hwnd);if(!row||row->path==self->editor_.RecoveryPath())return TRUE;
-                const auto expected=document::recovery::ReadManaged(self->editor_.RecoveryDirectory(),row->path);
+                if(!self->editor_.AcceptCommand(self->observed_)){
+                    self->Refresh(hwnd);SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Editor changed. Review the refreshed recovery list and retry.");return TRUE;
+                }
+                const auto path=row->path,folder=self->editor_.RecoveryDirectory();
+                const auto observed=self->observed_;
+                const auto expected=document::recovery::ReadManaged(folder,path);
                 if(!expected){SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Snapshot unavailable; cannot safely confirm deletion.");return TRUE;}
                 if(MessageBoxW(hwnd,L"Delete this recovery snapshot? This cannot be undone.",L"Delete recovery snapshot",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return TRUE;
-                if(document::recovery::DeleteExpected(self->editor_.RecoveryDirectory(),row->path,*expected))self->Refresh(hwnd);
+                if(!IsWindow(hwnd)||observed.OwnerExpired())return TRUE;
+                const auto* currentRow=self->Selected(hwnd);
+                if(!currentRow||currentRow->path!=path||!self->editor_.AcceptCommand(observed)||self->editor_.RecoveryDirectory()!=folder||path==self->editor_.RecoveryPath()){
+                    self->Refresh(hwnd);SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Editor or selection changed during confirmation. Snapshot not deleted.");return TRUE;
+                }
+                if(document::recovery::DeleteExpected(folder,path,*expected))self->Refresh(hwnd);
                 else SetDlgItemTextW(hwnd,IDC_RECOVERY_STATUS,L"Snapshot changed or is locked; not deleted.");
                 return TRUE;
             }

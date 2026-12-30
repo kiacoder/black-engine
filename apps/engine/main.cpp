@@ -1367,8 +1367,10 @@ LRESULT CALLBACK WorkspaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(command==kProjectManager){if(gEditor&&!gEditor->Dragging())black::app::OpenProjectManager(hwnd,*gEditor);return 0;}
             if(command==kProjectAssetBrowser||command==kCurrentProjectAssets){
                 if(!gEditor||gEditor->Dragging())return 0;
-                black::app::ProjectAssetBrowser::ImportAction action=[](const auto& mesh,std::wstring_view label){
-                    if(!gEditor||!mesh||mesh->vertices.empty())return false;
+                auto makeAction=[]()->black::app::ProjectAssetBrowser::ImportAction{
+                    auto observed=gEditor->ObserveCommand();
+                    return [observed](const auto& mesh,std::wstring_view label) mutable {
+                    if(!gEditor||!gEditor->AcceptCommand(observed)||!mesh||mesh->vertices.empty())return false;
                     // Place the actual geometry's center in front of the camera,
                     // including meshes authored with a far-away local origin.
                     std::array<double,3> lo{},hi{};for(int a=0;a<3;++a)lo[a]=hi[a]=mesh->vertices.front().position[a];
@@ -1378,13 +1380,14 @@ LRESULT CALLBACK WorkspaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
                     const auto f=gCamera.Forward();auto world=black::math::Identity();
                     const std::array<double,3> eye{gCamera.position.x,gCamera.position.y,gCamera.position.z},forward{f.x,f.y,f.z};
                     for(int a=0;a<3;++a)world.at(3,a)=static_cast<float>(eye[a]+distance*forward[a]-(lo[a]+hi[a])*.5);
-                    return gEditor->ImportPortableAsset(mesh,label,world);
+                    return gEditor->ImportObservedPortableAsset(observed,mesh,label,world);
+                    };
                 };
                 if(command==kCurrentProjectAssets){
                     auto snapshot=gEditor->AssetProjectSnapshot();
-                    if(snapshot)black::app::OpenCurrentProjectAssetBrowser(hwnd,std::move(*snapshot),gEditor->ActiveSceneId(),std::move(action));
+                    if(snapshot)black::app::OpenCurrentProjectAssetBrowser(hwnd,std::move(*snapshot),gEditor->ActiveSceneId(),makeAction());
                     else MessageBoxW(hwnd,L"Current snapshot unavailable; check project size and unsupported content.",L"Black Engine",MB_OK|MB_ICONWARNING);
-                }else black::app::OpenProjectAssetBrowser(hwnd,std::move(action));
+                }else black::app::OpenProjectAssetBrowser(hwnd,makeAction());
                 return 0;
             }
             if(command==kWorkspaceViewMenu){ShowViewportMenu(hwnd);return 0;}
@@ -2005,7 +2008,8 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
                 Scene target;bool targetDirty=false;app::SceneEditorWindow destination(instance,nullptr,target,targetDirty);
                 if(!destination.Open(false))return 174;
                 auto world=math::Identity();world.at(3,0)=5;
-                app::ProjectAssetBrowser importer(cacheFile.path,false,[&](const auto& mesh,std::wstring_view label){return destination.ImportPortableAsset(mesh,label,world);});
+                auto observed=destination.ObserveCommand();
+                app::ProjectAssetBrowser importer(cacheFile.path,false,[&](const auto& mesh,std::wstring_view label){return destination.ImportObservedPortableAsset(observed,mesh,label,world);});
                 const HWND dialog=CreateDialogParamW(instance,MAKEINTRESOURCEW(IDD_PROJECT_ASSET_BROWSER),nullptr,&app::ProjectAssetBrowser::Proc,reinterpret_cast<LPARAM>(&importer));
                 if(!dialog)return 174;
                 SetDlgItemTextW(dialog,IDC_PROJECT_ASSET_SEARCH,L"BLUE TOOLBOX");
@@ -2013,9 +2017,19 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
                 SendMessageW(dialog,WM_COMMAND,MAKEWPARAM(IDC_PROJECT_ASSET_LOAD,BN_CLICKED),0);
                 if(!IsWindowEnabled(GetDlgItem(dialog,IDC_PROJECT_ASSET_IMPORT))){DestroyWindow(dialog);return 174;}
                 SendMessageW(dialog,WM_COMMAND,MAKEWPARAM(IDC_PROJECT_ASSET_IMPORT,BN_CLICKED),0);
-                if(target.Size()!=1||!targetDirty||!destination.HasUnsavedEdits()||target.Enumerate()[0].instance.mesh->vertices[0].position[0]!=1.f){DestroyWindow(dialog);return 174;}
-                DestroyWindow(dialog);
+                if(target.Size()!=1||!targetDirty||!destination.HasUnsavedEdits()||target.Enumerate()[0].instance.mesh->vertices[0].position[0]!=1.f||
+                   !destination.AcceptCommand(observed)){DestroyWindow(dialog);return 174;}
                 const auto initial=target.Enumerate()[0].handle;
+                auto perturbed=world;perturbed.at(3,0)+=1;
+                if(!target.UpdateTransform(initial,perturbed)||!target.UpdateTransform(initial,world)){
+                    DestroyWindow(dialog);return 174;
+                }
+                const auto beforeStale=target.Revision();
+                SendMessageW(dialog,WM_COMMAND,MAKEWPARAM(IDC_PROJECT_ASSET_IMPORT,BN_CLICKED),0);
+                if(target.Size()!=1||target.Revision()!=beforeStale||destination.AcceptCommand(observed)||!destination.HistoryAvailable(true)){
+                    DestroyWindow(dialog);return 174;
+                }
+                DestroyWindow(dialog);
                 SendMessageW(destination.Handle(),WM_COMMAND,MAKEWPARAM(IDC_EDITOR_UNDO_ENTITY,BN_CLICKED),0);
                 if(target.Size()!=0)return 174;
                 SendMessageW(destination.Handle(),WM_COMMAND,MAKEWPARAM(IDC_EDITOR_REDO_ENTITY,BN_CLICKED),0);
@@ -2089,6 +2103,14 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
         Scene managed;EntityHandle a,b;if(!MakeEditorFixture(managed,a,b))return manifestFail(__LINE__);
         bool dirty=false;app::SceneEditorWindow editor(instance,nullptr,managed,dirty);
         if(!editor.Open(false))return manifestFail(__LINE__);
+        {
+            app::SceneEditorWindow foreign(instance,nullptr,managed,dirty);
+            const auto prior=managed.Revision();
+            auto foreignObservation=foreign.ObserveCommand();app::EditorCommandObservationV1 missingObservation;
+            if(editor.ImportObservedPortableAsset(foreignObservation,managed.GetMesh(a),L"Foreign import",math::Identity())||
+               editor.ImportObservedPortableAsset(missingObservation,managed.GetMesh(a),L"Missing observation",math::Identity())||
+               managed.Revision()!=prior||editor.HistoryAvailable(true))return manifestFail(__LINE__);
+        }
         app::ProjectManagerDialog manager(editor,false);
         auto openManager=[&](){return CreateDialogParamW(instance,MAKEINTRESOURCEW(IDD_PROJECT_MANAGER),nullptr,&app::ProjectManagerDialog::Proc,reinterpret_cast<LPARAM>(&manager));};
         HWND panel=openManager();
@@ -2117,8 +2139,28 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
             return manifestFail(__LINE__);
         panel=openManager();if(!panel)return manifestFail(__LINE__);
         auto world=math::Identity();world.at(3,0)=4;
+        auto opened=editor.ObserveCommand();
         if(!editor.ImportPortableAsset(baseMesh,L"Second scene prop",world)){DestroyWindow(panel);return manifestFail(__LINE__);}
+        const auto prior=managed.Revision();
+        if(editor.ImportObservedPortableAsset(opened,baseMesh,L"Stale repeated import",world)||managed.Size()!=1||
+           managed.Revision()!=prior||!editor.HistoryAvailable(true)){DestroyWindow(panel);return manifestFail(__LINE__);}
+        // Exercise the same native close-confirmation path with a reentrant
+        // change whose visible content is restored, but revision has advanced.
+        bool nested=false;
+        if(editor.ConfirmApplicationCloseWith([&]{
+            nested=editor.SetProjectName(L"Temporary reentrant name")&&editor.SetProjectName(L"Native scene project");
+            return IDNO;
+        })||!nested||managed.Revision()!=prior||!editor.HistoryAvailable(true)){
+            DestroyWindow(panel);return manifestFail(__LINE__);
+        }
+        if(!editor.ConfirmApplicationCloseWith([]{return IDNO;})){DestroyWindow(panel);return manifestFail(__LINE__);}
+        // The modeless project's row observation predates the import/prompt.
+        // First click refreshes; a fresh second click applies the operation.
         button(IDC_PROJECT_SET_STARTUP);
+        if(editor.ProjectManifest()->startup!=1||managed.Revision()!=prior){DestroyWindow(panel);return manifestFail(__LINE__);}
+        button(IDC_PROJECT_SET_STARTUP);
+        if(editor.ProjectManifest()->startup!=2){DestroyWindow(panel);return manifestFail(__LINE__);}
+        log<<"EDITOR_COMMAND_PROVENANCE PASS foreign, missing, stale import and reentrant close/manager commands\n"<<std::flush;
         select(0);button(IDC_PROJECT_OPEN_SCENE);
         if(IsWindow(panel)||!editor.LoadPending()||managed.Size()!=1||editor.ActiveSceneId()!=2||
            waitLoad(editor)!=std::optional{true}||managed.Size()!=2||editor.ActiveSceneId()!=1||
