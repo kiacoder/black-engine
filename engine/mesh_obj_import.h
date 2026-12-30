@@ -53,10 +53,13 @@ struct ObjImportResult {
 // triangulated deterministically (convex fan or simple concave ear clipping);
 // malformed/self-intersecting projections are rejected. Positive and
 // relative negative indices are accepted. Authored normals are preserved;
-// when all are absent, normals are generated from area-weighted polygons.
+// faces without normals use area-weighted generated polygon normals.
 // Default/off/0 smoothing is flat; on aliases group 1. Named groups share
-// normals by source position across UV seams. Mixed authored/missing streams
-// are rejected. The common v x y z r g b extension is preserved as vertex
+// generated normals by source position across UV seams, independently of
+// authored-normal faces. Separate faces may omit UVs (unused default entries
+// complete the stream when other faces supply UVs); mapped materials require
+// UVs on every face using them. Mixed references within one face are rejected.
+// The common v x y z r g b extension is preserved as vertex
 // RGB in [0,1] (uncolored vertices are white); optional polygon v w is not
 // applied as a transform. Named objects/groups are returned as face spans.
 // Material names map deterministically to per-triangle IDs in first-use order.

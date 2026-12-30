@@ -4,9 +4,9 @@ Snapshot: **30 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 176 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 48 published verified.
+**228 registered**: 174 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 1 disputed/historical, 50 published verified.
 
-Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 have new local verification: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md).
+Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are locally verified pending hosted checks: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md).
 
 Scoped core promotion: BE-006, A5-F-32 and A5-F-33. 30 December 2026: scoped hosted qualification: 437d219 Windows 89/89 (math, LOD transition and recursive, skin smoke all passed); later 80ed817 GCC/Clang 75/75 and 30/30 on unchanged relevant source. Original Linux cancellation is retained (7/8 workflows), not converted to a pass. These three scoped fixes have qualifying evidence.
 
@@ -65,7 +65,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A3-PNG-01 | medium | open | enhancement | PNG decoder performance and validation ordering |
 | A3-STEP-01 | medium | fixed | bug | FixedStep2D throws exceptions — inconsistent with the engine's noexcept policy |
 | A4-F-08 | medium | open | bug | Bone keys are removed by exact double equality |
-| A5-F-29 | medium | open | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
+| A5-F-29 | medium | local-verified | bug | OBJ importer rejects valid files whose faces differ in normal or UV presence |
 | A5-F-31 | medium | open | enhancement | OBJ importer runs at about 12 MB/s |
 | A5-F-32 | medium | fixed | enhancement | CPU skinning recomputes palette cofactors for every vertex |
 | A5-F-33 | medium | fixed | enhancement | LOD transition copies both meshes four times per call |
@@ -83,7 +83,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A8-CPU-ANIM-01 | medium | open | enhancement | Animation ticks resample poses and allocate repeatedly, especially during fades and wraps |
 | A8-CPU-FALLBACK-01 | medium | open | enhancement | Pinned fallback validation allocates a source-triangle-sized seen array |
 | A8-CPU-LRU-01 | medium | open | enhancement | Page residency eviction and pending enumeration use repeated linear scans |
-| A9-DEEP-010 | medium | open | bug | QueuePrefetch overwrites demand serials for neighboring pages |
+| A9-DEEP-010 | medium | local-verified | bug | QueuePrefetch overwrites demand serials for neighboring pages |
 | A9-DEEP-030 | medium | open | enhancement | Environment inventory lists 123 variables, most without a typed contract |
 | A9-DEEP-035 | medium | open | review | Worker runtime path policy review |
 | BE-006 | medium | fixed | bug | PerspectiveFovRH silently returns zero matrix on invalid input |
@@ -124,7 +124,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
-| A7-DOCS-01 | high | local-verified | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
+| A7-DOCS-01 | high | fixed | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
 | A7-DOCS-02 | medium | open | bug | 60 Orphaned Markdown Documents (Zero Inbound Links Anywhere), Including the Entire 22-File docs/2d/ Subtree |
 | A7-DOCS-04 | medium | open | bug | 32 Dead Backticked Source & Generated Header Paths Across Architecture & Handoff Docs |
 | A8-DOC-BACKLOG-01 | medium | open | enhancement | Navigation calls a self-described historical subsystem backlog the active backend backlog |
@@ -227,7 +227,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | ID | Severity | Status | Kind | Public summary |
 | --- | --- | --- | --- | --- |
 | A7-REPO-01 | critical | open | bug | Third-party research PDF and slide redistribution rights need documented review |
-| A7-REPO-02 | high | local-verified | bug | Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes |
+| A7-REPO-02 | high | fixed | bug | Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes |
 | A7-REPO-03 | high | open | enhancement | Review remaining tracked shader and vendor payloads against storage policy |
 | A7-ARCH-03 | medium | open | enhancement | Monolithic 1,403-Line CMakeLists.txt (532 Targets/Tests) Lacks Precompiled Headers, CMakePresets.json & CONFIGURE_DEPENDS |
 | A7-ARCH-04 | medium | open | enhancement | 429 Flat Python Scripts in tools/ (Versioned v8..v11, v54, v57 One-Offs) Without a Package or Linter Gate |

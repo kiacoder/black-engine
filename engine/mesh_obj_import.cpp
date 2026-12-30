@@ -1009,7 +1009,10 @@ ObjImportResult ImportObjMesh(
     std::vector<MeshTexcoord> sourceTexcoords;
     std::vector<MeshNormal> vertexNormals;
     std::vector<MeshTexcoord> vertexTexcoords;
+    // Lazily aligned only once a generated normal is needed; authored-only
+    // meshes retain the previous memory footprint for normal indices.
     std::vector<std::size_t> vertexGeneratedNormalIds;
+    constexpr auto authoredNormalId=(std::numeric_limits<std::size_t>::max)();
     std::vector<NormalContribution> normalSums;
     std::map<std::pair<std::uint32_t,std::uint32_t>,std::size_t> smoothSums;
     std::map<std::string,std::uint32_t> smoothingGroups;
@@ -1018,15 +1021,13 @@ ObjImportResult ImportObjMesh(
         std::tuple<std::uint32_t, std::int64_t, std::int64_t, std::int64_t>,
         std::uint32_t> vertexMap;
     std::map<std::string, std::uint32_t> materials;
+    std::vector<bool> materialMissingTexcoords;
     MaterialDefinitions definitions;
     std::filesystem::path root;
     std::size_t libraryCount = 0;
     std::size_t polygonChecks = kMaxPolygonChecks;
     std::string currentMaterial; // Empty is reserved for faces before usemtl.
-    bool sawNormal = false;
-    bool missingNormal = false;
     bool sawTexcoord = false;
-    bool missingTexcoord = false;
 
     std::string line, segment;
     std::uint32_t lineNumber = 0u, physicalLineNumber = 0u;
@@ -1315,18 +1316,19 @@ ObjImportResult ImportObjMesh(
                 return result;
             }
 
+            const bool faceHasNormal=face.front().hasNormal;
+            const bool faceHasTexcoord=face.front().hasTexcoord;
+            // Each polygon must use one reference format. Separate polygons
+            // may omit attributes without discarding authored values elsewhere.
             for (const auto& ref : face) {
-                sawNormal |= ref.hasNormal;
-                missingNormal |= !ref.hasNormal;
-                sawTexcoord |= ref.hasTexcoord;
-                missingTexcoord |= !ref.hasTexcoord;
+                if (ref.hasNormal!=faceHasNormal || ref.hasTexcoord!=faceHasTexcoord) {
+                    result.error = ObjImportError::inconsistentAttributes;
+                    result.line = lineNumber;
+                    error = "ImportObjMesh: one face mixes present/missing normal or UV streams";
+                    return result;
+                }
             }
-            if ((sawNormal && missingNormal) || (sawTexcoord && missingTexcoord)) {
-                result.error = ObjImportError::inconsistentAttributes;
-                result.line = lineNumber;
-                error = "ImportObjMesh: face corners mix present/missing normal or UV streams";
-                return result;
-            }
+            sawTexcoord |= faceHasTexcoord;
 
             auto materialIt = materials.find(currentMaterial);
             if (materialIt == materials.end()) {
@@ -1339,16 +1341,18 @@ ObjImportResult ImportObjMesh(
                 materialIt = materials.emplace(
                     currentMaterial,
                     static_cast<std::uint32_t>(materials.size())).first;
+                materialMissingTexcoords.push_back(false);
             }
+            if (!faceHasTexcoord) materialMissingTexcoords[materialIt->second]=true;
 
             auto addNormalSum = [&]() {
                 normalSums.emplace_back();
                 return normalSums.size()-1u;
             };
-            const auto hardSum = !sawNormal && !smoothingGroup ? addNormalSum() : 0u;
+            const auto hardSum = !faceHasNormal && !smoothingGroup ? addNormalSum() : 0u;
             // Distinguish authored vn, each hard polygon, and smoothing groups
             // while letting UV indices continue to split vertices independently.
-            const auto normalDomain = sawNormal ? std::int64_t{0} :
+            const auto normalDomain = faceHasNormal ? std::int64_t{0} :
                 smoothingGroup ? static_cast<std::int64_t>(smoothingGroup) :
                                  -static_cast<std::int64_t>(lineNumber);
             std::vector<std::uint32_t> faceVertices;
@@ -1404,9 +1408,14 @@ ObjImportResult ImportObjMesh(
                         static_cast<std::uint32_t>(
                             candidate.vertices.size());
                     candidate.vertices.push_back(vertex);
-                    if (sawNormal) {
+                    if (faceHasNormal) {
                         vertexNormals.push_back(sourceNormals[normalIndex]);
+                        if (!vertexGeneratedNormalIds.empty())
+                            vertexGeneratedNormalIds.push_back(authoredNormalId);
                     } else {
+                        vertexNormals.push_back(MeshNormal{});
+                        if (vertexGeneratedNormalIds.empty() && newIndex)
+                            vertexGeneratedNormalIds.resize(newIndex,authoredNormalId);
                         auto sum = hardSum;
                         if (smoothingGroup) {
                             auto [found, inserted] = smoothSums.try_emplace(
@@ -1435,7 +1444,7 @@ ObjImportResult ImportObjMesh(
                 error = std::string("ImportObjMesh: ") + polygonError;
                 return result;
             }
-            if (!sawNormal) {
+            if (!faceHasNormal) {
                 if (smoothingGroup) {
                     // One polygon contribution per source corner, independent
                     // of triangulation diagonals or texture-coordinate seams.
@@ -1464,13 +1473,10 @@ ObjImportResult ImportObjMesh(
             error = "ImportObjMesh: OBJ contains no indexed triangle geometry";
             return result;
         }
-        if (sawNormal) {
-            candidate.normals = std::move(vertexNormals);
-        } else {
-            candidate.normals.reserve(vertexGeneratedNormalIds.size());
-            for (const auto i : vertexGeneratedNormalIds)
-                candidate.normals.push_back(normalSums[i].Unit());
-        }
+        for (std::size_t i=0;i<vertexGeneratedNormalIds.size();++i)
+            if (vertexGeneratedNormalIds[i]!=authoredNormalId)
+                vertexNormals[i]=normalSums[vertexGeneratedNormalIds[i]].Unit();
+        candidate.normals=std::move(vertexNormals);
         if (sawTexcoord) candidate.texcoords0 = std::move(vertexTexcoords);
 
         std::vector<ObjMaterialSlotV1> slots(materials.size());
@@ -1492,10 +1498,10 @@ ObjImportResult ImportObjMesh(
             auto& mtl = definition->second;
             const bool usesMaps = std::any_of(mtl.maps.begin(),mtl.maps.end(),
                 [](const MtlTexture& map) { return !map.filename.empty(); });
-            if (usesMaps && (!sawTexcoord || !ResolveMtlUv(mtl,transforms[id],error) || !LoadMtlMaps(root,mtl,decodedBudget,error))) {
+            if (usesMaps && (materialMissingTexcoords[id] || !ResolveMtlUv(mtl,transforms[id],error) || !LoadMtlMaps(root,mtl,decodedBudget,error))) {
                 result.error = ObjImportError::unsupportedMaterial;
                 result.line = lineNumber;
-                if (!sawTexcoord) error = "MTL maps require a complete OBJ UV stream";
+                if (materialMissingTexcoords[id]) error = "MTL maps require UVs on every face using that material";
                 return result;
             }
             textured |= usesMaps;

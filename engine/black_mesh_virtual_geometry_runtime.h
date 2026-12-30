@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -151,6 +152,11 @@ public:
     }
     std::uint64_t RefinementPrefetchRequestCount() const noexcept {
         return refinementPrefetchRequestCount_;
+    }
+    // Owner-thread diagnostic of recorded demand; nullopt for invalid pages.
+    [[nodiscard]] std::optional<std::uint64_t> PageDemandSerialV1(std::uint32_t pageId)const noexcept {
+        if(!initialized_||pageId>=demandSerial_.size())return std::nullopt;
+        return demandSerial_[pageId];
     }
     std::uint32_t TemporalWarmResidentPages() const noexcept;
     const std::string& LastError() const noexcept { return lastError_; }

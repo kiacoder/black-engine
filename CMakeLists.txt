@@ -397,6 +397,8 @@ add_executable(scene_tests tests/scene_tests.cpp)
     set_tests_properties(black_mesh_asset PROPERTIES ENVIRONMENT "BLACK_ENGINE_ASSET_GPU_BACKEND=d3d12")
     add_test(NAME black_mesh_asset_vulkan COMMAND black_mesh_asset_tests)
     set_tests_properties(black_mesh_asset_vulkan PROPERTIES ENVIRONMENT "BLACK_ENGINE_ASSET_GPU_BACKEND=vulkan")
+    add_test(NAME black_mesh_asset_warp COMMAND black_mesh_asset_tests)
+    set_tests_properties(black_mesh_asset_warp PROPERTIES ENVIRONMENT "BLACK_ENGINE_ASSET_GPU_BACKEND=warp")
     add_executable(
         black_mesh_page_residency_tests
         tests/black_mesh_page_residency_tests.cpp

@@ -96,15 +96,18 @@ BlackMeshVirtualGeometryRuntime::RequestPage(
     if (!initialized_ || pageId >= layout_.pages.size())
         return RequestResult::invalidPage;
 
+    // Older explicit observations or speculative neighbors must never demote
+    // pending demand (or rewind the CPU/GPU touch serial).
+    const auto priority=(std::max)(demandSerial_[pageId],frameSerial);
+    demandSerial_[pageId]=priority;
     if (gpu_.IsPageResident(pageId)) {
-        gpu_.TouchPage(pageId, frameSerial);
-        (void)cpu_.RequestPage(pageId, frameSerial);
+        gpu_.TouchPage(pageId, priority);
+        (void)cpu_.RequestPage(pageId, priority);
         return RequestResult::ready;
     }
 
     QueueGpuWanted(pageId);
-    demandSerial_[pageId] = frameSerial;
-    const auto cpuResult = cpu_.RequestPage(pageId, frameSerial);
+    const auto cpuResult = cpu_.RequestPage(pageId, priority);
     if (prefetch)
         QueuePrefetch(pageId, frameSerial);
 
@@ -230,7 +233,7 @@ bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
         QueueGpuWanted(pageId);
         demandSerial_[pageId] =
             (std::max)(demandSerial_[pageId], priority);
-        const auto requested = cpu_.RequestPage(pageId, priority);
+        const auto requested = cpu_.RequestPage(pageId, demandSerial_[pageId]);
         if (requested == BlackMeshStreamingRuntime::RequestResult::failed ||
             requested == BlackMeshStreamingRuntime::RequestResult::invalidPage) {
             ++failureCount_;
@@ -247,15 +250,18 @@ void BlackMeshVirtualGeometryRuntime::QueuePrefetch(
     if (!initialized_ || options_.prefetchRadiusPages == 0u) return;
     const std::uint32_t radius = options_.prefetchRadiusPages;
     const std::uint32_t first = pageId > radius ? pageId - radius : 0u;
-    const std::uint32_t last = (std::min)(
-        static_cast<std::uint32_t>(layout_.pages.size() - 1u),
-        pageId + radius);
-    for (std::uint32_t page = first; page <= last; ++page) {
-        if (page == pageId || layout_.pages[page].pinned) continue;
+    const auto lastPage=static_cast<std::uint32_t>(layout_.pages.size()-1u);
+    const auto last=pageId+(std::min)(radius,lastPage-pageId);
+    const auto priority=frameSerial>0u?frameSerial-1u:0u;
+    for (std::uint64_t cursor=first;cursor<=last;++cursor) {
+        const auto page=static_cast<std::uint32_t>(cursor);
+        if (page==pageId || layout_.pages[page].pinned ||
+            std::binary_search(activePages_.begin(),activePages_.end(),page) ||
+            gpu_.IsPageResident(page)) continue;
         QueueGpuWanted(page);
-        // Demand wins LRU ties over speculative neighbors.
-        demandSerial_[page] = frameSerial > 0u ? frameSerial - 1u : 0u;
-        (void)cpu_.RequestPage(page, demandSerial_[page]);
+        // Speculation may raise a priority but cannot lower direct demand.
+        demandSerial_[page]=(std::max)(demandSerial_[page],priority);
+        (void)cpu_.RequestPage(page,demandSerial_[page]);
     }
 }
 
@@ -267,7 +273,9 @@ bool BlackMeshVirtualGeometryRuntime::UploadOne(
 
     const auto* payload = cpu_.PagePayload(pageId);
     if (!payload) {
-        const auto request = cpu_.RequestPage(pageId, frameSerial);
+        // A retry preserves the recorded demand rather than granting an
+        // older speculative page a new priority from the pump's serial.
+        const auto request = cpu_.RequestPage(pageId, demandSerial_[pageId]);
         if (request == BlackMeshStreamingRuntime::RequestResult::failed) {
             ++failureCount_;
             lastError_ = cpu_.LastError();

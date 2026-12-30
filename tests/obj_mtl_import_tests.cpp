@@ -379,6 +379,17 @@ int main() {
           black::ValidateMeshAttributeStreams(normalMesh),
           "a non-normal-mapped material does not require a valid UV differential");
 
+    if (!Write(obj,std::string(library)+shape+"s 1\nusemtl Painted\n"+face+
+                   "usemtl Plain\nf 1 2 3\n")) return EXIT_FAILURE;
+    const auto missingPlain=black::ImportObjMesh(obj.wstring(),normalMesh,error);
+    check(missingPlain && missingPlain.materialSlots.size()==2u &&
+          normalMesh.vertices.size()==6u && normalMesh.texcoords0.size()==6u &&
+          normalMesh.tangents.size()==6u && black::ValidateMeshAttributeStreams(normalMesh),
+          "normal-mapped face has UVs; plain material may omit its UV stream");
+    rejects(std::string(library)+shape+"usemtl Painted\n"+face+"f 1 2 3\n",
+            black::ObjImportError::unsupportedMaterial,
+            "a mapped material rejects any face with missing UVs despite other mapped faces having UVs");
+
     rejects(std::string(library)+shape+"usemtl Painted\nf 1/1 2/1 3/1\n",
             black::ObjImportError::inconsistentAttributes,
             "degenerate normal-map UVs fail transactionally");
@@ -490,9 +501,52 @@ int main() {
     check(sm && smooth.vertices.size()==4 && smooth.normals.size()==4 &&
           smooth.normals[0]==black::MeshNormal{0,0,2},
           "authored normal values and shared indices are preserved without renormalizing");
-    rejects(std::string(crease)+"vn 0 0 1\nf 1//1 2//1 3//1\nf 1 4 2\n",
+    // Legitimate faces may have different complete reference formats; only
+    // mixed corners inside a face remain outside the supported OBJ subset.
+    if (!Write(obj,std::string(crease)+"vn 0 0 2\nf 1//1 2//1 3//1\nf 1 4 2\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==6 && smooth.normals.size()==6 &&
+          smooth.normals[0]==black::MeshNormal{0,0,2} &&
+          smooth.normals[3]==black::MeshNormal{0,1,0} &&
+          black::ValidateMeshAttributeStreams(smooth),
+          "authored-first mixed faces preserve authored normals and generate hard normals");
+    if (!Write(obj,std::string(crease)+"vn 0 0 2\nf 1 4 2\nf 1//1 2//1 3//1\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==6 && smooth.normals.size()==6 &&
+          smooth.normals[0]==black::MeshNormal{0,1,0} &&
+          smooth.normals[3]==black::MeshNormal{0,0,2},
+          "generated-first faces retain later authored values");
+    if (!Write(obj,std::string(crease)+"vn 0 0 2\ns shared\nf 1//1 2//1 3//1\nf 1 2 3\nf 1 4 2\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==7 && smooth.normals.size()==7 &&
+          smooth.normals[0]==black::MeshNormal{0,0,2} && blended(smooth.normals[3]) &&
+          blended(smooth.normals[4]),
+          "generated faces smooth independently of authored-normal domain");
+    if (!Write(obj,std::string(crease)+"vt .25 .5\nvt 1 0\nvt 0 1\ns 1\nf 1/1 2/2 3/3\nf 1 4 2\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==6 && smooth.texcoords0.size()==6 &&
+          smooth.texcoords0[0]==black::MeshTexcoord{.25f,.5f} &&
+          smooth.texcoords0[3]==black::MeshTexcoord{} && blended(smooth.normals[0]) &&
+          smooth.normals[0]==smooth.normals[3],
+          "mixed UV faces preserve authored UVs, default unused entries and smooth across UV seam");
+    if (!Write(obj,std::string(crease)+"vt .25 .5\nvt 1 0\nvt 0 1\ns 1\nf 1 4 2\nf 1/1 2/2 3/3\n"))
+        return EXIT_FAILURE;
+    sm=black::ImportObjMesh(obj.wstring(),smooth,error);
+    check(sm && smooth.vertices.size()==6 && smooth.texcoords0.size()==6 &&
+          smooth.texcoords0[0]==black::MeshTexcoord{} &&
+          smooth.texcoords0[3]==black::MeshTexcoord{.25f,.5f} &&
+          smooth.normals[0]==smooth.normals[3],
+          "missing-first UV stream is completed without changing authored values");
+    rejects(std::string(crease)+"vn 0 0 1\nf 1//1 2 3//1\n",
             black::ObjImportError::inconsistentAttributes,
-            "mixed authored and missing normals remain a transactional error");
+            "mixed normal references within a polygon remain transactionally rejected");
+    rejects(std::string(crease)+"vt 0 0\nf 1/1 2 3/1\n",
+            black::ObjImportError::inconsistentAttributes,
+            "mixed UV references within a polygon remain transactionally rejected");
     if (!Write(obj,"v 0 0 0 .25 .5 .75\nv 1 0 0\nv 0 1 0 1\nv 0 0 1\n"
             "o \"Painted face\"\ng Front \"Layer A\"\nf 1 2 3\nf 1 3 4\n"
             "o Back\ng\nf 1 4 2\n")) return EXIT_FAILURE;

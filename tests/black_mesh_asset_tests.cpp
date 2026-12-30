@@ -14,6 +14,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <windows.h>
@@ -950,6 +951,46 @@ int main() {
                             prefetchOptions.maxUploadsPerPump = 2u;
                             prefetchOptions.prefetchRadiusPages = 1u;
 
+                            // No Pump is needed to reproduce priority demotion:
+                            // keep both explicit requests pending on the owner.
+                            {
+                                auto priorityOptions=prefetchOptions;
+                                priorityOptions.prefetchRadiusPages=(std::numeric_limits<std::uint32_t>::max)();
+                                BlackMeshVirtualGeometryRuntime priorityRuntime;
+                                const bool initialized=priorityRuntime.Initialize(device,path,loadedPageLayout,
+                                    ranges,priorityOptions,error);
+                                Check(initialized,"priority fixture initializes with maximum neighbor radius");
+                                if(initialized){
+                                    using RR=BlackMeshVirtualGeometryRuntime::RequestResult;
+                                    Check(priorityRuntime.RequestPage(b,40000u,false)!=RR::failed &&
+                                          priorityRuntime.RequestPage(a,30000u,true)!=RR::failed,
+                                          "explicit newer B demand and older neighboring A demand queue");
+                                    Check(priorityRuntime.PageDemandSerialV1(b)==std::optional<std::uint64_t>{40000u} &&
+                                          priorityRuntime.PageDemandSerialV1(a)==std::optional<std::uint64_t>{30000u},
+                                          "neighbor prefetch preserves newer B demand without radius wrap");
+                                    const std::array<std::uint32_t,1> speculative{b};
+                                    Check(priorityRuntime.PrefetchPages(speculative,100u)&&
+                                          priorityRuntime.PageDemandSerialV1(b)==std::optional<std::uint64_t>{40000u},
+                                          "explicit refinement prefetch cannot demote demand");
+                                    Check(priorityRuntime.RequestPage(a,20u,false)!=RR::failed &&
+                                          priorityRuntime.PageDemandSerialV1(a)==std::optional<std::uint64_t>{30000u},
+                                          "out-of-order direct request preserves newest demand");
+                                    const auto before=priorityRuntime.RefinementPrefetchRequestCount();
+                                    const std::array<std::uint32_t,2> invalid{a,(std::numeric_limits<std::uint32_t>::max)()};
+                                    Check(!priorityRuntime.PrefetchPages(invalid,50000u)&&
+                                          priorityRuntime.RefinementPrefetchRequestCount()==before&&
+                                          priorityRuntime.PageDemandSerialV1(a)==std::optional<std::uint64_t>{30000u},
+                                          "invalid batch preflights without changing demand");
+                                    Check(priorityRuntime.SetActivePages(speculative,40001u)&&
+                                          priorityRuntime.RequestPage(a,50000u,true)!=RR::failed &&
+                                          priorityRuntime.PageDemandSerialV1(b)==std::optional<std::uint64_t>{40001u},
+                                          "speculation does not overwrite active B demand");
+                                    Check(!priorityRuntime.PageDemandSerialV1(invalid[1]),"invalid diagnostic page refused");
+                                    priorityRuntime.Stop();
+                                    Check(!priorityRuntime.PageDemandSerialV1(a),"stopped runtime diagnostic refused");
+                                }
+                            }
+
                             BlackMeshVirtualGeometryRuntime prefetchRuntime;
                             Check(prefetchRuntime.Initialize(
                                       device, path, loadedPageLayout, ranges,
@@ -1228,11 +1269,13 @@ int main() {
                     const bool useVulkan =
                         backendEnv &&
                         std::string_view(backendEnv) == "vulkan";
+                    const bool useWarp = backendEnv&&std::string_view(backendEnv)=="warp";
                     const auto selectedApi = useVulkan
                         ? black::rhi::Api::Vulkan
                         : black::rhi::Api::Direct3D;
                     std::string deviceError;
                     black::rhi::DeviceDesc deviceDesc;
+                    if(useWarp)deviceDesc.gpuHint="warp";
                     auto device = black::rhi::CreateDevice(
                         selectedApi, deviceDesc, deviceError);
                     if (!device) {
@@ -1240,7 +1283,10 @@ int main() {
                                   << deviceError << '\n';
                         Check(false,
                               "selected backend creates one shared Black-Mesh GPU test device");
+                    } else if(useWarp&&!device->IsVerifiedSoftwareAdapterV1()){
+                        Check(false,"explicit WARP path must verify software identity");
                     } else {
+                        if(useWarp)std::cout<<"BLACK-MESH ASSET WARP verified software adapter\n";
                         runGpuCache(*device);
                         runVirtualRuntime(*device);
                     }

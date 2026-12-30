@@ -358,7 +358,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "OBJ importer rejects valid files whose faces differ in normal or UV presence",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -502,7 +502,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "QueuePrefetch overwrites demand serials for neighboring pages",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -790,7 +790,7 @@
       "area": "DOC",
       "severity": "high",
       "title": "325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
@@ -1534,7 +1534,7 @@
       "area": "REPO",
       "severity": "high",
       "title": "Root .cmd Launchers Hardcode BLACK_ENGINE_GPU=nvidia, Leak Parent Build Paths, Block on pause & Swallow Exit Codes",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
