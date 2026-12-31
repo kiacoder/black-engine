@@ -622,6 +622,68 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,bool preserveExten
     }
     return std::find(visited.begin(), visited.end(), 0u) == visited.end();
 }
+bool ValidateGpuLodHierarchySource(const MeshData& source,
+                                   const GpuLodHierarchy& hierarchy,
+                                   bool preserveExtended) noexcept {
+    try {
+        const auto& g = hierarchy.geometry;
+        if (source.indices.empty() || source.indices.size() % 3u ||
+            source.indices.size() / 3u != hierarchy.sourceTriangleCount ||
+            !ValidateMeshAttributeStreams(source) ||
+            !ValidateGpuLodHierarchy(hierarchy, preserveExtended) ||
+            source.normals.empty() != g.normals.empty() ||
+            source.tangents.empty() != g.tangents.empty() ||
+            source.texcoords0.empty() != g.texcoords0.empty() ||
+            source.jointIndices.empty() != g.jointIndices.empty() ||
+            source.jointWeights.empty() != g.jointWeights.empty() ||
+            source.jointIndices1.empty() != g.jointIndices1.empty() ||
+            source.jointWeights1.empty() != g.jointWeights1.empty() ||
+            source.triangleMaterialIds.empty() != g.triangleMaterialIds.empty() ||
+            source.jointInverseTransposeNormals != g.jointInverseTransposeNormals ||
+            source.dualQuaternionSkinning != g.dualQuaternionSkinning)
+            return false;
+        // ValidateGpuLodHierarchy already proves a complete unique base ancestry.
+        // Bind every geometry triangle to that same ancestry ID in corner order.
+        const auto equalStream = [](const auto& a, const auto& b,
+                                    std::size_t i, std::size_t j) {
+            return a.empty() || a[i] == b[j];
+        };
+        for (std::size_t cid = 0; cid < hierarchy.baseClusterCount; ++cid) {
+            const auto& c = g.clusters[cid];
+            const auto first = hierarchy.clusterSourceTriangleOffsets[cid];
+            for (std::size_t t = 0; t < c.triangleCount; ++t) {
+                const auto slot = std::size_t(c.sourceTriangleOffset) + t;
+                const auto tri = g.sourceTriangleIds[slot];
+                if (tri != hierarchy.clusterSourceTriangleIds[std::size_t(first)+t] ||
+                    !equalStream(source.triangleMaterialIds,g.triangleMaterialIds,tri,slot))
+                    return false;
+                for (std::size_t k = 0; k < 3u; ++k) {
+                    const auto src = source.indices[std::size_t(tri)*3u+k];
+                    const auto dst = std::size_t(c.vertexOffset) +
+                        g.indices[std::size_t(c.indexOffset)+t*3u+k];
+                    if (src >= source.vertices.size()) return false;
+                    const auto& a = source.vertices[src];
+                    const auto& b = g.vertices[dst];
+                    for (std::size_t axis=0; axis<3u; ++axis)
+                        if (a.position[axis]!=b.position[axis] ||
+                            a.color[axis]!=b.color[axis]) return false;
+                    if (!equalStream(source.normals,g.normals,src,dst) ||
+                        !equalStream(source.tangents,g.tangents,src,dst) ||
+                        !equalStream(source.texcoords0,g.texcoords0,src,dst) ||
+                        !equalStream(source.jointIndices,g.jointIndices,src,dst) ||
+                        !equalStream(source.jointWeights,g.jointWeights,src,dst) ||
+                        !equalStream(source.jointIndices1,g.jointIndices1,src,dst) ||
+                        !equalStream(source.jointWeights1,g.jointWeights1,src,dst))
+                        return false;
+                }
+            }
+        }
+        return true;
+    } catch (const std::bad_alloc&) {
+        return false;
+    }
+}
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept {
     switch (error) {
     case GpuLodHierarchyError::none: return "no error";

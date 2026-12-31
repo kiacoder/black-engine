@@ -56,6 +56,10 @@ The [shader parity test](../tests/black_mesh_shader_parity_tests.cpp) requires c
 
 The engineering record describes a 2:1 neighbor-level constraint and a seam pass that inserts boundary vertices into affected coarse edges and retriangulates. A good single-object image can hide topology errors; inspect a moving camera that triggers different neighboring LOD decisions, and compare shared edges before submitting. Track selection count, transition count and output validity as separate metrics. The dated reference case reduces 256 source triangles to 144 and then 86; it establishes behavior on that fixture, not a universal simplification ratio.
 
+## Exact source registration (31 December)
+
+The renderer now requires the preprocessed lossless base atlas to match the source triangle corners and authored attributes, not merely the source triangle count. Windows CPU and software WARP tests reject a structurally valid foreign-color hierarchy while retaining a live eight-page stream and page feedback, then retain the four allocation rejection and retry/clear checks. This is a source ownership prerequisite, not measured resident native Horizon PBR or a serialized-page identity guarantee. [CPU fixture](../tests/black_mesh_gpu_lod_tests.cpp) and [renderer fixture](../tests/renderer_gpu_lod_atlas_tests.cpp).
+
 ## Do not mix the benchmarks
 
 The consolidated findings identify **10,485,760 effective triangles** for a shared-static case. Effective instanced source triangles are not the number of unique mesh triangles, nor are they all necessarily shaded. The S38 Horizon adapter is described as lossless full-source clustered PBR, not a streamed GPU-selected LOD demo. A shadow-only submission reduction belongs to shadow policy evidence, not proof of geometry virtualization. See [S38 evidence](../docs/BLACK_ENGINE_PR005S38_NATIVE_CLUSTER_RASTER.md) and [the Horizon empirical record](../research/22-project-horizon-empirical-findings.md).

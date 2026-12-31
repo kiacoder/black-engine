@@ -129,6 +129,36 @@ int main() {
     Check(static_cast<bool>(result), "persistent GPU LOD cluster atlas builds");
     if (!result) return 1;
     Check(ValidateGpuLodHierarchy(gpu), "GPU LOD hierarchy validator accepts generated tree");
+    Check(ValidateGpuLodHierarchySource(source,gpu),"lossless base matches exact source corners");
+    {
+        auto foreign=source;
+        foreign.vertices[foreign.indices.front()].position[0]+=.125f;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign position rejected");
+        foreign=source; foreign.vertices[foreign.indices.front()].color[0]+=.125f;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign vertex color rejected");
+        foreign=source; std::swap(foreign.indices[0],foreign.indices[1]);
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count reversed winding rejected");
+        foreign=source; foreign.normals[foreign.indices.front()][0]=.125f;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign normal rejected");
+        foreign=source; foreign.tangents[foreign.indices.front()][3]=-1.f;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign tangent rejected");
+        foreign=source; foreign.texcoords0[foreign.indices.front()][0]+=.125f;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign UV rejected");
+        foreign=source; foreign.jointIndices[foreign.indices.front()][0]=1u;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign joint rejected");
+        foreign=source; foreign.jointWeights[foreign.indices.front()]={.5f,.5f,0.f,0.f};
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign weight rejected");
+        foreign=source; foreign.triangleMaterialIds.front()=42u;
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"same-count foreign material ID rejected");
+        foreign=source; foreign.texcoords0.clear();
+        Check(!ValidateGpuLodHierarchySource(foreign,gpu),"missing source stream rejected");
+        auto mismatched=gpu;
+        const auto& c=mismatched.geometry.clusters.front();
+        mismatched.geometry.sourceTriangleIds[c.sourceTriangleOffset]=
+            (mismatched.geometry.sourceTriangleIds[c.sourceTriangleOffset]+1u)%gpu.sourceTriangleCount;
+        Check(ValidateGpuLodHierarchy(mismatched)&&
+              !ValidateGpuLodHierarchySource(source,mismatched),"base geometry/ancestry mismatch rejected");
+    }
     // Legacy callers must still refuse extended streams: only explicitly
     // opted-in CPU atlas assembly supports the full payload.
     {

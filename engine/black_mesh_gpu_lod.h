@@ -75,6 +75,13 @@ GpuLodHierarchyBuildResult BuildGpuLodHierarchy(
 bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,
                              bool preserveSecondarySkinning = false);
 
+// Registration admission: the validated base atlas must represent the exact
+// original triangle corners, winding and optional authored vertex streams.
+// Equal triangle counts alone do not establish source identity.
+bool ValidateGpuLodHierarchySource(const MeshData& source,
+                                   const GpuLodHierarchy& hierarchy,
+                                   bool preserveSecondarySkinning = false) noexcept;
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 
 } // namespace black::mesh

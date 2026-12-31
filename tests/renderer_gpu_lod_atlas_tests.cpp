@@ -1283,6 +1283,16 @@ int main(int argc, char** argv) {
             return false;
         };
         check(live(true), "original stream draws and publishes page feedback");
+        auto foreignHierarchy=std::make_shared<black::mesh::GpuLodHierarchy>(*runtimeAsset.hierarchy);
+        auto& foreignGeometry=foreignHierarchy->geometry;
+        const auto& firstCluster=foreignGeometry.clusters.front();
+        const auto vertex=firstCluster.vertexOffset+foreignGeometry.indices[firstCluster.indexOffset];
+        foreignGeometry.vertices[vertex].color[0]+=.125f;
+        check(black::mesh::ValidateGpuLodHierarchy(*foreignHierarchy),
+              "foreign same-count hierarchy remains structurally valid");
+        check(!renderer.SetBlackMeshPreprocessedHierarchy(runtimeSource,foreignHierarchy),
+              "foreign same-count hierarchy rejected before original stream mutation");
+        check(live(false), "original stream remains live after foreign hierarchy rejection");
         for (int point=0;point<4;++point) {
             auto path=streamingAssetPath;
             auto ranges=streamingRanges;

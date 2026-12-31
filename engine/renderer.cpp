@@ -6671,12 +6671,9 @@ void main() {
         if (!meshOwner || !Scene::ValidateMeshData(*meshOwner))
             return Fail("Black-Mesh preprocessed registration requires a valid mesh owner");
         if (hierarchy) {
-            const auto sourceTriangles =
-                static_cast<std::uint64_t>(meshOwner->indices.size() / 3u);
-            if (!mesh::ValidateGpuLodHierarchy(*hierarchy) ||
-                hierarchy->sourceTriangleCount != sourceTriangles) {
+            if (!mesh::ValidateGpuLodHierarchySource(*meshOwner, *hierarchy)) {
                 return Fail(
-                    "Black-Mesh preprocessed hierarchy is invalid or does not match the mesh triangle count");
+                    "Black-Mesh preprocessed hierarchy is invalid or does not match the source triangle corners and attributes");
             }
         }
         // Page mappings are hierarchy-specific. Invalidate the old stream only
