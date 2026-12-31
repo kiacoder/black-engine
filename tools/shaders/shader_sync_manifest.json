@@ -331,8 +331,8 @@
     "engine/shaders/black_bvg_live_queue_classify_comp.spv": "0ba8a1ea499a911da75963722511949167ca602deda307fea8bbca409f193bec",
     "engine/shaders/black_bvg_live_queue_compact_classify.comp": "092eb3f5d7bdfd5b02c9410a4f57f451c67dc7f8ce2762216904f8ba379b7eba",
     "engine/shaders/black_bvg_live_queue_compact_classify_comp.spv": "ddcf6a07e18aaf4ae9db3ee71d7887b39fad535c952830d7052f7ad26bc2682f",
-    "engine/shaders/black_bvg_live_queue_compact_scatter.comp": "c72911618e476ea449f0fb021d5531437c059fec135e2f2e3dedcf69e46b653b",
-    "engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv": "0521fe4ff03a6b591492e441345ae9db894977584b535419ff4ccffc6dd6470c",
+    "engine/shaders/black_bvg_live_queue_compact_scatter.comp": "57a38e5fdd10593b017a6919e55fa0835406006d641de417deea9608f61ee12c",
+    "engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv": "d39e6abcbb91c4379ce7cc49c7881bb0f6596454c62b4ab5cb3f4145df078ce1",
     "engine/shaders/black_bvg_live_queue_direct_classify.comp": "f41d7bbba05a70fb5ac014428af5c9c30a8e05d1dbff91c36267dc5b364de503",
     "engine/shaders/black_bvg_live_queue_direct_classify_comp.spv": "4d6080d814ee192ac8bc27185ab468fd2d79ff1f896b6513b681588be2adb9c8",
     "engine/shaders/black_bvg_live_queue_direct_trace.comp": "cbcda8a8c7f7217db0746759f5d2e7847e8669aea9961abddafe88b73f2bab44",
@@ -341,8 +341,8 @@
     "engine/shaders/black_bvg_live_queue_fused_classify_comp.spv": "a3efa313f097434640430c70212419294c5b7e8b112f0b0a66e50cc292db1edd",
     "engine/shaders/black_bvg_live_queue_fused_trace.comp": "84c9b061963cc3b05c4ab96ded1d0153d86d16772546ba9daa87a1e817caa8ba",
     "engine/shaders/black_bvg_live_queue_fused_trace_comp.spv": "3dd68089d425a71b6877ebcf295d0c9dd26bbfe1ec4e4848de9a2c2a18a141eb",
-    "engine/shaders/black_bvg_live_queue_parallel_prefix.comp": "90e9e808494257094d0d0b1f432a7594500b8836ccd8afb18524f36ef471a19f",
-    "engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv": "4c03a65364f6ecf1e211d5b0695711eadf04313dd5fd23b0c523f66046b9786a",
+    "engine/shaders/black_bvg_live_queue_parallel_prefix.comp": "5930e016d55778760acc4263639cfd49c540351bbab69c3763577d62a50752b5",
+    "engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv": "40e5044e216384702b212ff85c17e46ff1805d508b0aaf1cd727116150d20c5e",
     "engine/shaders/black_bvg_live_queue_prefix.comp": "cb4a9db9dfe1698d5779cce2a417785202f489cd9b3a35e41c5fa57416070ddf",
     "engine/shaders/black_bvg_live_queue_prefix_comp.spv": "fec2bfa15b9060fe38363e6960369ca1f3de41b88f7f25c4e805634585890497",
     "engine/shaders/black_bvg_live_queue_receiver.frag": "45db8db311c42b2f4ed79fc34eb4e4f90b3fd4934e93ed4f971e7f258085722c",
@@ -867,12 +867,12 @@
     "engine/shaders/generated/black_bvg_live_queue_bias_cap_source.h": "e3f8088570edfa08433e3542712f76c1787a455f96a49ead8fc59c6e9e433c21",
     "engine/shaders/generated/black_bvg_live_queue_classify_source.h": "5b4c4b653d1ad6450978573a3471861f23c1c70c940bf8535adfc08bedcd0562",
     "engine/shaders/generated/black_bvg_live_queue_compact_classify_source.h": "ccf956765953b4de29a4220a5afd87c476ef6ec16a8eaed33e2fc76e567c3ce0",
-    "engine/shaders/generated/black_bvg_live_queue_compact_scatter_source.h": "4f79b39e81fd40e74274da70c3deb9867e725a27d7b3ad0e2e5b35d7f1f93b05",
+    "engine/shaders/generated/black_bvg_live_queue_compact_scatter_source.h": "9745f4cd2a77b305b06e8ab279b23dc017883096dc253d914bfd4643345aef1d",
     "engine/shaders/generated/black_bvg_live_queue_direct_classify_source.h": "6a809eacb57483fb40fb7bf9507c63cacf9ec5ac8e6d66b8f3c9204b4c7ac943",
     "engine/shaders/generated/black_bvg_live_queue_direct_trace_source.h": "255f965825a3e8594f7a2cfe9df0d407bb22d9262982f906e46a974202e3aef5",
     "engine/shaders/generated/black_bvg_live_queue_fused_classify_source.h": "342f613ce1d4421df389808f674fedb3d8fc0a53e019aa6f6c11b7478135ba17",
     "engine/shaders/generated/black_bvg_live_queue_fused_trace_source.h": "e0c122e75aac4a77dfa4a5788550aae7df0d82bed8af6a01a1ed1bdbbc6926cd",
-    "engine/shaders/generated/black_bvg_live_queue_parallel_prefix_source.h": "4e8d3224f4560535a4ebc8f3dceca6c598df2f2862ddcd4266de9e5e2ced77a1",
+    "engine/shaders/generated/black_bvg_live_queue_parallel_prefix_source.h": "6c20e270a9287113de05b769e12c04e5cdd5121cd7299bca15ab4c09695a68c2",
     "engine/shaders/generated/black_bvg_live_queue_prefix_source.h": "b8eb769c86d35379a5f79ec10540e9a7bdfec9d3ec32df2599a714257787eb84",
     "engine/shaders/generated/black_bvg_live_queue_receiver_source.h": "3ddfc0b3718d990a0c5779aeedf5909f64f9101b4b7245423eaba492ce29ccc1",
     "engine/shaders/generated/black_bvg_live_queue_reset_source.h": "3dac2f7f583ce4914a269f6bd140e2300522746a13cdc88653c7cb73624fe2bc",
@@ -979,7 +979,7 @@
     "tools/compile_atmosphere_background_shader.py": "6aa419fbe244ad54602553ab86ef41653763220edc5969cb8a6d0f7ceb4cb53b",
     "tools/compile_atmosphere_skyview_shader.py": "fd2373f1c6e13dc563b4af1828b7221fb1b0797a888b93e4939599ddb8fa7bbf",
     "tools/compile_bvg_area16_shaders.py": "de783a066b9a3bc8f1d8b56c8917761da0c6d7479b486b6135c368d34e9fe656",
-    "tools/compile_bvg_live_queue_shaders.py": "d425d8bb2df19bb3b0f3311dbc91a47bf1da7d5f9d6ed68d50085c14bab2eed1",
+    "tools/compile_bvg_live_queue_shaders.py": "97cc8046e2983915edc550a94dce451d4212096477fb73b6f059e90db877e3b7",
     "tools/compile_bvg_queue_replay_shader.py": "1da7fe4d5a3ec231eb6fd1916b1ceaf520a4b078825adf74fd1980b6e061223b",
     "tools/compile_cloud_history_shader.py": "014dfb6bddc6926626295acd00bc93fe98292ff5706daecae1434800a1724289",
     "tools/compile_clustered_lighting_shader.py": "dfa1ef588fb6a1141f20a9eec0de60044012884e53ec7e641d31918ade748096",
@@ -2988,13 +2988,13 @@
       "sourceSha256": "092eb3f5d7bdfd5b02c9410a4f57f451c67dc7f8ce2762216904f8ba379b7eba"
     },
     "engine/shaders/black_bvg_live_queue_compact_scatter_comp.spv": {
-      "binarySha256": "0521fe4ff03a6b591492e441345ae9db894977584b535419ff4ccffc6dd6470c",
+      "binarySha256": "d39e6abcbb91c4379ce7cc49c7881bb0f6596454c62b4ab5cb3f4145df078ce1",
       "compilerVerifiedBy": [
         "tools/compile_bvg_live_queue_shaders.py"
       ],
       "header": "black_bvg_live_queue_compact_scatter_comp.h",
       "source": "engine/shaders/black_bvg_live_queue_compact_scatter.comp",
-      "sourceSha256": "c72911618e476ea449f0fb021d5531437c059fec135e2f2e3dedcf69e46b653b"
+      "sourceSha256": "57a38e5fdd10593b017a6919e55fa0835406006d641de417deea9608f61ee12c"
     },
     "engine/shaders/black_bvg_live_queue_direct_classify_comp.spv": {
       "binarySha256": "4d6080d814ee192ac8bc27185ab468fd2d79ff1f896b6513b681588be2adb9c8",
@@ -3033,13 +3033,13 @@
       "sourceSha256": "84c9b061963cc3b05c4ab96ded1d0153d86d16772546ba9daa87a1e817caa8ba"
     },
     "engine/shaders/black_bvg_live_queue_parallel_prefix_comp.spv": {
-      "binarySha256": "4c03a65364f6ecf1e211d5b0695711eadf04313dd5fd23b0c523f66046b9786a",
+      "binarySha256": "40e5044e216384702b212ff85c17e46ff1805d508b0aaf1cd727116150d20c5e",
       "compilerVerifiedBy": [
         "tools/compile_bvg_live_queue_shaders.py"
       ],
       "header": "black_bvg_live_queue_parallel_prefix_comp.h",
       "source": "engine/shaders/black_bvg_live_queue_parallel_prefix.comp",
-      "sourceSha256": "90e9e808494257094d0d0b1f432a7594500b8836ccd8afb18524f36ef471a19f"
+      "sourceSha256": "5930e016d55778760acc4263639cfd49c540351bbab69c3763577d62a50752b5"
     },
     "engine/shaders/black_bvg_live_queue_prefix_comp.spv": {
       "binarySha256": "fec2bfa15b9060fe38363e6960369ca1f3de41b88f7f25c4e805634585890497",

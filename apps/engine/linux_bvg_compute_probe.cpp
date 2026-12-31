@@ -26,6 +26,7 @@ constexpr std::uint32_t scatterPixels = 513;
 constexpr std::uint32_t scatterCapacity = 257;
 constexpr std::uint32_t poison = 0xffffffffu;
 constexpr std::uint64_t fenceBudgetNs = 10'000'000'000ull;
+bool enableGpuAssisted=false;
 
 void check(VkResult result, const char* operation) {
     if (result != VK_SUCCESS)
@@ -130,14 +131,32 @@ struct Probe {
         app.pApplicationName = "Black Engine BVG software Vulkan probe";
         app.apiVersion = VK_API_VERSION_1_1;
         const char* layer = "VK_LAYER_KHRONOS_validation";
-        const char* extension = VK_EXT_DEBUG_UTILS_EXTENSION_NAME;
+        const char* extensions[] = {VK_EXT_DEBUG_UTILS_EXTENSION_NAME,VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME};
+        const VkValidationFeatureEnableEXT enabledFeatures[] = {
+            VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_EXT,
+            VK_VALIDATION_FEATURE_ENABLE_GPU_ASSISTED_RESERVE_BINDING_SLOT_EXT};
+        auto validation=info<VkValidationFeaturesEXT>(VK_STRUCTURE_TYPE_VALIDATION_FEATURES_EXT);
+        if(enableGpuAssisted) {
+            std::uint32_t extensionCount=0;
+            check(vkEnumerateInstanceExtensionProperties(layer,&extensionCount,nullptr),"enumerate validation extensions");
+            std::vector<VkExtensionProperties> layerExtensions(extensionCount);
+            check(vkEnumerateInstanceExtensionProperties(layer,&extensionCount,layerExtensions.data()),
+                "read validation extensions");
+            if(!std::any_of(layerExtensions.begin(),layerExtensions.end(),[](const auto& e){
+                return std::strcmp(e.extensionName,VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME)==0;}))
+                throw std::runtime_error("GPU-assisted validation feature extension unavailable");
+            validation.enabledValidationFeatureCount=2;
+            validation.pEnabledValidationFeatures=enabledFeatures;
+            validation.pNext=&debug;
+            std::cout<<"GPU-assisted validation requested with reserved binding slot"<<std::endl;
+        }
         auto create = info<VkInstanceCreateInfo>(VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO);
         create.pApplicationInfo = &app;
         create.enabledLayerCount = 1;
         create.ppEnabledLayerNames = &layer;
-        create.enabledExtensionCount = 1;
-        create.ppEnabledExtensionNames = &extension;
-        create.pNext = &debug;
+        create.enabledExtensionCount = enableGpuAssisted?2u:1u;
+        create.ppEnabledExtensionNames = extensions;
+        create.pNext = enableGpuAssisted?static_cast<const void*>(&validation):static_cast<const void*>(&debug);
         check(vkCreateInstance(&create, nullptr, &instance), "create validation-enabled instance");
         const auto makeMessenger = reinterpret_cast<PFN_vkCreateDebugUtilsMessengerEXT>(
             vkGetInstanceProcAddr(instance, "vkCreateDebugUtilsMessengerEXT"));
@@ -241,7 +260,8 @@ struct Probe {
     }
 
     void configure(const std::vector<std::uint32_t>& words,
-                   const std::array<VkDeviceSize, 3>& sizes, std::uint32_t groups) {
+                   const std::array<VkDeviceSize, 3>& sizes, std::uint32_t groups,
+                   const std::array<VkDeviceSize,3>& descriptorRanges={},std::uint32_t groupsY=1) {
         auto shaderInfo = info<VkShaderModuleCreateInfo>(VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO);
         shaderInfo.codeSize = words.size() * sizeof(words.front());
         shaderInfo.pCode = words.data();
@@ -277,7 +297,10 @@ struct Probe {
         std::array<VkDescriptorBufferInfo, 3> ranges{};
         std::array<VkWriteDescriptorSet, 3> writes{};
         for (std::uint32_t i = 0; i < writes.size(); ++i) {
-            ranges[i] = {buffers[i].buffer, 0, buffers[i].size};
+            const auto range=descriptorRanges[i]?descriptorRanges[i]:buffers[i].size;
+            if(range>buffers[i].size||range%sizeof(std::uint32_t)!=0)
+                throw std::runtime_error("Invalid software probe descriptor range");
+            ranges[i] = {buffers[i].buffer, 0, range};
             writes[i] = info<VkWriteDescriptorSet>(VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET);
             writes[i].dstSet = set;
             writes[i].dstBinding = i;
@@ -309,7 +332,7 @@ struct Probe {
             1, &barrier, 0, nullptr, 0, nullptr);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipelineLayout, 0, 1, &set, 0, nullptr);
-        vkCmdDispatch(command, groups, 1, 1);
+        vkCmdDispatch(command, groups, groupsY, 1);
         barrier.srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
         barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
         vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0,
@@ -445,14 +468,123 @@ struct Probe {
     }
 
 };
+
+using GuardedWords=std::array<std::vector<std::uint32_t>,3>;
+using WordRanges=std::array<std::uint32_t,3>;
+constexpr std::uint32_t guard=0x9a7c531du;
+GuardedWords guardedInput(const WordRanges& ranges) {
+    GuardedWords data;
+    for(std::size_t i=0;i<3;++i)data[i].assign(ranges[i]+8u,guard);
+    return data;
+}
+// Allocate guard words beyond every descriptor range and compare all
+// backing memory after a real, validation-enabled CPU Vulkan dispatch.
+void runGuarded(const std::vector<std::uint32_t>& shader,const char* label,
+                const WordRanges& ranges,const GuardedWords& input,
+                const GuardedWords& expected,std::uint32_t groups=1,
+                std::uint32_t groupsY=1) {
+    Probe probe;probe.open();
+    std::array<VkDeviceSize,3> backing{},visible{};
+    for(std::size_t i=0;i<3;++i) {
+        if(input[i].size()!=expected[i].size()||input[i].size()!=ranges[i]+8u)
+            throw std::runtime_error("Invalid guarded fixture");
+        backing[i]=input[i].size()*sizeof(std::uint32_t);
+        visible[i]=ranges[i]*sizeof(std::uint32_t);
+    }
+    probe.configure(shader,backing,groups,visible,groupsY);
+    for(std::size_t i=0;i<3;++i)
+        std::memcpy(probe.buffers[i].mapped,input[i].data(),static_cast<std::size_t>(backing[i]));
+    probe.submitAndWait(0);
+    for(std::size_t i=0;i<3;++i) {
+        std::vector<std::uint32_t> actual(input[i].size());
+        std::memcpy(actual.data(),probe.buffers[i].mapped,static_cast<std::size_t>(backing[i]));
+        if(actual!=expected[i])
+            throw std::runtime_error(std::string("BVG guarded descriptor mismatch: ")+label+
+                ", binding "+std::to_string(i));
+    }
+    if(probe.validationErrors.load(std::memory_order_relaxed))
+        throw std::runtime_error("BVG guarded validation error");
+    std::cout<<"PASS guarded BVG: "<<label<<std::endl;
+}
+void verifyPrefixBounds(const std::vector<std::uint32_t>& shader) {
+    const std::array<WordRanges,5> invalid{{{2303,6,3},{2305,6,3},{2304,1,3},{2304,6,2},{1,1,1}}};
+    const std::array<const char*,5> names{{"short histogram","oversized histogram","short queue header","short indirect arguments","all short"}};
+    for(std::size_t i=0;i<invalid.size();++i) {
+        const auto& ranges=invalid[i];auto input=guardedInput(ranges);
+        std::fill_n(input[0].begin(),ranges[0],1u);
+        auto expected=input;
+        expected[1][0]=0u;
+        if(ranges[1]>=2u)expected[1][1]=0u;
+        expected[2][0]=0u;
+        if(ranges[2]>=2u)expected[2][1]=1u;
+        if(ranges[2]>=3u)expected[2][2]=1u;
+        runGuarded(shader,names[i],ranges,input,expected);
+    }
+    constexpr WordRanges ranges{2304,6,3};
+    const std::array<const char*,4> arithmetic{{"same-lane uint overflow","cross-lane uint overflow",
+        "exact capacity and extra workgroup","one beyond capacity remains fail closed"}};
+    for(std::size_t test=0;test<arithmetic.size();++test) {
+        auto input=guardedInput(ranges);
+        std::fill_n(input[0].begin(),ranges[0],0u);
+        if(test==0){input[0][0]=0xfffffffeu;input[0][1]=3u;}
+        else if(test==1){input[0][8]=0xfffffffeu;input[0][9]=3u;}
+        else if(test==2){input[0][8]=2u;input[0][9]=2u;}
+        else {input[0][8]=2u;input[0][9]=3u;}
+        auto expected=input;
+        // Independent wide integer oracle, clamp only on publication.
+        std::uint64_t sum=0;
+        for(std::uint32_t i=0;i<ranges[0];++i) {
+            expected[0][i]=static_cast<std::uint32_t>(std::min<std::uint64_t>(sum,UINT32_MAX));
+            sum+=input[0][i];
+        }
+        const auto capacityWords=ranges[1]-2u;
+        const auto accepted=sum<=capacityWords?static_cast<std::uint32_t>(sum):0u;
+        expected[1][0]=accepted;
+        expected[1][1]=static_cast<std::uint32_t>(std::min<std::uint64_t>(sum,UINT32_MAX));
+        expected[2][0]=accepted/32u+(accepted%32u!=0u?1u:0u);
+        expected[2][1]=expected[2][2]=1u;
+        runGuarded(shader,arithmetic[test],ranges,input,expected,test==2?2u:1u);
+    }
+    std::cout<<"PASS software Vulkan BVG prefix bounds: 9 cases, exact guarded ranges, saturated totals and fail-closed overflow"<<std::endl;
+}
+void verifyCompactBounds(const std::vector<std::uint32_t>& shader) {
+    const std::array<WordRanges,4> invalid{{{8,4,1},{31,4,6},{36,4,6},{32,4,6}}};
+    const std::array<const char*,4> names{{"short compact queue header","insufficient result reserve",
+        "accepted beyond capacity","exact reserve contains no pixels"}};
+    for(std::size_t i=0;i<invalid.size();++i) {
+        const auto& ranges=invalid[i];auto input=guardedInput(ranges);
+        std::fill_n(input[0].begin(),ranges[0],1u);
+        std::fill_n(input[1].begin(),ranges[1],0u);
+        if(ranges[2]>=2u){input[2][0]=i==2?5u:0u;input[2][1]=input[2][0];}
+        runGuarded(shader,names[i],ranges,input,input,2u);
+    }
+    constexpr WordRanges ranges{36,4,6};
+    for(unsigned test=0;test<2;++test) {
+        auto input=guardedInput(ranges);
+        input[0][0]=1u;input[0][1]=0u;input[0][2]=2u;input[0][3]=0u;
+        input[1][0]=0u;input[1][1]=1u;input[1][2]=input[1][3]=2u;
+        input[2][0]=test?2u:0u;input[2][1]=2u;
+        auto expected=input;
+        std::fill_n(expected[0].begin(),4u,0u);
+        if(test) {
+            expected[1][0]=1u;expected[1][1]=2u;
+            expected[2][2]=0u;expected[2][3]=2u;
+        }
+        runGuarded(shader,test?"valid compact layout and extra Y group":"valid zero accepted clears pixel map",
+            ranges,input,expected,2u,test?2u:1u);
+    }
+    std::cout<<"PASS software Vulkan BVG compact scatter bounds: 6 cases, exact guarded ranges and pixel/queue boundaries"<<std::endl;
+}
 } // namespace
 
 int main(int argc, char** argv) {
+    std::cout<<"CTEST_FULL_OUTPUT"<<std::endl;
+    if(argc>1&&std::string(argv[1])=="--gpu-assisted"){enableGpuAssisted=true;--argc;++argv;}
     const bool prefix = argc == 2;
     const bool scatter = argc == 3 && std::string(argv[1]) == "--scatter";
     const bool compact = argc == 3 && std::string(argv[1]) == "--compact-scatter";
     if (!prefix && !scatter && !compact) {
-        std::cerr << "Usage: black_linux_bvg_compute_probe [--scatter|--compact-scatter] <BVG SPIR-V path>\n";
+        std::cerr << "Usage: black_linux_bvg_compute_probe [--gpu-assisted] [--scatter|--compact-scatter] <BVG SPIR-V path>\n";
         return EXIT_FAILURE;
     }
     try {
@@ -472,6 +604,8 @@ int main(int argc, char** argv) {
                 probe.verifyScatter(compact);
             }
         }
+        if(prefix)verifyPrefixBounds(words);
+        else if(compact)verifyCompactBounds(words);
         if (prefix)
             std::cout << "PASS software Vulkan BVG prefix: " << cases << " cases, " << cases * count
                       << " exact offsets, queue/header and indirect arguments, zero validation errors.\n";

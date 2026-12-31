@@ -75,14 +75,24 @@ jobs:
               "black_bvg_software_vulkan_scatter": "PASS software Vulkan BVG scatter: 32 cases, 16416 pixel slots, 73728 histogram cursors, exact bucket membership, header and untouched storage, zero validation errors.",
               "black_bvg_software_vulkan_compact_scatter": "PASS software Vulkan BVG compact scatter: 32 cases, 16416 pixel slots, 73728 histogram cursors, exact bucket membership, header and untouched storage, zero validation errors."
           }
+          guarded = {
+              "black_bvg_software_vulkan_prefix": (10, "PASS software Vulkan BVG prefix bounds: 9 cases"),
+              "black_bvg_software_vulkan_scatter": (1, None),
+              "black_bvg_software_vulkan_compact_scatter": (7, "PASS software Vulkan BVG compact scatter bounds: 6 cases"),
+          }
           cases = root.findall("testcase")
           if len(cases) != len(proofs) or {case.attrib["name"] for case in cases} != set(proofs):
               raise SystemExit("Required software BVG receipt test set mismatch")
           for case in cases:
               output = (case.findtext("system-out") or "") + (case.findtext("system-err") or "")
               adapters = [line for line in output.splitlines() if line.startswith("Adapter: ")]
-              if len(adapters) != 1 or expected not in adapters[0].lower() or "VK_PHYSICAL_DEVICE_TYPE_CPU" not in adapters[0]:
-                  raise SystemExit("Required software adapter identity not proven")
+              count, guard_proof = guarded[case.attrib["name"]]
+              if len(adapters) != count or len(set(adapters)) != 1 or any(
+                      expected not in adapter.lower() or "VK_PHYSICAL_DEVICE_TYPE_CPU" not in adapter
+                      for adapter in adapters):
+                  raise SystemExit("Required software adapter identity not proven for all dispatch contexts")
+              if guard_proof is not None and guard_proof not in output:
+                  raise SystemExit("Required guarded boundary proof absent from receipt")
               proof = proofs[case.attrib["name"]]
               if proof not in output:
                   raise SystemExit("Exact software readback proof absent from receipt")

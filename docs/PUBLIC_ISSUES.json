@@ -934,7 +934,7 @@
       "area": "GPU",
       "severity": "high",
       "title": "BVG compact scatter shader bounds verification",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
@@ -942,7 +942,7 @@
       "area": "GPU",
       "severity": "high",
       "title": "Parallel prefix shader bounds and overflow verification",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {
