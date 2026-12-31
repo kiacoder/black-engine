@@ -1,5 +1,6 @@
 param(
-    [string]$DxcPath = "dxc"
+    [string]$DxcPath = "dxc",
+    [string]$ShaderFilter = ""
 )
 
 Set-StrictMode -Version Latest
@@ -33,6 +34,13 @@ $shaderJobs = @(
     @{ Name = "kDispatchArgsVulkanHlsl"; Stem = "black_mesh_dispatch_args_vulkan_hlsl" },
     @{ Name = "kLodSelectVulkanHlsl"; Stem = "black_mesh_lod_select_vulkan_hlsl" }
 )
+
+if ($ShaderFilter) {
+    $shaderJobs = @($shaderJobs | Where-Object { $_.Name -eq $ShaderFilter })
+    if ($shaderJobs.Count -eq 0) {
+        throw "Unknown Black-Mesh frontier shader filter: $ShaderFilter"
+    }
+}
 
 $tempRoot = Join-Path $env:TEMP "BlackEngine-FrontierSpirv"
 New-Item -ItemType Directory -Force -Path $tempRoot | Out-Null

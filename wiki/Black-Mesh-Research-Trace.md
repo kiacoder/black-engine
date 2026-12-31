@@ -12,7 +12,11 @@ This article connects Kiacoder's dated design records to public implementation a
 
 ## CPU culling result contract (2026-12-31)
 
-Zero-vertex leaves are rejected with a typed failure rather than a success with stale visibility output. [Regression](../tests/black_mesh_culling_tests.cpp) covers flat, hierarchical and single-root paths. Windows hierarchy/culling, strict GCC and ASan/UBSan passed locally; hosted evidence is pending. This reference culler assumes immutable builder-validated input, and the broader GPU hierarchy capacity review remains open. [Current status](../docs/CURRENT_STATUS.md) and [Bug Towers](../docs/PUBLIC_ISSUES.md).
+Zero-vertex leaves are rejected with a typed failure rather than a success with stale visibility output. [Regression](../tests/black_mesh_culling_tests.cpp) covers flat, hierarchical and single-root paths. Windows hierarchy/culling, strict GCC and ASan/UBSan passed locally; exact 0e4f830 passed all eight hosted workflows. This reference culler assumes immutable builder-validated input, and the broader GPU hierarchy capacity review remains open. [Current status](../docs/CURRENT_STATUS.md) and [Bug Towers](../docs/PUBLIC_ISSUES.md).
+
+## Vulkan leaf variant parity (2026-12-31)
+
+The [shader parity test](../tests/black_mesh_shader_parity_tests.cpp) requires canonical leaf logic to match the explicit Vulkan bindings variant. The prior revision fails this comparison, and the regenerated shader passes. Pinned DXC and SPIR-V validation are separate from physical GPU parity. Current-source D3D12/Vulkan culling passed 2/2 twice with matching CPU oracle, repeat/rebuild and 93,330 changed pixels. Hosted qualification is pending; broader hierarchy bounds and synchronization remain open in [Bug Towers](../docs/PUBLIC_ISSUES.md).
 
 ## Why seams and traversal deserve separate fixtures
 

@@ -2,9 +2,13 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - Black-Mesh Vulkan leaf shader parity
+
+The Vulkan HLSL variant now shares the canonical HLSL leaf capacity checks and bounded draw reservation. The regression detects prior source drift, verifies binding-only differences and generated SPIR-V provenance; Windows shader parity 1/1 passed. The pinned official DXC 1.10.2611.19 output was repeat-compiled byte-identically and validated with spirv-val for Vulkan 1.0; strict shader inventory and CTest gate unit tests pass. Hosted Windows CPU gate now requires shader parity (93 tests). Current native D3D12/Vulkan culling CTests both passed twice, identical valid-scene oracle results: 17/296 clusters, 58/100 visited nodes, 27 visible nodes, five levels, repeated frames and scene rebuild pass; 93,330 changed pixels on each. GPU temperature samples were 56.95–59.12 C during the repeat test window (not a peak measurement). Native build retains existing unrelated MSVC shadowing warnings. No rendering speed or arbitrary hierarchy-capacity claim. Hosted qualification pending. [Review scope](PUBLIC_ISSUES.md).
+
 ## 31 December 2026 - Black-Mesh CPU culling result contract
 
-Malformed zero-vertex leaf clusters previously returned error=none while leaving stale output. Flat, hierarchical and single-root culling now return invalidHierarchy transactionally. The new three-case regression fails on the prior implementation and passes after the correction; Windows hierarchy/culling 2/2, strict GCC and ASan/UBSan pass. The culler remains a reference path for immutable builder-validated input; this is not arbitrary hierarchy validation or GPU shader qualification. [Review scope](PUBLIC_ISSUES.md). Hosted qualification pending.
+Malformed zero-vertex leaf clusters previously returned error=none while leaving stale output. Flat, hierarchical and single-root culling now return invalidHierarchy transactionally. The new three-case regression fails on the prior implementation and passes after the correction; Windows hierarchy/culling 2/2, strict GCC and ASan/UBSan pass. The culler remains a reference path for immutable builder-validated input; this is not arbitrary hierarchy validation or GPU shader qualification. [Review scope](PUBLIC_ISSUES.md). Exact 0e4f830 passed all eight hosted workflows.
 
 ## 31 December 2026 - transactional refinement prefetch admission
 

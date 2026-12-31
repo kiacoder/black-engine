@@ -82,6 +82,27 @@ bool CheckGeneratedProvenance(const char* name, std::string_view source,
     return true;
 }
 
+bool CheckVulkanBindingOnly(std::string_view canonical, std::string_view vulkan) {
+    std::string plain = Normalize(vulkan);
+    // Vulkan differs only in the explicit descriptor binding declarations.
+    // Preserve all actual shader instructions and the resource declarations.
+    for (std::size_t binding = 0; binding < 5; ++binding) {
+        const std::string annotation = "[[vk::binding(" + std::to_string(binding) + ", 0)]] ";
+        const auto pos = plain.find(annotation);
+        if (pos == std::string::npos) {
+            std::cerr << "FAIL: missing Vulkan leaf binding " << binding << '\n';
+            return false;
+        }
+        plain.erase(pos, annotation.size());
+    }
+    if (plain != Normalize(canonical)) {
+        std::cerr << "FAIL: Vulkan leaf logic differs from the canonical HLSL\n";
+        return false;
+    }
+    std::cout << "PASS: Vulkan leaf logic and capacity contract parity\n";
+    return true;
+}
+
 bool CheckPair(const char* name, std::string_view embedded,
                const std::filesystem::path& standalone) {
     const std::string fileText = ReadText(standalone);
@@ -115,6 +136,7 @@ int main() {
     const auto shaderDir = root / "engine" / "shaders";
 
     bool ok = true;
+    ok &= CheckVulkanBindingOnly(black::shaders::kLeafCullHlsl, black::shaders::kLeafCullVulkanHlsl);
     ok &= CheckPair("hierarchy HLSL", black::shaders::kHierarchyCullHlsl,
                     shaderDir / "black_mesh_hierarchy_cull.hlsl");
     ok &= CheckPair("hierarchy GLSL", black::shaders::kHierarchyCullGlsl,

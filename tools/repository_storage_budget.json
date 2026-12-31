@@ -457,7 +457,7 @@
     "engine/shaders/generated/black_mesh_hzb_query_comp.h": ["24f1b30ef12af61c60c4683a886afbb116f1e945", 20110],
     "engine/shaders/generated/black_mesh_hzb_reduce_comp.h": ["f9082e66736071a12730e95101c37bc8c6bd1dfd", 11855],
     "engine/shaders/generated/black_mesh_leaf_cull_comp.h": ["b3ac13d39113cb8c408d8762de0aaf48a5b2145d", 23336],
-    "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": ["160cec916ac876a27f92986e172357212e45d92e", 13001],
+    "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": ["87adb3274f6d1d029c0b29b8c682348df89eefed", 16839],
     "engine/shaders/generated/black_mesh_lod_select_comp.h": ["89dd710714099283687506b0c5036d3c88d2ee02", 28632],
     "engine/shaders/generated/black_mesh_page_skin_pack_comp.h": ["3fa4ca752784a683c711b6c1f3451e4b9f74fc9a", 18818],
     "engine/shaders/generated/black_mesh_page_requests_comp.h": ["5b42f7f98fd3c3b2abada81fb0ea930d3655cc2b", 12100],
