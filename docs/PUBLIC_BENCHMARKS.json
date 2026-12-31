@@ -200,6 +200,18 @@
       "scope": "Local strict GCC 15.2 CPU reference culling, Dec 31; not render FPS"
     },
     {
+      "label": "Bounded page skin GPU submissions",
+      "value": "5 to 2 (60% fewer)",
+      "detail": "Five streamed 82-vertex pages, five tested deformation policies, exact CPU-oracle parity and second-chunk rollback. Up to four pages per completion wait; four scratch slots rather than one. Not FPS.",
+      "scope": "Verified software WARP and native RTX 4060 D3D12/Vulkan, Dec 31"
+    },
+    {
+      "label": "Batched packed DQS deformation (Vulkan)",
+      "value": "2.07× paired median",
+      "detail": "Same-build single-page API loop versus bounded batch, five pages and 82 vertices, six alternating pairs of ten iterations. Median per-side 2.145 to 1.086 ms; all six Vulkan pairs faster, D3D12 noisy (four of six faster). Raw evidence: docs/benchmarks/2026-12-31-page-skin-batches.json. Isolated CPU wall time; not FPS.",
+      "scope": "Local MSVC Release RTX 4060 native Vulkan, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

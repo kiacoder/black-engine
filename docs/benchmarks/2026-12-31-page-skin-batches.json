@@ -1,0 +1,109 @@
+{
+  "date": "2026-12-31",
+  "scope": "Isolated synchronous GPU page deformation CPU wall time. Not old executable vs new or frame/FPS benchmark.",
+  "parent_commit": "341a3847e909b066dd23ae56514ef9f888feef9c",
+  "source": "tests/black_mesh_extended_page_warp_tests.cpp",
+  "test_blob": "c95408e77dc231a48ae1177fbc7de6c84a09499c",
+  "page_skin_blob": "78dd2dcfbf9288c190e9c25c6cc4a1752e33de99",
+  "runtime_blob": "7bf3432a1754e28820cbc3162944a4ddac68cf31",
+  "compiler": "MSVC 19.52.37029.0 Release x64",
+  "adapter": "NVIDIA GeForce RTX 4060 Laptop GPU (explicit physical adapter)",
+  "command": "black_mesh_extended_page_warp_tests.exe native-d3d12|native-vulkan --ab (separate executions)",
+  "fixture": {
+    "pages": 5,
+    "vertices": 82,
+    "mode": "packed DQS, eight influences",
+    "draws": 5
+  },
+  "warmup_iterations_each": 3,
+  "iterations_per_timed_side": 10,
+  "measure": "Mean milliseconds per deformation of all five resident pages within each timed side; excludes readback of final posed vertices against CPU reference, but includes GPU status-validation wait/readback and draw buffer allocations. Distinct deformer instances; single-page API loop versus same-build bounded DeformMany, not previous binary.",
+  "execution_order": [
+    "serial,batch",
+    "batch,serial",
+    "serial,batch",
+    "batch,serial",
+    "serial,batch",
+    "batch,serial"
+  ],
+  "submissions_per_iteration": {
+    "serial": 5,
+    "batched": 2
+  },
+  "gpu_endpoint_samples": [
+    {
+      "mode": "native-d3d12 before",
+      "temperature_c": 62.59,
+      "util_percent": 0
+    },
+    {
+      "mode": "native-d3d12 after",
+      "temperature_c": 63.95,
+      "util_percent": 3
+    },
+    {
+      "mode": "native-vulkan before",
+      "temperature_c": 65.49,
+      "util_percent": 14
+    },
+    {
+      "mode": "native-vulkan after",
+      "temperature_c": 66.15,
+      "util_percent": 15
+    }
+  ],
+  "records": [
+    {
+      "backend": "d3d12",
+      "serial_ms": [
+        8.37447,
+        3.76856,
+        2.57902,
+        12.774,
+        21.9547,
+        13.1816
+      ],
+      "batched_ms": [
+        4.91978,
+        4.52104,
+        4.03392,
+        8.93736,
+        4.36294,
+        1.40256
+      ],
+      "median_serial_ms": 10.574235,
+      "median_batched_ms": 4.4419900000000005,
+      "median_paired_speedup": 1.5657426467994657,
+      "batched_wins": 4,
+      "all_timed_submission_counts_verified": true,
+      "final_pose_cpu_oracle_passed": true,
+      "noise_note": "Variable timings, two of six pairs slower; no reliable D3D12 speed conclusion. Retained all samples."
+    },
+    {
+      "backend": "vulkan",
+      "serial_ms": [
+        2.17072,
+        2.66005,
+        2.32785,
+        2.1198,
+        2.10645,
+        1.95873
+      ],
+      "batched_ms": [
+        1.04504,
+        1.20449,
+        1.12596,
+        1.03333,
+        0.95357,
+        1.20162
+      ],
+      "median_serial_ms": 2.1452600000000004,
+      "median_batched_ms": 1.0855000000000001,
+      "median_paired_speedup": 2.072300149288413,
+      "batched_wins": 6,
+      "all_timed_submission_counts_verified": true,
+      "final_pose_cpu_oracle_passed": true,
+      "noise_note": "All six pairs faster in this isolated fixture."
+    }
+  ]
+}

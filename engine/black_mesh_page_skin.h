@@ -1,6 +1,7 @@
 #pragma once
 #include "black_mesh_virtual_geometry_runtime.h"
 #include <memory>
+#include <vector>
 
 namespace black::mesh {
 // GPU-produced, draw-ready page with a conservative posed interval.
@@ -32,9 +33,9 @@ private:
     rhi::IDevice* device_=nullptr;
 };
 
-// Bounded synchronous first integration: repack actual GPU-resident page
-// streams with compute, dispatch the shared Scene skin shader, verify all
-// GPU status words, and publish draw-ready buffers only after the fence.
+// Bounded synchronous integration: repack actual GPU-resident page streams
+// with compute, dispatch the shared Scene skin shader, verify all GPU status
+// words, and publish draw-ready buffers only after their completion fences.
 // Not a CPU vertex upload. Device and source runtime must outlive the result.
 class BlackMeshPageSkinDeformerV1 {
 public:
@@ -48,9 +49,17 @@ public:
         std::uint64_t setsAllocated=0, successfulReuses=0;
     };
     ScratchDiagnosticsV1 ScratchDiagnostics() const noexcept {return scratchDiagnostics_;}
+    // At most four pages per submission: separate metadata, palette, status
+    // and packed scratch per page. The existing vertex cap also bounds the
+    // retained scratch memory. No result is published until all chunks pass.
+    static constexpr std::size_t kPagesPerSubmissionV1=4;
     bool Deform(const BlackMeshResidentDrawBatch& source,
                 std::span<const math::Mat4> palette,
                 std::unique_ptr<BlackMeshDeformedResidentBatch>& output,std::string& error);
+    bool DeformMany(std::span<const BlackMeshResidentDrawBatch> sources,
+                    std::span<const math::Mat4> palette,
+                    std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>>& output,
+                    std::string& error);
 private:
     struct State;
     rhi::IDevice& device_;

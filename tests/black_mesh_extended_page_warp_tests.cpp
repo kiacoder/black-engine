@@ -214,7 +214,7 @@ bool VerifyPosedBatch(IDevice& device,const BlackMeshDeformedResidentBatch& pose
     device.Destroy(read);return ok&&moved;
 }
 
-bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose,bool withTangents=true) {
+bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose,bool withTangents=true,bool benchmark=false) {
     MeshData source;
     constexpr std::uint32_t width=8,height=8;
     for(std::uint32_t y=0;y<=height;++y)for(std::uint32_t x=0;x<=width;++x) {
@@ -323,9 +323,18 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose,bool with
     }
     BlackMeshPageSkinDeformerV1 deformer(device);
     std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> posed;
+    const auto beforeDeform=device.LastSubmittedSerial();
     if(!runtime.BuildDeformedResidentDrawPlan(wanted,++frame,palette,deformer,posed,error)){
         std::cerr<<"DEFORM PLAN: "<<error<<'\n';return false;
     }
+    const auto submissions=device.LastSubmittedSerial()-beforeDeform;
+    // This fixture deliberately spans several source pages. Four page
+    // dispatches may share one bounded command-list completion fence.
+    if(plan.size()<2 || submissions!=(plan.size()+BlackMeshPageSkinDeformerV1::kPagesPerSubmissionV1-1)/BlackMeshPageSkinDeformerV1::kPagesPerSubmissionV1) {
+        std::cerr<<"DEFORM BATCH SUBMISSIONS: "<<plan.size()<<" pages, "<<submissions
+                 <<" submissions; expected "<<(plan.size()+BlackMeshPageSkinDeformerV1::kPagesPerSubmissionV1-1)/BlackMeshPageSkinDeformerV1::kPagesPerSubmissionV1<<'\n';return false;
+    }
+    std::cout<<"Page skin batch submission: "<<plan.size()<<" pages, "<<submissions<<" fences\n";
     std::size_t posedVertices=0;
     for(const auto& batch:posed) {
         BlackMeshPagePayload page;
@@ -336,6 +345,82 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose,bool with
         posedVertices+=page.geometry.vertices.size();
     }
     if(posedVertices!=vertices || posed.size()!=plan.size())return false;
+    // Opt-in, isolated CPU-wall-clock measurement of the same five resident
+    // packed DQS pages using the single-page API versus the batched API.
+    // No timing threshold: exact submissions and pose parity are the contracts.
+    if(benchmark) {
+        BlackMeshPageSkinDeformerV1 serialDeformer(device),batchDeformer(device);
+        std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> serialPose,batchPose;
+        constexpr unsigned repeats=10,pairs=6;
+        auto measure=[&](bool batched,unsigned count,double& ms){
+            const auto before=device.LastSubmittedSerial();
+            const auto start=std::chrono::steady_clock::now();
+            for(unsigned i=0;i<count;++i) {
+                if(batched) {
+                    if(!batchDeformer.DeformMany(plan,palette,batchPose,error))return false;
+                } else {
+                    std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> next;
+                    next.reserve(plan.size());
+                    for(const auto& page:plan) {
+                        std::unique_ptr<BlackMeshDeformedResidentBatch> item;
+                        if(!serialDeformer.Deform(page,palette,item,error))return false;
+                        next.push_back(std::move(item));
+                    }
+                    serialPose=std::move(next);
+                }
+            }
+            ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count()/count;
+            return device.LastSubmittedSerial()-before==count*(batched?submissions:plan.size());
+        };
+        double unused=0;
+        if(!measure(false,3,unused)||!measure(true,3,unused))return false;
+        for(unsigned i=0;i<pairs;++i) {
+            double serialMs=0,batchMs=0;
+            if(i%2==0) {
+                if(!measure(false,repeats,serialMs)||!measure(true,repeats,batchMs))return false;
+            } else if(!measure(true,repeats,batchMs)||!measure(false,repeats,serialMs))return false;
+            std::cout<<"PAGE_SKIN_AB pair="<<i<<" serial_ms="<<serialMs<<" batched_ms="<<batchMs
+                     <<" pages="<<plan.size()<<" repetitions="<<repeats<<'\n';
+        }
+        for(const auto* outputs:{&serialPose,&batchPose}) {
+            if(outputs->size()!=plan.size())return false;
+            for(const auto& batch:*outputs) {
+                BlackMeshPagePayload page;
+                if(!LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,batch->source.pageId,page,error)||
+                   !VerifyPosedBatch(device,*batch,page,palette))return false;
+            }
+        }
+        std::cout<<"PAGE_SKIN_AB verified all timed-path final poses and submission counts\n";
+    }
+    // A malformed page in the *second* chunk rejects the entire plan after
+    // an already completed first chunk. The caller's old outputs stay alive.
+    if(withTangents) {
+        if(plan.size()<=BlackMeshPageSkinDeformerV1::kPagesPerSubmissionV1)return false;
+        auto invalid=plan;
+        ++invalid.back().streamBytes[0];
+        std::vector<const BlackMeshDeformedResidentBatch*> retained;
+        for(const auto& batch:posed)retained.push_back(batch.get());
+        const auto beforeReject=device.LastSubmittedSerial();
+        if(deformer.DeformMany(invalid,palette,posed,error)||
+           error.find("Extended page stream extent mismatch")==std::string::npos||
+           device.LastSubmittedSerial()-beforeReject!=1||posed.size()!=retained.size())return false;
+        for(std::size_t i=0;i<posed.size();++i) {
+            BlackMeshPagePayload page;
+            if(posed[i].get()!=retained[i]||
+               !LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,posed[i]->source.pageId,page,error)||
+               !VerifyPosedBatch(device,*posed[i],page,palette))return false;
+        }
+        auto movedPalette=palette;movedPalette[7].at(3,1)+=.35f;
+        const auto beforeRetry=device.LastSubmittedSerial();
+        if(!deformer.DeformMany(plan,movedPalette,posed,error)||
+           device.LastSubmittedSerial()-beforeRetry!=submissions||posed.size()!=plan.size())return false;
+        for(const auto& batch:posed) {
+            BlackMeshPagePayload page;
+            if(!LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,batch->source.pageId,page,error)||
+               !VerifyPosedBatch(device,*batch,page,movedPalette))return false;
+        }
+        std::cout<<"Page skin second-chunk rejection preserves every prior result; moved retry exact\n";
+    }
     if(!withTangents) {
         std::uint64_t storage=0;
         for(const auto& batch:posed)storage+=batch->TangentStorageBytes();
@@ -409,7 +494,8 @@ int main(int argc,char** argv) {
     // third independent mode's receipt. Keep all explicit proof markers.
     std::cout<<"CTEST_FULL_OUTPUT\n";
     const std::string_view mode=argc==1?"warp":argv[1];
-    if(argc>2||(mode!="warp"&&mode!="native-d3d12"&&mode!="native-vulkan"))return 2;
+    const bool benchmark=argc==3&&std::string_view(argv[2])=="--ab";
+    if((argc>2&&!benchmark)||(mode!="warp"&&mode!="native-d3d12"&&mode!="native-vulkan"))return 2;
     const bool software=mode=="warp";
     DeviceDesc desc{};desc.gpuHint=software?"warp":"nvidia";
     std::string error;auto device=CreateDevice(mode=="native-vulkan"?Api::Vulkan:Api::Direct3D,desc,error);
@@ -455,7 +541,7 @@ int main(int argc,char** argv) {
           cache.WaitPageReady(0)&&ExactReadback(*device,cache.PageView(0),p0,false),
           "tight budget uses ten separate buffers, not lossy packed fallback");
     cache.Reset();
-    Check(RunResidentBatches(*device,true,false),"actual paged BSX to animated packed DQS plan");
+    Check(RunResidentBatches(*device,true,false,true,benchmark),"actual paged BSX to animated packed DQS plan");
     Check(RunResidentBatches(*device,false,true),"actual paged BSX to animated separate LBS inverse-transpose plan");
     Check(RunResidentBatches(*device,false,false),"actual paged BSX to animated separate LBS plan");
     Check(RunResidentBatches(*device,true,false,false),"actual paged BSX to animated packed DQS plan without tangents");

@@ -536,12 +536,7 @@ bool BlackMeshVirtualGeometryRuntime::BuildDeformedResidentDrawPlan(
         pages.reserve(source.size());
         for(const auto& batch:source)pages.push_back(batch.pageId);
         std::vector<std::unique_ptr<BlackMeshDeformedResidentBatch>> candidate;
-        candidate.reserve(source.size());
-        for(const auto& batch:source) {
-            std::unique_ptr<BlackMeshDeformedResidentBatch> ready;
-            if(!deformer.Deform(batch,palette,ready,error))return false;
-            candidate.push_back(std::move(ready));
-        }
+        if(!deformer.DeformMany(source,palette,candidate,error))return false;
         if(!SetActivePages(pages,frameSerial)){error="Animated page protection failed";return false;}
         output=std::move(candidate);error.clear();return true;
     } catch(const std::bad_alloc&) {
