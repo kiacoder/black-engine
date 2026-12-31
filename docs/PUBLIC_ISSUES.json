@@ -694,7 +694,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "Virtual-geometry PrefetchPages partially queues before returning failure",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {

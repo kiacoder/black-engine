@@ -6,7 +6,7 @@ Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_
 
 Two legacy axis-aligned physics audit candidates (A9-DEEP-042/043) are reconciled as intentional contracts, not new runtime repairs. Static roots are not counted resting dynamics and successful mutations invalidate contact views; rejected mutations preserve them. Windows standalone 33/33, strict GCC Release and ASan/UBSan 21/21 cases passed locally. Hosted qualification pending. [Physics contract](2d/physics2d.md).
 
-Explicit prefetch stages valid logical intent batches before bounded I/O admission, with typed reader allocation rollback and retry. Windows/GCC reader and residency, cooperative, scoped sanitizer and actual software WARP asset gate passed. [Evidence and limits](BLACK_ENGINE_CORE_PREFETCH_TRANSACTION_2026-12-31.md); original d6d0f21 8/9 hosted, real WASM test failed because exception catching was disabled. Explicit -fexceptions correction passes actual local Emscripten reader and all three browser previews; corrective hosted qualification pending.
+Explicit prefetch stages valid logical intent batches before bounded I/O admission, with typed reader allocation rollback and retry. Windows/GCC reader and residency, cooperative, scoped sanitizer and actual software WARP asset gate passed. [Evidence and limits](BLACK_ENGINE_CORE_PREFETCH_TRANSACTION_2026-12-31.md); original d6d0f21 8/9 hosted, real WASM test failed because exception catching was disabled. Explicit -fexceptions correction passes actual local Emscripten reader and all three browser previews; corrective a166b67 passed all five triggered hosted workflows (seven browser jobs), with unchanged runtime/test source.
 
 ## 31 December 2026 - streaming byte-budget backfill
 
