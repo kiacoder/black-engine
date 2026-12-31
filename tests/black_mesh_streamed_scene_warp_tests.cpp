@@ -1,5 +1,6 @@
 // Default strict software-only Scene renderer integration; opt-in native GPU modes.
 #include "renderer.h"
+#include "rhi/rhi_device.h"
 #include "skin_deform.h"
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
@@ -11,6 +12,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <filesystem>
 #include <iostream>
 #include <set>
@@ -663,7 +666,162 @@ bool MakeCertifiedMixedOracle(const MeshData& source,const GpuLodHierarchy& atla
     return result.indices.size()/3u==selection.selectedTriangles&&Scene::ValidateMeshData(result);
 }
 
-int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api){
+// Direct GPU compute proof on the real certified atlas. This prototype
+// deliberately does not yet publish results to Renderer or change its CPU
+// fallback. Runtime compilation is separate from the canonical shader gate.
+int VerifyCertifiedGpuKeyPlan(bool software,rhi::Api api,const GpuLodHierarchy& atlas,
+    const std::vector<NativePbrNodeBoundaryProofV1>& certs,
+    const std::vector<double>& baseErrors,const std::vector<double>& middleErrors,
+    const std::vector<double>& highErrors,double refine,double coarsen){
+    using namespace rhi;
+    std::cout<<"CTEST_FULL_OUTPUT\n";
+    DeviceDesc desc{};desc.gpuHint=software?"warp":"nvidia";
+    std::string err;auto dev=CreateDevice(api,desc,err);
+    if(!dev||dev->IsVerifiedSoftwareAdapterV1()!=software||
+       (!software&&dev->AdapterName().find("NVIDIA")==std::string::npos))
+        return fail("GPU key plan adapter identity: "+err);
+    const char* backend=api==Api::Vulkan?"Vulkan":"Direct3D 12";
+    static constexpr char hlsl[]=R"shader(// Test-only compute prototype: exact integer-key certified frontier.
+StructuredBuffer<uint4> nodes : register(t0);
+StructuredBuffer<uint2> clusters : register(t1);
+StructuredBuffer<uint> params : register(t2);
+RWStructuredBuffer<uint> output : register(u0);
+bool Less(uint2 a,uint2 b){return a.y<b.y||(a.y==b.y&&a.x<b.x);}
+bool Coarse(uint4 n){
+    uint2 e=n.zw;
+    uint2 limit=(n.y&2u)!=0u?uint2(params[2],params[3]):uint2(params[4],params[5]);
+    return (n.y&1u)!=0u&&(Less(e,limit)||((n.y&2u)!=0u&&all(e==limit)));
+}
+[numthreads(64,1,1)]
+void main(uint3 tid:SV_DispatchThreadID){
+    uint id=tid.x;
+    if(id>=params[1])return;
+    uint2 record=clusters[id];
+    uint n=record.x;
+    if(record.y>1u||n>=params[0]){output[id]=2u;return;}
+    bool selected=false;
+    [loop] for(uint depth=0u;depth<64u;++depth){
+        if(n>=params[0]){output[id]=2u;return;}
+        uint4 node=nodes[n];
+        if(node.y>3u||node.w>0x7fefffffu){output[id]=2u;return;}
+        bool choose=Coarse(node);
+        selected=depth==0u?(choose==(record.y!=0u)):selected&&!choose;
+        n=node.x;
+        if(n==0xffffffffu){output[id]=selected?1u:0u;return;}
+    }
+    output[id]=2u;
+}
+)shader";
+    static constexpr char glsl[]=R"shader(#version 450
+// Test-only compute prototype: exact integer-key certified frontier.
+layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
+layout(std430,set=0,binding=0) readonly buffer Nodes {uvec4 nodes[];};
+layout(std430,set=0,binding=1) readonly buffer Clusters {uvec2 clusters[];};
+layout(std430,set=0,binding=2) readonly buffer Params {uint params[];};
+layout(std430,set=0,binding=3) writeonly buffer Output {uint outputFlags[];};
+bool lessKey(uvec2 a,uvec2 b){return a.y<b.y||(a.y==b.y&&a.x<b.x);}
+bool coarse(uvec4 n){
+    uvec2 e=n.zw;
+    uvec2 limit=(n.y&2u)!=0u?uvec2(params[2],params[3]):uvec2(params[4],params[5]);
+    return (n.y&1u)!=0u&&(lessKey(e,limit)||((n.y&2u)!=0u&&all(equal(e,limit))));
+}
+void main(){
+    uint id=gl_GlobalInvocationID.x;
+    if(id>=params[1])return;
+    uvec2 record=clusters[id];
+    uint n=record.x;
+    if(record.y>1u||n>=params[0]){outputFlags[id]=2u;return;}
+    bool selected=false;
+    for(uint depth=0u;depth<64u;++depth){
+        if(n>=params[0]){outputFlags[id]=2u;return;}
+        uvec4 node=nodes[n];
+        if(node.y>3u||node.w>0x7fefffffu){outputFlags[id]=2u;return;}
+        bool choose=coarse(node);
+        selected=depth==0u?(choose==(record.y!=0u)):selected&&!choose;
+        n=node.x;
+        if(n==0xffffffffu){outputFlags[id]=selected?1u:0u;return;}
+    }
+    outputFlags[id]=2u;
+}
+)shader";
+    const auto* code=api==Api::Vulkan?glsl:hlsl;
+    const auto shader=dev->CreateShader(ShaderStage::Compute,code,std::strlen(code),"main",api==Api::Vulkan?"comp":"cs_5_0");
+    const ComputeStorageBindingDesc bindings[]={{0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
+        {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::ReadWrite}};
+    const auto pipeline=shader?dev->CreateComputePipeline({shader,bindings,4}):ComputePipelineHandle{};
+    if(!pipeline)return fail("GPU key plan compute creation: "+dev->LastError());
+    const auto ro=std::uint16_t(BufferUsage::StorageReadOnly)|std::uint16_t(BufferUsage::CopyDestination);
+    const auto rw=std::uint16_t(BufferUsage::Storage)|std::uint16_t(BufferUsage::CopySource)|std::uint16_t(BufferUsage::CopyDestination);
+    auto make=[&](std::size_t bytes,std::uint16_t usage,const void* data,MemoryResidency residency=MemoryResidency::DeviceLocal){
+        BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;d.initialData=data;d.residency=residency;return dev->CreateBuffer(d);
+    };
+    constexpr std::uint32_t guard=0x1234abcdu;
+    std::size_t cases=0,flags=0;
+    auto run=[&](const std::vector<double>& errors,const std::vector<std::uint8_t>& prior,
+        const std::vector<NativePbrNodeBoundaryProofV1>& proofs,CertifiedPbrFrontierV1& admitted){
+        CertifiedPbrGpuSelectionInputV1 input;CertifiedPbrFrontierV1 expected;
+        if(!BuildCertifiedPbrGpuSelectionInputV1(atlas,proofs,errors,prior,refine,coarsen,input)||
+           !SelectCertifiedPbrFrontierV1(atlas,proofs,errors,prior,refine,coarsen,expected))return false;
+        const std::uint32_t params[]={static_cast<std::uint32_t>(input.nodes.size()),
+            static_cast<std::uint32_t>(input.clusters.size()),input.refineLow,input.refineHigh,input.coarsenLow,input.coarsenHigh};
+        std::vector<std::uint32_t> actual(input.clusters.size()+1,guard);
+        const std::array<std::size_t,4> sizes{input.nodes.size()*sizeof(CertifiedPbrGpuNodeV1),
+            input.clusters.size()*sizeof(CertifiedPbrGpuClusterV1),sizeof(params),actual.size()*sizeof(std::uint32_t)};
+        const std::array<const void*,4> data{input.nodes.data(),input.clusters.data(),params,actual.data()};
+        std::array<BufferHandle,4> buffers{};
+        for(unsigned j=0;j<4;++j)buffers[j]=make(sizes[j],j==3?rw:ro,data[j]);
+        const auto read=make(sizes[3],std::uint16_t(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);
+        if(!read||std::any_of(buffers.begin(),buffers.end(),[](auto b){return !b;}))return false;
+        const auto cmd=dev->BeginCommandList();
+        if(!cmd)return false;
+        bool ok=dev->BindComputePipeline(cmd,pipeline);
+        for(unsigned j=0;ok&&j<4;++j)ok=dev->TransitionBuffer(cmd,buffers[j],j==3?BufferState::StorageReadWrite:BufferState::StorageRead)&&
+            dev->BindStorageBuffer(cmd,j,buffers[j],0,sizes[j]);
+        ok=ok&&dev->Dispatch(cmd,(params[1]+63u)/64u,1,1)&&
+            dev->TransitionBuffer(cmd,buffers[3],BufferState::CopySource)&&dev->TransitionBuffer(cmd,read,BufferState::CopyDestination)&&
+            dev->CopyBuffer(cmd,buffers[3],0,read,0,sizes[3])&&dev->TransitionBuffer(cmd,read,BufferState::HostRead);
+        if(!ok){dev->AbortCommandList(cmd);return false;}
+        dev->EndCommandList(cmd);const auto fence=dev->Submit(cmd);
+        if(!fence||!dev->WaitForValue(fence)||!dev->ReadBuffer(read,0,actual.data(),sizes[3]))return false;
+        for(auto b:buffers)dev->Destroy(b);dev->Destroy(read);
+        if(actual.back()!=guard)return false;
+        std::vector<std::uint32_t> selected;
+        for(std::size_t c=0;c<input.clusters.size();++c){
+            if(actual[c]>1u)return false;
+            if(actual[c])selected.push_back(static_cast<std::uint32_t>(c));
+        }
+        if(!ValidateCertifiedPbrFrontierClustersV1(atlas,proofs,selected,prior,admitted)||
+            admitted.clusters!=expected.clusters||admitted.coarseStates!=expected.coarseStates||
+            admitted.selectedTriangles!=expected.selectedTriangles)return false;
+        ++cases;flags+=input.clusters.size();return true;
+    };
+    std::vector<std::uint8_t> states(atlas.nodes.size(),0);
+    CertifiedPbrFrontierV1 first,middle,high,restore;
+    if(!run(baseErrors,states,certs,first)||!run(middleErrors,first.coarseStates,certs,middle)||
+       !run(highErrors,middle.coarseStates,certs,high)||!run(baseErrors,high.coarseStates,certs,restore)||
+       first.clusters!=restore.clusters||first.selectedTriangles>=middle.selectedTriangles||
+       middle.selectedTriangles>=high.selectedTriangles)return fail("GPU key plan actual mixed/intermediate/base/restore: "+dev->LastError());
+    for(const double value:{0.0,std::nextafter(coarsen,0.0),coarsen,std::nextafter(coarsen,refine),
+        std::nextafter(refine,coarsen),refine,std::nextafter(refine,std::numeric_limits<double>::infinity()),
+        std::numeric_limits<double>::max()}){
+        const std::vector<double> errors(atlas.nodes.size(),value);
+        CertifiedPbrFrontierV1 boundary;
+        if(!run(errors,states,certs,boundary)||!run(errors,first.coarseStates,certs,boundary))
+            return fail("GPU key plan exact double boundary: "+dev->LastError());
+    }
+    auto uncertified=certs;
+    for(auto& c:uncertified)c.status=NativePbrNodeBoundaryStatusV1::boundaryMismatch;
+    CertifiedPbrFrontierV1 lossless;
+    if(!run(baseErrors,first.coarseStates,uncertified,lossless)||lossless.coarseNodes||
+       lossless.baseClusters!=atlas.baseClusterCount)return fail("GPU key plan uncertified fallback");
+    dev->Destroy(pipeline);dev->Destroy(shader);
+    std::cout<<"PASS certified GPU key prototype "<<(software?"verified WARP":"verified NVIDIA")<<" backend="<<backend
+       <<" cases="<<cases<<" flags="<<flags<<" untouched guards, exact CPU oracle; mixed="<<first.selectedTriangles
+       <<" intermediate="<<middle.selectedTriangles<<" refined="<<high.selectedTriangles<<" CPU-projected errors\n";
+    return 0;
+}
+
+int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=false){
     // One connected static surface with varying camera distance and
     // continuous authored position/color/normal/tangent/UV boundaries.
     MeshData source;
@@ -752,6 +910,12 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api){
         }
     }
     if(!coarsen||!middleViewport)return fail("no distinct certified mixed transition in test fixture");
+    if(computeOnly){
+        auto mid=errorsFor(camera,middleViewport);
+        if(mid.size()!=errors.size())return fail("GPU key prototype intermediate errors");
+        for(std::size_t i=0;i<mid.size();++i)mid[i]=(std::max)(mid[i],errors[i]);
+        return VerifyCertifiedGpuKeyPlan(software,api,atlas,certificates,errors,mid,auxErrors,refine,coarsen);
+    }
     MeshData mixedMesh,middleMesh,auxMesh;
     if(!MakeCertifiedMixedOracle(source,atlas,expected,mixedMesh)||
        !MakeCertifiedMixedOracle(source,atlas,middleExpected,middleMesh)||
@@ -856,6 +1020,8 @@ int main(int argc,char** argv){
     // No-argument CTest remains the strict WARP software gate.
     const bool software=argc==1;
     const std::string_view mode=argc==2?argv[1]:"";
+    if(mode=="--gpu-key-warp"||mode=="--gpu-key-d3d12"||mode=="--gpu-key-vulkan")
+        return VerifyNativeCertifiedMixedPbr(mode=="--gpu-key-warp",mode=="--gpu-key-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,true);
     if(mode=="--mixed-pbr-warp"||mode=="--mixed-pbr-d3d12"||mode=="--mixed-pbr-vulkan")
         return VerifyNativeCertifiedMixedPbr(mode=="--mixed-pbr-warp",mode=="--mixed-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(mode=="--adaptive-pbr-warp"||mode=="--adaptive-pbr-d3d12"||mode=="--adaptive-pbr-vulkan")

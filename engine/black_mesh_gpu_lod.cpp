@@ -898,6 +898,148 @@ bool SelectCertifiedPbrFrontierV1(const GpuLodHierarchy& hierarchy,
     }catch(const std::bad_alloc&){return false;}
 }
 
+bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const std::uint32_t> proposed,
+    std::span<const std::uint8_t> previous,
+    CertifiedPbrFrontierV1& output) noexcept{
+    try{
+        constexpr std::size_t limit=262144;
+        const auto count=hierarchy.nodes.size(),clusters=hierarchy.geometry.clusters.size();
+        if(!count||count>limit||!clusters||clusters>limit||
+           !hierarchy.sourceTriangleCount||hierarchy.sourceTriangleCount>limit||
+           !hierarchy.baseClusterCount||hierarchy.baseClusterCount>clusters||
+           hierarchy.rootNodes.empty()||hierarchy.rootNodes.size()>count||
+           hierarchy.clusterSourceTriangleOffsets.size()!=clusters+1||
+           certificates.size()!=count||previous.size()!=count||
+           proposed.empty()||proposed.size()>clusters)return false;
+        if(std::any_of(previous.begin(),previous.end(),[](auto v){return v>1;}))return false;
+        // A selected ID is consumed exactly once, by a whole certified node
+        // or a lossless child. An otherwise complete ancestry partition is
+        // insufficient when it contains only part of a certified node.
+        std::vector<std::uint8_t> membership(clusters,0);
+        for(auto id:proposed){
+            if(id>=clusters||membership[id])return false;
+            membership[id]=1;
+        }
+        CertifiedPbrFrontierV1 candidate;
+        candidate.coarseStates.assign(previous.begin(),previous.end());
+        std::vector<std::uint8_t> visited(count,0);
+        std::vector<std::uint32_t> stack(hierarchy.rootNodes.begin(),hierarchy.rootNodes.end());
+        std::size_t consumed=0;
+        auto consume=[&](std::uint32_t id){
+            if(id>=clusters||membership[id]!=1)return false;
+            membership[id]=2;++consumed;return true;
+        };
+        while(!stack.empty()){
+            const auto id=stack.back();stack.pop_back();
+            if(id>=count||visited[id])return false;
+            visited[id]=1;
+            const auto& node=hierarchy.nodes[id];
+            if(node.children.empty()||node.coarseClusterIds.empty()||
+               node.coarseClusterIds.size()>clusters||node.children.size()>clusters+count)return false;
+            bool coarse=false;
+            for(auto cid:node.coarseClusterIds){
+                if(cid<hierarchy.baseClusterCount||cid>=clusters)return false;
+                if(membership[cid])coarse=true;
+            }
+            candidate.coarseStates[id]=coarse?1u:0u;
+            if(coarse){
+                if(!certificates[id])return false;
+                for(auto cid:node.coarseClusterIds)if(!consume(cid))return false;
+                ++candidate.coarseNodes;
+            }else{
+                for(const auto& child:node.children){
+                    if(child.kind==HierarchyChildKind::node){
+                        if(child.index>=count||stack.size()>=count)return false;
+                        stack.push_back(child.index);
+                    }else if(child.kind==HierarchyChildKind::cluster){
+                        if(child.index>=hierarchy.baseClusterCount||!consume(child.index))return false;
+                        ++candidate.baseClusters;
+                    }else return false;
+                }
+            }
+        }
+        if(consumed!=proposed.size())return false;
+        candidate.clusters.assign(proposed.begin(),proposed.end());
+        std::sort(candidate.clusters.begin(),candidate.clusters.end());
+        std::vector<std::uint8_t> covered(hierarchy.sourceTriangleCount,0);
+        std::size_t coveredCount=0;
+        for(auto cid:candidate.clusters){
+            const auto first=hierarchy.clusterSourceTriangleOffsets[cid],end=hierarchy.clusterSourceTriangleOffsets[cid+1];
+            if(first>=end||end>hierarchy.clusterSourceTriangleIds.size())return false;
+            for(auto j=first;j<end;++j){
+                const auto source=hierarchy.clusterSourceTriangleIds[static_cast<std::size_t>(j)];
+                if(source>=covered.size()||covered[source])return false;
+                covered[source]=1;++coveredCount;
+            }
+            candidate.selectedTriangles+=hierarchy.geometry.clusters[cid].triangleCount;
+        }
+        if(coveredCount!=covered.size())return false;
+        output=std::move(candidate);return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+
+bool BuildCertifiedPbrGpuSelectionInputV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const double> projected,
+    std::span<const std::uint8_t> previous,
+    double refine,double coarsen,CertifiedPbrGpuSelectionInputV1& output) noexcept{
+    static_assert(sizeof(double)==8&&std::numeric_limits<double>::is_iec559);
+    try{
+        constexpr std::size_t limit=262144;
+        const auto count=hierarchy.nodes.size(),clusters=hierarchy.geometry.clusters.size();
+        if(!count||count>limit||!clusters||clusters>limit||
+           !hierarchy.baseClusterCount||hierarchy.baseClusterCount>clusters||
+           hierarchy.rootNodes.empty()||hierarchy.rootNodes.size()>count||
+           certificates.size()!=count||projected.size()!=count||previous.size()!=count||
+           !std::isfinite(refine)||!std::isfinite(coarsen)||coarsen<0.0||refine<=coarsen)return false;
+        auto words=[](double n,std::uint32_t& lo,std::uint32_t& hi){
+            const auto bits=std::bit_cast<std::uint64_t>(n==0.0?0.0:n);
+            lo=static_cast<std::uint32_t>(bits);hi=static_cast<std::uint32_t>(bits>>32);
+        };
+        CertifiedPbrGpuSelectionInputV1 candidate;
+        candidate.nodes.resize(count);candidate.clusters.resize(clusters);
+        words(refine,candidate.refineLow,candidate.refineHigh);
+        words(coarsen,candidate.coarsenLow,candidate.coarsenHigh);
+        std::vector<std::uint8_t> seen(count,0);
+        std::vector<std::pair<std::uint32_t,std::uint32_t>> frontier;
+        frontier.reserve(count);
+        for(auto root:hierarchy.rootNodes){
+            if(root>=count||seen[root])return false;
+            seen[root]=1;frontier.emplace_back(root,1u);
+        }
+        auto owner=[&](std::uint32_t c,std::uint32_t n,bool coarse){
+            if(c>=clusters||(coarse?c<hierarchy.baseClusterCount:c>=hierarchy.baseClusterCount)||
+               candidate.clusters[c].owner!=UINT32_MAX)return false;
+            candidate.clusters[c]={n,coarse?1u:0u};return true;
+        };
+        for(std::size_t slot=0;slot<frontier.size();++slot){
+            const auto [id,depth]=frontier[slot];
+            const auto& node=hierarchy.nodes[id];
+            if(node.children.empty()||node.coarseClusterIds.empty()||
+               node.children.size()>clusters+count||node.coarseClusterIds.size()>clusters||
+               !std::isfinite(projected[id])||projected[id]<0.0||previous[id]>1)return false;
+            auto& packed=candidate.nodes[id];
+            packed.flags=(certificates[id]?1u:0u)|(previous[id]?2u:0u);
+            words(projected[id],packed.errorLow,packed.errorHigh);
+            for(auto c:node.coarseClusterIds)if(!owner(c,id,true))return false;
+            for(const auto& child:node.children){
+                if(child.kind==HierarchyChildKind::node){
+                    if(child.index>=count||seen[child.index]||depth>=64)return false;
+                    seen[child.index]=1;candidate.nodes[child.index].parent=id;
+                    frontier.emplace_back(child.index,depth+1);
+                }else if(child.kind==HierarchyChildKind::cluster){
+                    if(!owner(child.index,id,false))return false;
+                }else return false;
+            }
+        }
+        if(frontier.size()!=count||std::any_of(candidate.clusters.begin(),candidate.clusters.end(),
+            [](const auto& c){return c.owner==UINT32_MAX;}))return false;
+        output=std::move(candidate);return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept {
     switch (error) {
     case GpuLodHierarchyError::none: return "no error";

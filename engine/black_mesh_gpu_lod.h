@@ -136,6 +136,45 @@ bool SelectCertifiedPbrFrontierV1(const GpuLodHierarchy& hierarchy,
     double refineThresholdPixels,double coarsenThresholdPixels,
     CertifiedPbrFrontierV1& output) noexcept;
 
+// Structural admission gate for a future asynchronous GPU-selected frontier.
+// Input order is irrelevant (GPU append order is not deterministic). A whole
+// certified node or all its recursively selected children must be present;
+// partial coarse nodes, duplicate/foreign IDs and incomplete ancestry reject
+// transactionally. This does not validate camera error, result freshness,
+// residency or frame ownership; those are separate caller obligations.
+bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const std::uint32_t> proposedClusters,
+    std::span<const std::uint8_t> previousCoarseStates,
+    CertifiedPbrFrontierV1& output) noexcept;
+
+// GPU selection input uses the exact bit ordering of nonnegative finite
+// IEEE-754 doubles, split into two uint32 words. No shader FP64 capability or
+// near-threshold float rounding is required. Errors are still CPU-projected.
+// One thread per atlas cluster can inspect its owner and ancestors (<=64).
+struct CertifiedPbrGpuNodeV1 {
+    std::uint32_t parent=UINT32_MAX,flags=0,errorLow=0,errorHigh=0;
+};
+struct CertifiedPbrGpuClusterV1 {
+    std::uint32_t owner=UINT32_MAX,coarse=0;
+};
+struct CertifiedPbrGpuSelectionInputV1 {
+    std::vector<CertifiedPbrGpuNodeV1> nodes;
+    std::vector<CertifiedPbrGpuClusterV1> clusters;
+    std::uint32_t refineLow=0,refineHigh=0,coarsenLow=0,coarsenHigh=0;
+};
+static_assert(sizeof(CertifiedPbrGpuNodeV1)==16);
+static_assert(sizeof(CertifiedPbrGpuClusterV1)==8);
+// Trusted immutable hierarchy + fresh CPU projected errors. Flags bit 0 is
+// certified; bit 1 is previous coarse state. Rejects incomplete topology,
+// duplicate ownership, invalid numeric input or depth >64 transactionally.
+bool BuildCertifiedPbrGpuSelectionInputV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const double> projectedErrorPixels,
+    std::span<const std::uint8_t> previousCoarseStates,
+    double refineThresholdPixels,double coarsenThresholdPixels,
+    CertifiedPbrGpuSelectionInputV1& output) noexcept;
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 
 } // namespace black::mesh

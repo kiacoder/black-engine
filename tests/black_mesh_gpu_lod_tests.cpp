@@ -694,6 +694,7 @@ int main() {
                       mixed.coarseNodes==1&&mixed.baseClusters>0&&mixed.selectedTriangles<staticSource.indices.size()/3u,
                       "certified mixed frontier selects one coarse patch and lossless neighbors with exact ancestry");
                 const auto previous=mixed.clusters;
+                if(previous.empty()||!mixed.coarseNodes||!mixed.baseClusters)return 1;
                 errors[mixedNode]=1.5;
                 Check(SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,mixed.coarseStates,2,1,mixed)&&mixed.clusters==previous,
                       "certified mixed frontier preserves coarse node in hysteresis deadband");
@@ -703,6 +704,103 @@ int main() {
                       lossless.coarseNodes==0&&lossless.baseClusters==staticAtlas.baseClusterCount&&
                       lossless.selectedTriangles==staticSource.indices.size()/3u,
                       "uncertified coarse patch refines to lossless even when previously coarse");
+                // GPU append order is nondeterministic; validate the proposed
+                // complete frontier independently of the CPU selector.
+                CertifiedPbrFrontierV1 admitted;
+                auto reversed=previous;std::reverse(reversed.begin(),reversed.end());
+                Check(ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,reversed,states,admitted)&&
+                      admitted.clusters==previous&&admitted.coarseStates==mixed.coarseStates&&
+                      admitted.coarseNodes==mixed.coarseNodes&&admitted.baseClusters==mixed.baseClusters&&
+                      admitted.selectedTriangles==mixed.selectedTriangles,
+                      "unordered proposed mixed frontier reconstructs the exact CPU-selected plan");
+                const auto saved=admitted;
+                const auto unchanged=[&](){return admitted.clusters==saved.clusters&&
+                    admitted.coarseStates==saved.coarseStates&&admitted.coarseNodes==saved.coarseNodes&&
+                    admitted.baseClusters==saved.baseClusters&&admitted.selectedTriangles==saved.selectedTriangles;};
+                auto bad=reversed;bad.push_back(bad.front());
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,bad,states,admitted)&&unchanged(),
+                      "duplicate proposed cluster rejected transactionally");
+                bad=reversed;bad.front()=UINT32_MAX;
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,bad,states,admitted)&&unchanged(),
+                      "out-of-range proposed cluster rejected transactionally");
+                bad=reversed;
+                bad.erase(std::find_if(bad.begin(),bad.end(),[&](auto c){return c<staticAtlas.baseClusterCount;}));
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,bad,states,admitted)&&unchanged(),
+                      "partial lossless frontier rejected transactionally");
+                bad=reversed;
+                bad.erase(std::find_if(bad.begin(),bad.end(),[&](auto c){return c>=staticAtlas.baseClusterCount;}));
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,bad,states,admitted)&&unchanged(),
+                      "partial or missing coarse node rejected transactionally");
+                bad=reversed;
+                for(std::uint32_t c=0;c<staticAtlas.baseClusterCount;++c)
+                    if(std::find(bad.begin(),bad.end(),c)==bad.end()){bad.push_back(c);break;}
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,bad,states,admitted)&&unchanged(),
+                      "overlapping selected ancestor and descendant rejected transactionally");
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,uncertified,reversed,states,admitted)&&unchanged(),
+                      "uncertified proposed coarse node rejected transactionally");
+                auto invalidStates=states;invalidStates[mixedNode]=2;
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,reversed,invalidStates,admitted)&&unchanged(),
+                      "invalid previous state rejected transactionally");
+                Check(!ValidateCertifiedPbrFrontierClustersV1(staticAtlas,proofs,{},states,admitted)&&unchanged(),
+                      "empty proposed frontier rejected transactionally");
+                auto badAtlas=staticAtlas;
+                const auto badId=badAtlas.clusterSourceTriangleOffsets[previous.front()];
+                badAtlas.clusterSourceTriangleIds[static_cast<std::size_t>(badId)]=UINT32_MAX;
+                Check(!ValidateCertifiedPbrFrontierClustersV1(badAtlas,proofs,reversed,states,admitted)&&unchanged(),
+                      "invalid proposed source ancestry rejected transactionally");
+                Check(ValidateCertifiedPbrFrontierClustersV1(staticAtlas,uncertified,lossless.clusters,mixed.coarseStates,admitted)&&
+                      admitted.clusters==lossless.clusters&&admitted.coarseStates==lossless.coarseStates&&
+                      admitted.selectedTriangles==lossless.selectedTriangles&&admitted.coarseNodes==0,
+                      "complete lossless proposed plan accepted with uncertified nodes");
+                std::cout<<"PBR proposed frontier admission: unordered mixed and lossless accepted; nine incomplete/invalid plans rejected transactionally\n";
+                // GPU selection can compare bitwise nonnegative double keys
+                // exactly even on devices lacking shader FP64 arithmetic.
+                auto gpuSelection=[&](std::span<const double> projected,std::span<const std::uint8_t> prior,
+                    std::span<const NativePbrNodeBoundaryProofV1> certs,const char* label){
+                    CertifiedPbrGpuSelectionInputV1 input;
+                    CertifiedPbrFrontierV1 cpu,decoded;
+                    const bool setup=BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,certs,projected,prior,2,1,input)&&
+                        SelectCertifiedPbrFrontierV1(staticAtlas,certs,projected,prior,2,1,cpu);
+                    Check(setup,label);
+                    if(!setup)return;
+                    auto coarse=[&](const CertifiedPbrGpuNodeV1& n){
+                        const auto hi=(n.flags&2u)?input.refineHigh:input.coarsenHigh;
+                        const auto lo=(n.flags&2u)?input.refineLow:input.coarsenLow;
+                        const bool less=n.errorHigh<hi||(n.errorHigh==hi&&n.errorLow<lo);
+                        const bool equal=n.errorHigh==hi&&n.errorLow==lo;
+                        return (n.flags&1u)!=0u&&(less||((n.flags&2u)!=0u&&equal));
+                    };
+                    std::vector<std::uint32_t> result;
+                    for(std::size_t c=0;c<input.clusters.size();++c){
+                        const auto record=input.clusters[c];
+                        bool selected=coarse(input.nodes[record.owner])==(record.coarse!=0u);
+                        for(auto p=input.nodes[record.owner].parent;selected&&p!=UINT32_MAX;p=input.nodes[p].parent)
+                            selected=!coarse(input.nodes[p]);
+                        if(selected)result.push_back(static_cast<std::uint32_t>(c));
+                    }
+                    Check(ValidateCertifiedPbrFrontierClustersV1(staticAtlas,certs,result,prior,decoded)&&
+                        decoded.clusters==cpu.clusters&&decoded.coarseStates==cpu.coarseStates&&
+                        decoded.selectedTriangles==cpu.selectedTriangles,label);
+                };
+                for(double e:{-0.0,std::nextafter(1.0,0.0),1.0,std::nextafter(1.0,2.0),
+                    std::nextafter(2.0,0.0),2.0,std::nextafter(2.0,3.0),
+                    std::numeric_limits<double>::max()}){
+                    auto exactErrors=errors;exactErrors[mixedNode]=e;
+                    gpuSelection(exactErrors,states,proofs,"GPU key plan exact at coarsen/refine boundary from lossless");
+                    gpuSelection(exactErrors,mixed.coarseStates,proofs,"GPU key plan exact at coarsen/refine boundary from coarse");
+                }
+                gpuSelection(errors,mixed.coarseStates,uncertified,"GPU key plan refines uncertified coarse node");
+                CertifiedPbrGpuSelectionInputV1 packed;
+                Check(BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,proofs,errors,states,2,1,packed),
+                    "GPU selection input valid");
+                const auto packedCount=packed.nodes.size();
+                auto malformed=staticAtlas;malformed.rootNodes.push_back(malformed.rootNodes.front());
+                Check(!BuildCertifiedPbrGpuSelectionInputV1(malformed,proofs,errors,states,2,1,packed)&&
+                    packed.nodes.size()==packedCount,"duplicate topology rejected without altering packed input");
+                auto nonfinite=errors;nonfinite[mixedNode]=std::numeric_limits<double>::infinity();
+                Check(!BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,proofs,nonfinite,states,2,1,packed)&&
+                    packed.nodes.size()==packedCount,"nonfinite GPU error input rejected transactionally");
+                std::cout<<"PBR GPU integer key plan: 17 CPU-equivalent frontier cases at exact double boundaries; no shader FP64 required\n";
                 errors[mixedNode]=std::numeric_limits<double>::quiet_NaN();
                 Check(!SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,states,2,1,mixed)&&mixed.clusters==previous,
                       "invalid projected error leaves prior certified result unchanged");
