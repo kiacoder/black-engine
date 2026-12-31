@@ -2,6 +2,8 @@
 #include "black_mesh_recursive_spatial_lod.h"
 #include "scene.h"
 #include "rhi_test_common.h"
+#include "shaders/black_mesh_topdown_sources.h"
+#include <cstring>
 
 #include <windows.h>
 
@@ -72,6 +74,94 @@ bool CaptureClientPixels(HWND hwnd, std::uint32_t width, std::uint32_t height,
     return copied == TRUE;
 }
 
+// A normal two-leaf node fills an empty destination exactly. Replaying that
+// work against an already-full destination models a saturated allocator:
+// no write beyond the logical extent, and poison suppresses downstream draws.
+// Both physical buffers include an ordinary untouched guard word.
+bool CheckHierarchyCapacity(black::rhi::Api api, bool software=false) {
+    using namespace black::rhi;
+    DeviceDesc desc{};
+    desc.gpuHint = software ? "warp" : "nvidia";
+    std::string error;
+    auto dev = CreateDevice(api, desc, error);
+    if (!dev || (software ? !dev->IsVerifiedSoftwareAdapterV1() :
+        (dev->IsVerifiedSoftwareAdapterV1() || dev->AdapterName().find("NVIDIA") == std::string::npos))) {
+        std::cerr << "Hierarchy capacity adapter: " << error << '\n';
+        return false;
+    }
+    std::cout<<"Hierarchy capacity adapter: "<<dev->AdapterName()<<"; verified software="<<software<<'\n';
+    const char* source = api == Api::Vulkan ? black::shaders::kHierarchyCullVulkanHlsl
+                                          : black::shaders::kHierarchyCullHlsl;
+    const auto shader = dev->CreateShader(ShaderStage::Compute, source, std::strlen(source),
+        "main", api == Api::Vulkan ? "comp" : "cs_5_0");
+    const ComputeStorageBindingDesc bindings[] = {
+        {0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
+        {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::ReadOnly},
+        {4,StorageBufferAccess::ReadWrite},{5,StorageBufferAccess::ReadWrite},
+        {6,StorageBufferAccess::WriteOnly},{7,StorageBufferAccess::ReadOnly}};
+    const auto pipe = shader ? dev->CreateComputePipeline({shader,bindings,8}) : ComputePipelineHandle{};
+    if (!pipe) { std::cerr << dev->LastError() << '\n'; return false; }
+    struct Node {
+        float lo[4],hi[4];
+        std::uint32_t meta[4],children[4];
+    };
+    static_assert(sizeof(Node)==64);
+    const Node node{{-1,-1,-1,0},{1,1,1,0},{UINT32_MAX,1,0,0},{2,0,0,0}};
+    const std::uint32_t active[]={1,0};
+    const std::uint32_t children[]={0,0,1,0};
+    const float planes[]={1,0,0,10,-1,0,0,10,0,1,0,10,0,-1,0,10,0,0,1,10,0,0,-1,10};
+    const std::uint32_t limits[]={0,1,1,0,1,2,2,4};
+    constexpr std::uint32_t guard=0x12345678u, poison=0x80000000u;
+    const std::uint16_t ro=std::uint16_t(BufferUsage::StorageReadOnly)|std::uint16_t(BufferUsage::CopyDestination);
+    const std::uint16_t rw=std::uint16_t(BufferUsage::Storage)|std::uint16_t(BufferUsage::CopySource)|std::uint16_t(BufferUsage::CopyDestination);
+    auto make=[&](std::size_t bytes,std::uint16_t usage,const void* data,MemoryResidency residency=MemoryResidency::DeviceLocal) {
+        BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;d.initialData=data;d.residency=residency;
+        return dev->CreateBuffer(d);
+    };
+    for (bool full : {false,true,false}) {
+        const std::uint32_t next[]={0,guard};
+        const std::uint32_t visible[]={full?2u:0u,full?0u:guard,full?1u:guard,guard};
+        const std::uint32_t visibility[]={0,guard};
+        const std::array<std::size_t,8> sizes{sizeof(active),sizeof(node),sizeof(children),sizeof(planes),
+            sizeof(next),sizeof(visible),sizeof(visibility),sizeof(limits)};
+        const std::array<const void*,8> data{active,&node,children,planes,next,visible,visibility,limits};
+        std::array<BufferHandle,8> buffers{};
+        for(unsigned i=0;i<buffers.size();++i)
+            buffers[i]=make(sizes[i],i>=4&&i<=6?rw:ro,data[i]);
+        const auto read=make(sizeof(next)+sizeof(visible)+sizeof(visibility),
+            std::uint16_t(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);
+        if(!read||std::any_of(buffers.begin(),buffers.end(),[](auto h){return !h;}))return false;
+        const auto cmd=dev->BeginCommandList();
+        if(!cmd)return false;
+        bool ok=dev->BindComputePipeline(cmd,pipe);
+        for(unsigned i=0;ok&&i<buffers.size();++i)
+            ok=dev->TransitionBuffer(cmd,buffers[i],i>=4&&i<=6?BufferState::StorageReadWrite:BufferState::StorageRead)&&
+                dev->BindStorageBuffer(cmd,i,buffers[i],0,sizes[i]);
+        ok=ok&&dev->Dispatch(cmd,1,1,1)&&dev->TransitionBuffer(cmd,read,BufferState::CopyDestination);
+        std::uint64_t offset=0;
+        for(unsigned i=4;ok&&i<=6;++i){
+            ok=dev->TransitionBuffer(cmd,buffers[i],BufferState::CopySource)&&
+                dev->CopyBuffer(cmd,buffers[i],0,read,offset,sizes[i]);
+            offset+=sizes[i];
+        }
+        ok=ok&&dev->TransitionBuffer(cmd,read,BufferState::HostRead);
+        if(!ok){dev->AbortCommandList(cmd);std::cerr<<dev->LastError()<<'\n';return false;}
+        dev->EndCommandList(cmd);
+        const auto fence=dev->Submit(cmd);
+        std::array<std::uint32_t,8> actual{};
+        if(!fence||!dev->WaitForValue(fence)||!dev->ReadBuffer(read,0,actual.data(),sizeof(actual)))return false;
+        const std::array<std::uint32_t,8> expected{full?poison:0u,guard,full?(poison|2u):2u,0u,1u,guard,1u,guard};
+        if(actual!=expected){
+            std::cerr<<"Hierarchy exact capacity/guard mismatch, saturated="<<full<<'\n';
+            return false;
+        }
+        for(auto b:buffers)dev->Destroy(b);
+        dev->Destroy(read);
+    }
+    std::cout<<"Hierarchy capacity: exact fill, saturated counter poison, guard words and fresh retry PASS\n";
+    return true;
+}
+
 std::string EnvironmentVariable(const char* name) {
     char* value = nullptr;
     std::size_t length = 0;
@@ -82,7 +172,10 @@ std::string EnvironmentVariable(const char* name) {
 }
 }
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc==2 && std::string(argv[1])=="warp-hierarchy-only")
+        return CheckHierarchyCapacity(black::rhi::Api::Direct3D,true)?EXIT_SUCCESS:EXIT_FAILURE;
+    if (argc!=1) return EXIT_FAILURE;
     int failures = 0;
     auto check = [&](bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
@@ -154,6 +247,7 @@ int main() {
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
     const black::rhi::Api api = backend == "vulkan" ? black::rhi::Api::Vulkan
                                                      : black::rhi::Api::Direct3D;
+    check(CheckHierarchyCapacity(api), "isolated bounded hierarchy destination capacity");
     const bool initialized = renderer.Initialize(hwnd, width, height, api);
     check(initialized, "renderer initializes with GPU compute and indirect support");
     if (!initialized) {

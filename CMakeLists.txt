@@ -1179,6 +1179,10 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         target_link_libraries(renderer_gpu_culling_tests PRIVATE black_renderer black_rhi black_mesh_recursive_spatial_lod user32 gdi32)
         add_test(NAME renderer_gpu_culling_d3d12 COMMAND renderer_gpu_culling_tests)
         add_test(NAME renderer_gpu_culling_vulkan COMMAND renderer_gpu_culling_tests)
+        add_test(NAME black_mesh_hierarchy_capacity_warp COMMAND renderer_gpu_culling_tests warp-hierarchy-only)
+        set_tests_properties(black_mesh_hierarchy_capacity_warp PROPERTIES
+            LABELS "software-graphics"
+            ENVIRONMENT "BLACK_ENGINE_D3D12_OFFLINE_SHADERS=1;BLACK_ENGINE_D3D12_VERIFY_OFFLINE_SHADERS=1")
         set_tests_properties(renderer_gpu_culling_vulkan PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan")
 
         add_executable(renderer_geometry_benchmark tests/renderer_geometry_benchmark.cpp)

@@ -354,6 +354,8 @@ struct Renderer::Impl {
         rhi::BufferHandle hierarchyBuffer{};
         rhi::BufferHandle hierarchyChildrenBuffer{};
         std::vector<rhi::BufferHandle> hierarchyFrontierBuffers;
+        // Immutable exact logical extents, separate from GPU-written counters.
+        std::vector<rhi::BufferHandle> hierarchyDispatchLimits;
         std::vector<std::uint32_t> hierarchyLevelCounts;
         rhi::BufferHandle visibleClustersBuffer{};
         rhi::BufferHandle nodeVisibilityBuffer{};
@@ -3134,6 +3136,7 @@ void main() {
                 {4, rhi::StorageBufferAccess::ReadWrite},
                 {5, rhi::StorageBufferAccess::ReadWrite},
                 {6, rhi::StorageBufferAccess::WriteOnly},
+                {7, rhi::StorageBufferAccess::ReadOnly},
             };
             rhi::ComputePipelineDesc hierarchyDesc;
             hierarchyDesc.computeShader = hierarchyComputeShader;
@@ -8118,6 +8121,8 @@ void main() {
         if (gpuDrivenScene.hierarchyChildrenBuffer) device->Destroy(gpuDrivenScene.hierarchyChildrenBuffer);
         for (rhi::BufferHandle frontier : gpuDrivenScene.hierarchyFrontierBuffers)
             if (frontier) device->Destroy(frontier);
+        for (rhi::BufferHandle limits : gpuDrivenScene.hierarchyDispatchLimits)
+            if (limits) device->Destroy(limits);
         if (gpuDrivenScene.visibleClustersBuffer) device->Destroy(gpuDrivenScene.visibleClustersBuffer);
         if (gpuDrivenScene.nodeVisibilityBuffer) device->Destroy(gpuDrivenScene.nodeVisibilityBuffer);
         if (gpuDrivenScene.frustumBuffer) device->Destroy(gpuDrivenScene.frustumBuffer);
@@ -8427,6 +8432,8 @@ void main() {
             if (next.hierarchyChildrenBuffer) device->Destroy(next.hierarchyChildrenBuffer);
             for (rhi::BufferHandle frontier : next.hierarchyFrontierBuffers)
                 if (frontier) device->Destroy(frontier);
+            for (rhi::BufferHandle limits : next.hierarchyDispatchLimits)
+                if (limits) device->Destroy(limits);
             if (next.visibleClustersBuffer) device->Destroy(next.visibleClustersBuffer);
             if (next.nodeVisibilityBuffer) device->Destroy(next.nodeVisibilityBuffer);
             if (next.frustumBuffer) device->Destroy(next.frustumBuffer);
@@ -8446,21 +8453,28 @@ void main() {
             return false;
         }
 
+        // Counts reserve bit 31 for GPU overflow/invalid-state poison.
+        if (clustered.clusters.empty() || clustered.clusters.size() >= 0x80000000ull ||
+            hierarchy.nodes.size() >= 0x80000000ull || hierarchy.children.size() >= 0x80000000ull)
+            return failNext("Black-Mesh hierarchy exceeds bounded GPU reference capacity");
         std::vector<std::uint32_t> clusterParents(clustered.clusters.size(), UINT32_MAX);
         std::vector<std::uint32_t> nodeParents(hierarchy.nodes.size(), UINT32_MAX);
         for (std::uint32_t nodeIndex = 0; nodeIndex < hierarchy.nodes.size(); ++nodeIndex) {
             const mesh::HierarchyNode& node = hierarchy.nodes[nodeIndex];
+            if (node.childCount < 2u || node.childCount > hierarchy.fanout ||
+                static_cast<std::uint64_t>(node.firstChild) + node.childCount > hierarchy.children.size())
+                return failNext("Black-Mesh hierarchy node child range is invalid");
             for (std::uint32_t childIndex = 0; childIndex < node.childCount; ++childIndex) {
                 const mesh::HierarchyChild child = hierarchy.children[node.firstChild + childIndex];
                 if (child.kind == mesh::HierarchyChildKind::cluster) {
                     if (child.index >= clusterParents.size() || clusterParents[child.index] != UINT32_MAX)
                         return failNext("Black-Mesh hierarchy contains an invalid or duplicate leaf parent");
                     clusterParents[child.index] = nodeIndex;
-                } else {
+                } else if (child.kind == mesh::HierarchyChildKind::node) {
                     if (child.index >= nodeParents.size() || nodeParents[child.index] != UINT32_MAX)
                         return failNext("Black-Mesh hierarchy contains an invalid or duplicate node parent");
                     nodeParents[child.index] = nodeIndex;
-                }
+                } else return failNext("Black-Mesh hierarchy contains an invalid child kind");
             }
         }
         if (clustered.clusters.size() > 1) {
@@ -8555,6 +8569,8 @@ void main() {
                 }
             }
         }
+        if (hierarchyChildRefs.size() != hierarchy.children.size())
+            return failNext("Black-Mesh hierarchy contains unused child references");
         std::vector<GpuClusterCullInput> clusterInputs(clustered.clusters.size());
         for (std::size_t i = 0; i < clustered.clusters.size(); ++i) {
             const mesh::MeshCluster& cluster = clustered.clusters[i];
@@ -8615,6 +8631,23 @@ void main() {
 
         const std::uint16_t frontierUsage = storageUpload |
             static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
+        // One immutable descriptor per depth avoids a CPU update between
+        // dispatches and works with D3D12 root SRVs (no GetDimensions).
+        next.hierarchyDispatchLimits.reserve(hierarchyLevelRanges.size());
+        for (std::size_t level = 0; level < hierarchyLevelRanges.size(); ++level) {
+            const auto& current = hierarchyLevelRanges[level];
+            const bool hasNext = level + 1 < hierarchyLevelRanges.size();
+            const std::array<std::uint32_t, 8> limits{
+                current.first, current.count,
+                hasNext ? hierarchyLevelRanges[level + 1].first : nodeCount,
+                hasNext ? hierarchyLevelRanges[level + 1].count : 0u,
+                nodeCount, static_cast<std::uint32_t>(hierarchyChildRefs.size()),
+                clusterCount, hierarchy.fanout};
+            rhi::BufferHandle buffer{};
+            if (!createStorage(buffer, sizeof(limits), limits.data(), storageUpload))
+                return failNext(device->LastError());
+            next.hierarchyDispatchLimits.push_back(buffer);
+        }
         next.hierarchyFrontierBuffers.reserve(hierarchyLevelRanges.size() + 1);
         for (std::size_t level = 0; level <= hierarchyLevelRanges.size(); ++level) {
             const std::uint32_t capacity = level < hierarchyLevelRanges.size()
@@ -10547,6 +10580,7 @@ void main() {
                     (static_cast<std::uint64_t>(nextCapacity) + 1u) * sizeof(std::uint32_t);
                 const rhi::BufferHandle activeFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level];
                 const rhi::BufferHandle nextFrontier = gpuDrivenScene.hierarchyFrontierBuffers[level + 1];
+                const rhi::BufferHandle limits = gpuDrivenScene.hierarchyDispatchLimits[level];
                 if (indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer) {
                     const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                     if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
@@ -10562,11 +10596,12 @@ void main() {
                         return Fail(device->LastError());
                 }
                 if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
-                    !device->TransitionBuffer(commandList, nextFrontier, rhi::BufferState::StorageWrite) ||
+                    !device->TransitionBuffer(commandList, nextFrontier, rhi::BufferState::StorageReadWrite) ||
                     !device->TransitionBuffer(commandList, gpuDrivenScene.visibleClustersBuffer,
                                               rhi::BufferState::StorageReadWrite) ||
                     !device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer,
                                               rhi::BufferState::StorageWrite) ||
+                    !device->TransitionBuffer(commandList, limits, rhi::BufferState::StorageRead) ||
                     !device->BindComputePipeline(commandList, hierarchyComputePipeline) ||
                     !device->BindStorageBuffer(commandList, 0, activeFrontier, 0, activeBytes) ||
                     !device->BindStorageBuffer(commandList, 1, gpuDrivenScene.hierarchyBuffer, 0, hierarchyBytes) ||
@@ -10578,6 +10613,7 @@ void main() {
                                                visibleClusterBytes) ||
                     !device->BindStorageBuffer(commandList, 6, gpuDrivenScene.nodeVisibilityBuffer, 0,
                                                visibilityBytes) ||
+                    !device->BindStorageBuffer(commandList, 7, limits, 0, 8u * sizeof(std::uint32_t)) ||
                     !(indirectDispatchEnabled && dispatchArgsComputePipeline && gpuDrivenScene.dispatchArgsBuffer
                         ? device->DispatchIndirect(commandList, gpuDrivenScene.dispatchArgsBuffer, 0)
                         : device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1)))

@@ -16,6 +16,7 @@ StructuredBuffer<float4> frustumPlanes : register(t3);
 RWStructuredBuffer<uint> nextFrontier : register(u0);
 RWStructuredBuffer<uint> visibleClusters : register(u1);
 RWStructuredBuffer<uint> nodeVisibility : register(u2);
+StructuredBuffer<uint> hierarchyLimits : register(t4);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
@@ -38,27 +39,93 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     return true;
 }
 
+static const uint kOverflowBit = 0x80000000u;
+
+void PoisonHierarchy() {
+    uint ignored;
+    InterlockedOr(nextFrontier[0], kOverflowBit, ignored);
+    InterlockedOr(visibleClusters[0], kOverflowBit, ignored);
+}
+
+bool InRange(uint id, uint first, uint count) {
+    return id >= first && id - first < count;
+}
+bool TryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed;
+    InterlockedAdd(nextFrontier[0], 0u, observed);
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(nextFrontier[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+bool TryReserveVisible(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed;
+    InterlockedAdd(visibleClusters[0], 0u, observed);
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(visibleClusters[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
 [numthreads(64, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint localId = dispatchId.x;
     uint activeCount = activeFrontier[0];
+    uint activeFirst = hierarchyLimits[0], activeCapacity = hierarchyLimits[1];
+    uint nextFirst = hierarchyLimits[2], nextCapacity = hierarchyLimits[3];
+    uint nodeCount = hierarchyLimits[4], childRefCount = hierarchyLimits[5];
+    uint clusterCapacity = hierarchyLimits[6], fanout = hierarchyLimits[7];
+    if ((activeCount & kOverflowBit) != 0u || activeCount > activeCapacity) {
+        PoisonHierarchy(); return;
+    }
     if (localId >= activeCount) return;
-    uint nodeId = activeFrontier[localId + 1];
+    uint nodeId = activeFrontier[localId + 1u];
+    if (nodeId >= nodeCount || !InRange(nodeId, activeFirst, activeCapacity)) {
+        PoisonHierarchy(); return;
+    }
     HierarchyNodeInput node = nodes[nodeId];
-    if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
-
-    nodeVisibility[nodeId] = 1;
     uint firstChild = node.meta.w;
     uint childCount = node.children.x;
+    if (childCount < 2u || childCount > fanout || firstChild > childRefCount ||
+        childCount > childRefCount - firstChild) {
+        PoisonHierarchy(); return;
+    }
+    if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
+
+    nodeVisibility[nodeId] = 1u;
     for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
         HierarchyChildRef child = childRefs[firstChild + childOffset];
         uint slot;
-        if (child.kind == 1) {
-            InterlockedAdd(nextFrontier[0], 1, slot);
-            nextFrontier[slot + 1] = child.index;
+        if (child.kind == 1u) {
+            if (child.index >= nodeCount || !InRange(child.index, nextFirst, nextCapacity) ||
+                !TryReserveNext(nextCapacity, slot)) {
+                PoisonHierarchy(); return;
+            }
+            nextFrontier[slot + 1u] = child.index;
+        } else if (child.kind == 0u) {
+            if (child.index >= clusterCapacity || !TryReserveVisible(clusterCapacity, slot)) {
+                PoisonHierarchy(); return;
+            }
+            visibleClusters[slot + 1u] = child.index;
         } else {
-            InterlockedAdd(visibleClusters[0], 1, slot);
-            visibleClusters[slot + 1] = child.index;
+            PoisonHierarchy(); return;
         }
     }
 }
@@ -73,6 +140,7 @@ struct HierarchyChildRef { uint index; uint kind; };
 [[vk::binding(4, 0)]] RWStructuredBuffer<uint> nextFrontier : register(u0);
 [[vk::binding(5, 0)]] RWStructuredBuffer<uint> visibleClusters : register(u1);
 [[vk::binding(6, 0)]] RWStructuredBuffer<uint> nodeVisibility : register(u2);
+[[vk::binding(7, 0)]] StructuredBuffer<uint> hierarchyLimits : register(t4);
 
 bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     [unroll] for (uint p = 0; p < 6; ++p) {
@@ -95,27 +163,93 @@ bool IntersectsFrustum(float3 boundsMin, float3 boundsMax) {
     return true;
 }
 
+static const uint kOverflowBit = 0x80000000u;
+
+void PoisonHierarchy() {
+    uint ignored;
+    InterlockedOr(nextFrontier[0], kOverflowBit, ignored);
+    InterlockedOr(visibleClusters[0], kOverflowBit, ignored);
+}
+
+bool InRange(uint id, uint first, uint count) {
+    return id >= first && id - first < count;
+}
+bool TryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed;
+    InterlockedAdd(nextFrontier[0], 0u, observed);
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(nextFrontier[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
+bool TryReserveVisible(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed;
+    InterlockedAdd(visibleClusters[0], 0u, observed);
+    [loop] for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original;
+        InterlockedCompareExchange(visibleClusters[0], observed, observed + 1u, original);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+    return false;
+}
+
 [numthreads(64, 1, 1)]
 void main(uint3 dispatchId : SV_DispatchThreadID) {
     uint localId = dispatchId.x;
     uint activeCount = activeFrontier[0];
+    uint activeFirst = hierarchyLimits[0], activeCapacity = hierarchyLimits[1];
+    uint nextFirst = hierarchyLimits[2], nextCapacity = hierarchyLimits[3];
+    uint nodeCount = hierarchyLimits[4], childRefCount = hierarchyLimits[5];
+    uint clusterCapacity = hierarchyLimits[6], fanout = hierarchyLimits[7];
+    if ((activeCount & kOverflowBit) != 0u || activeCount > activeCapacity) {
+        PoisonHierarchy(); return;
+    }
     if (localId >= activeCount) return;
-    uint nodeId = activeFrontier[localId + 1];
+    uint nodeId = activeFrontier[localId + 1u];
+    if (nodeId >= nodeCount || !InRange(nodeId, activeFirst, activeCapacity)) {
+        PoisonHierarchy(); return;
+    }
     HierarchyNodeInput node = nodes[nodeId];
-    if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
-
-    nodeVisibility[nodeId] = 1;
     uint firstChild = node.meta.w;
     uint childCount = node.children.x;
+    if (childCount < 2u || childCount > fanout || firstChild > childRefCount ||
+        childCount > childRefCount - firstChild) {
+        PoisonHierarchy(); return;
+    }
+    if (!IntersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
+
+    nodeVisibility[nodeId] = 1u;
     for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
         HierarchyChildRef child = childRefs[firstChild + childOffset];
         uint slot;
-        if (child.kind == 1) {
-            InterlockedAdd(nextFrontier[0], 1, slot);
-            nextFrontier[slot + 1] = child.index;
+        if (child.kind == 1u) {
+            if (child.index >= nodeCount || !InRange(child.index, nextFirst, nextCapacity) ||
+                !TryReserveNext(nextCapacity, slot)) {
+                PoisonHierarchy(); return;
+            }
+            nextFrontier[slot + 1u] = child.index;
+        } else if (child.kind == 0u) {
+            if (child.index >= clusterCapacity || !TryReserveVisible(clusterCapacity, slot)) {
+                PoisonHierarchy(); return;
+            }
+            visibleClusters[slot + 1u] = child.index;
         } else {
-            InterlockedAdd(visibleClusters[0], 1, slot);
-            visibleClusters[slot + 1] = child.index;
+            PoisonHierarchy(); return;
         }
     }
 }
@@ -670,6 +804,7 @@ layout(std430, set = 0, binding = 3) readonly buffer Frustum { vec4 planes[6]; }
 layout(std430, set = 0, binding = 4) buffer NextFrontier { uint nextFrontier[]; };
 layout(std430, set = 0, binding = 5) buffer VisibleClusters { uint visibleClusters[]; };
 layout(std430, set = 0, binding = 6) buffer NodeVisibility { uint nodeVisibility[]; };
+layout(std430, set = 0, binding = 7) readonly buffer HierarchyLimits { uint hierarchyLimits[]; };
 
 bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     for (uint p = 0; p < 6; ++p) {
@@ -690,25 +825,85 @@ bool intersectsFrustum(vec3 boundsMin, vec3 boundsMax) {
     return true;
 }
 
+const uint kOverflowBit = 0x80000000u;
+
+void poisonHierarchy() {
+    atomicOr(nextFrontier[0], kOverflowBit);
+    atomicOr(visibleClusters[0], kOverflowBit);
+}
+
+bool inRange(uint id, uint first, uint count) {
+    return id >= first && id - first < count;
+}
+bool tryReserveNext(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = atomicAdd(nextFrontier[0], 0u);
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original = atomicCompSwap(nextFrontier[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+}
+
+bool tryReserveVisible(uint capacity, out uint slot) {
+    slot = 0u;
+    uint observed = atomicAdd(visibleClusters[0], 0u);
+    for (;;) {
+        if ((observed & kOverflowBit) != 0u || observed >= capacity) return false;
+        uint original = atomicCompSwap(visibleClusters[0], observed, observed + 1u);
+        if (original == observed) {
+            slot = observed;
+            return true;
+        }
+        observed = original;
+    }
+}
+
 void main() {
     uint localId = gl_GlobalInvocationID.x;
     uint activeCount = activeFrontier[0];
+    uint activeFirst = hierarchyLimits[0], activeCapacity = hierarchyLimits[1];
+    uint nextFirst = hierarchyLimits[2], nextCapacity = hierarchyLimits[3];
+    uint nodeCount = hierarchyLimits[4], childRefCount = hierarchyLimits[5];
+    uint clusterCapacity = hierarchyLimits[6], fanout = hierarchyLimits[7];
+    if ((activeCount & kOverflowBit) != 0u || activeCount > activeCapacity) {
+        poisonHierarchy(); return;
+    }
     if (localId >= activeCount) return;
     uint nodeId = activeFrontier[localId + 1u];
+    if (nodeId >= nodeCount || !inRange(nodeId, activeFirst, activeCapacity)) {
+        poisonHierarchy(); return;
+    }
     HierarchyNodeInput node = nodes[nodeId];
+    uint firstChild = node.meta.w;
+    uint childCount = node.children.x;
+    if (childCount < 2u || childCount > fanout || firstChild > childRefCount ||
+        childCount > childRefCount - firstChild) {
+        poisonHierarchy(); return;
+    }
     if (!intersectsFrustum(node.boundsMin.xyz, node.boundsMax.xyz)) return;
 
     nodeVisibility[nodeId] = 1u;
-    uint firstChild = node.meta.w;
-    uint childCount = node.children.x;
     for (uint childOffset = 0; childOffset < childCount; ++childOffset) {
         HierarchyChildRef child = childRefs[firstChild + childOffset];
+        uint slot;
         if (child.kind == 1u) {
-            uint slot = atomicAdd(nextFrontier[0], 1u);
+            if (child.index >= nodeCount || !inRange(child.index, nextFirst, nextCapacity) ||
+                !tryReserveNext(nextCapacity, slot)) {
+                poisonHierarchy(); return;
+            }
             nextFrontier[slot + 1u] = child.index;
-        } else {
-            uint slot = atomicAdd(visibleClusters[0], 1u);
+        } else if (child.kind == 0u) {
+            if (child.index >= clusterCapacity || !tryReserveVisible(clusterCapacity, slot)) {
+                poisonHierarchy(); return;
+            }
             visibleClusters[slot + 1u] = child.index;
+        } else {
+            poisonHierarchy(); return;
         }
     }
 }
