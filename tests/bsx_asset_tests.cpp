@@ -198,6 +198,8 @@ int main() {
           mapped.Header()->flags==kBsxFlagExtensionDirectory&&mapped.ExtensionDirectory()->entryCount==8,
           "v3 explicit header and eight built-in sections");
     check(allStreams(mapped,extended),"v3 exact zero-copy secondary and primary streams");
+    const auto vertexOffset=mapped.Header()->vertexOffset;
+    const auto indexOffset=mapped.Header()->indexOffset;
     const auto directoryOffset=mapped.Header()->extensionDirectoryOffset;
     const auto entriesOffset=mapped.ExtensionDirectory()->entriesOffset;
     const auto* entries=mapped.SectionEntries();
@@ -289,6 +291,22 @@ int main() {
     bad(secondaryWeightEntry.offset,1.125f,"secondary weight above one rejected");
     bad(secondaryWeightEntry.offset,.01f,"joint sum across both pairs enforced");
     bad(directoryOffset+offsetof(BsxExtensionDirectoryHeader,entryCount),1025u,"extension directory budget enforced");
+    bad(vertexOffset,std::numeric_limits<float>::quiet_NaN(),"valid metadata still rejects nonfinite vertex");
+    bad(indexOffset,3u,"valid metadata still rejects out-of-range index");
+    // When both metadata and content are invalid, reject the cheap structural
+    // failure before touching potentially large vertex/index streams.
+    check(writeBytes(invalidPath,bytes)&&
+          overwrite(invalidPath,vertexOffset,std::numeric_limits<float>::quiet_NaN())&&
+          overwrite(invalidPath,directoryOffset+offsetof(BsxExtensionDirectoryHeader,entryCount),1025u)&&
+          !mapped.Open(invalidPath.wstring(),error)&&!mapped.IsOpen()&&
+          error=="MappedBsxAsset: invalid extension directory header",
+          "invalid extension directory rejected before vertex scan");
+    auto misaligned=secondaryWeightEntry;misaligned.offset+=1;
+    check(writeBytes(invalidPath,bytes)&&overwrite(invalidPath,indexOffset,3u)&&
+          overwrite(invalidPath,secondaryWeightEntryOffset,misaligned)&&
+          !mapped.Open(invalidPath.wstring(),error)&&!mapped.IsOpen()&&
+          error=="MappedBsxAsset: invalid extension section range",
+          "invalid extension range rejected before index scan");
     // Truncate within a real payload, not merely trailing alignment padding.
     auto truncated=bytes;truncated.resize(static_cast<std::size_t>(secondaryWeightEntry.offset+secondaryWeightEntry.sizeBytes-1u));
     check(writeBytes(invalidPath,truncated)&&!mapped.Open(invalidPath.wstring(),error)&&!mapped.IsOpen(),

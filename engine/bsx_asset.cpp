@@ -397,8 +397,6 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     view_ = view;
     mappedBytes_ = static_cast<std::uint64_t>(fileSize.QuadPart);
 
-    WIN32_MEMORY_RANGE_ENTRY range{view, static_cast<SIZE_T>(mappedBytes_)};
-    PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
 
 #else
     const int file=::open(nativePath.c_str(),O_RDONLY|O_CLOEXEC);
@@ -414,7 +412,7 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     ::close(file);
     if(view==MAP_FAILED){outError="MappedBsxAsset: mmap failed";return false;}
     view_=view;mappedBytes_=size;
-    (void)::madvise(view,size,MADV_SEQUENTIAL);
+
 #endif
 
     const BsxHeader* h = Header();
@@ -467,34 +465,47 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
             Close();outError="MappedBsxAsset: invalid geometry bounds";return false;
         }
     }
-    const MeshVertex* vertices = Vertices();
-    for (std::uint32_t i = 0; i < h->vertexCount; ++i) {
-        for (std::size_t axis=0;axis<3;++axis) {
-            const float value=vertices[i].position[axis];
-            if (!std::isfinite(value)||value<h->boundsMin[axis]||value>h->boundsMax[axis]) {
+    // Do not prefetch or scan the potentially large base arrays until the
+    // cheap header, extension directory and known section schemas pass.
+    // Accepted assets still receive the same eager content validation.
+    const auto validateBaseContent = [&]() {
+#if defined(_WIN32)
+        WIN32_MEMORY_RANGE_ENTRY range{view, static_cast<SIZE_T>(mappedBytes_)};
+        PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
+#else
+        (void)::madvise(view,size,MADV_SEQUENTIAL);
+#endif
+        const MeshVertex* vertices = Vertices();
+        for (std::uint32_t i = 0; i < h->vertexCount; ++i) {
+            for (std::size_t axis=0;axis<3;++axis) {
+                const float value=vertices[i].position[axis];
+                if (!std::isfinite(value)||value<h->boundsMin[axis]||value>h->boundsMax[axis]) {
+                    Close();
+                    outError = "MappedBsxAsset: non-finite or out-of-bounds vertex position";
+                    return false;
+                }
+            }
+            for (float value : vertices[i].color)
+                if (!std::isfinite(value)) {
+                    Close();
+                    outError = "MappedBsxAsset: non-finite vertex color";
+                    return false;
+                }
+        }
+        const std::uint32_t* indices = Indices();
+        for (std::uint32_t i = 0; i < h->indexCount; ++i) {
+            if (indices[i] >= h->vertexCount) {
                 Close();
-                outError = "MappedBsxAsset: non-finite or out-of-bounds vertex position";
+                outError = "MappedBsxAsset: out-of-range vertex index";
                 return false;
             }
         }
-        for (float value : vertices[i].color)
-            if (!std::isfinite(value)) {
-                Close();
-                outError = "MappedBsxAsset: non-finite vertex color";
-                return false;
-            }
-    }
-    const std::uint32_t* indices = Indices();
-    for (std::uint32_t i = 0; i < h->indexCount; ++i) {
-        if (indices[i] >= h->vertexCount) {
-            Close();
-            outError = "MappedBsxAsset: out-of-range vertex index";
-            return false;
-        }
-    }
+        return true;
+    };
 
     if ((h->flags & kBsxFlagExtensionDirectory) == 0u) {
         if(h->version==kBsxVersion3){Close();outError="MappedBsxAsset: v3 requires a secondary-stream directory";return false;}
+        if(!validateBaseContent())return false;
         outError.clear();return true;
     }
 
@@ -630,6 +641,8 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
         outError = "MappedBsxAsset: joint index/weight sections must be paired";
         return false;
     }
+
+    if (!validateBaseContent()) return false;
 
     if (const auto* values = Normals()) {
         for (std::uint32_t i = 0; i < h->vertexCount; ++i)
