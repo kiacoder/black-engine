@@ -14,6 +14,17 @@
 #include <thread>
 #endif
 
+// TSan owns the global allocation interceptors. Keep ordinary admission and
+// completion checks instrumented there; fault injection runs in other builds.
+#if defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define BLACK_PAGE_READER_TSAN 1
+#endif
+#endif
+#if defined(__SANITIZE_THREAD__) && !defined(BLACK_PAGE_READER_TSAN)
+#define BLACK_PAGE_READER_TSAN 1
+#endif
+#if !defined(BLACK_PAGE_READER_TSAN)
 // Test-only owner-thread allocation failure, never applied to the worker.
 namespace { thread_local int allocationsUntilFailure=-1; }
 #if defined(__GNUC__) && !defined(__clang__)
@@ -33,6 +44,7 @@ void operator delete(void* p) noexcept { std::free(p); }
 [[gnu::noinline]]
 #endif
 void operator delete(void* p,std::size_t) noexcept {std::free(p);}
+#endif
 
 namespace {
 using namespace black::mesh;
@@ -170,6 +182,7 @@ bool RunAdmissionTransactions() {
     Reader::Limits limits{pages,pages*(kPageSize+kResident)};
     Reader reader;Reader::Completion completion;std::string error;
     if(!Check(reader.Start(fixture.path.wstring(),layout,ranges,limits,error),"admission reader start"))return false;
+#if !defined(BLACK_PAGE_READER_TSAN)
     unsigned laterAllocationFailures=0;
     for(std::uint32_t page=0;page<pages;++page){
         allocationsUntilFailure=0;
@@ -188,11 +201,15 @@ bool RunAdmissionTransactions() {
             if(!Check(reader.Request(page)==Reader::RequestResult::accepted,"later allocation rollback permits retry"))return false;
         }else if(!Check(later==Reader::RequestResult::accepted,"no phantom duplicate on retry"))return false;
     }
-    if(!Check(laterAllocationFailures>0,"exercised second or later allocation rejection")||
-       !Check(reader.Request(0)==Reader::RequestResult::duplicate,"accepted allocation remains active"))return false;
+    if(!Check(laterAllocationFailures>0,"exercised second or later allocation rejection"))return false;
+#else
+    for(std::uint32_t page=0;page<pages;++page)
+        if(!Check(reader.Request(page)==Reader::RequestResult::accepted,"concurrent reader admission"))return false;
+#endif
+    if(!Check(reader.Request(0)==Reader::RequestResult::duplicate,"accepted request remains active"))return false;
     for(std::uint32_t page=0;page<pages;++page)
         if(!Check(Await(reader,completion)&&completion.success&&completion.pageId==page&&
-                  completion.payload.clusterIds==std::vector<std::uint32_t>{page},"exact ordered completion after allocation retries"))return false;
+                  completion.payload.clusterIds==std::vector<std::uint32_t>{page},"exact ordered completion after admission"))return false;
     if(!Check(reader.Request(0)==Reader::RequestResult::accepted&&Await(reader,completion)&&completion.success,
               "all reservations released after completion"))return false;
     reader.Stop();
@@ -206,11 +223,15 @@ bool RunAdmissionTransactions() {
     if(!Check(!stream.StageRequestsV1(invalid)&&stream.Residency().PendingRequests().empty()&&
               stream.Residency().PageState(1)==State::nonResident,"invalid staged batch changes no intent"))return false;
     const std::array<Request,2> valid{{{1,10},{2,11}}};
+#if !defined(BLACK_PAGE_READER_TSAN)
     allocationsUntilFailure=0;
+#endif
     const bool staged=stream.StageRequestsV1(valid);
+#if !defined(BLACK_PAGE_READER_TSAN)
     allocationsUntilFailure=-1;
+#endif
     if(!Check(staged&&stream.Residency().PendingRequests()==std::vector<std::uint32_t>{1,2},
-              "valid staged batch is allocation-free and publishes both requests"))return false;
+              "valid staged batch publishes both requests"))return false;
     std::uint64_t serial=0;
     auto await=[&](std::uint32_t page){
         for(unsigned i=0;i<2000;++i){
@@ -224,14 +245,19 @@ bool RunAdmissionTransactions() {
         return false;
     };
     if(!Check(await(0)&&await(1)&&await(2),"staged intents reach exact residency"))return false;
+#if !defined(BLACK_PAGE_READER_TSAN)
     allocationsUntilFailure=0;
     const auto direct=stream.RequestPage(3,20);
     allocationsUntilFailure=-1;
     if(!Check(direct==Result::failed&&stream.Residency().PageState(3)==State::nonResident&&
               stream.Residency().PendingRequests().empty(),"failed direct admission rolls back new intent")||
        !Check(stream.RequestPage(3,20)==Result::queued&&await(3),"direct admission retry succeeds"))return false;
+#else
+    if(!Check(stream.RequestPage(3,20)==Result::queued&&await(3),"direct admission succeeds"))return false;
+#endif
     const std::array<Request,1> retry{{{4,21}}};
     if(!Check(stream.StageRequestsV1(retry),"stage retry fixture"))return false;
+#if !defined(BLACK_PAGE_READER_TSAN)
     const auto failures=stream.FailureCount();
     allocationsUntilFailure=0;
     (void)stream.Pump(++serial);
@@ -239,6 +265,12 @@ bool RunAdmissionTransactions() {
     if(!Check(stream.FailureCount()==failures+1&&stream.Residency().PageState(4)==State::requested,
               "failed staged admission retains intent and reports failure")||
        !Check(await(4)&&stream.Residency().PendingRequests().empty(),"later pump retries staged admission"))return false;
+    std::cout << "PASS: owner-thread allocation fault injection\n";
+#else
+    if(!Check(await(4)&&stream.Residency().PendingRequests().empty()&&stream.FailureCount()==0,
+              "staged admission completes under TSan"))return false;
+    std::cout << "PASS: TSan admission and completion (allocation fault injection excluded)\n";
+#endif
     stream.Stop();
     return true;
 }

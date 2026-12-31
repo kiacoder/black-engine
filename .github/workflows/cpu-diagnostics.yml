@@ -3,7 +3,7 @@ name: CPU diagnostics and coverage
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/cpu-diagnostics.yml', 'tools/report_cpu_coverage.py', 'tools/run_ctest_gate.py']
+    paths: ['.github/workflows/cpu-diagnostics.yml', 'tools/report_cpu_coverage.py', 'tools/run_ctest_gate.py', 'tests/black_mesh_page_reader_tests.cpp']
   workflow_dispatch:
   schedule:
     - cron: '37 3 * * 2'
@@ -74,6 +74,7 @@ jobs:
             --receipt "$RUNNER_TEMP/cpu-diagnostics/tsan/results.xml"
           log=build-cpu-tsan/Testing/Temporary/LastTest.log
           test -s "$log"
+          grep -Fq 'PASS: TSan admission and completion (allocation fault injection excluded)' "$log"
           if grep -E 'WARNING: ThreadSanitizer|FATAL: ThreadSanitizer|SUMMARY: ThreadSanitizer|ThreadSanitizer:DEADLYSIGNAL' "$log"; then
             echo 'ThreadSanitizer diagnostics detected'
             exit 1
@@ -132,6 +133,7 @@ jobs:
           export LLVM_PROFILE_FILE="$RUNNER_TEMP/cpu-diagnostics/raw/%m-%p.profraw"
           python3 -B tools/run_ctest_gate.py --build-dir build-cpu-coverage \
             --suite portable-core --receipt "$RUNNER_TEMP/cpu-diagnostics/coverage/results.xml"
+          grep -Fq 'PASS: owner-thread allocation fault injection' build-cpu-coverage/Testing/Temporary/LastTest.log
       - name: Verify profile evidence and generate scoped CPU reports
         run: |
           python3 -B tools/report_cpu_coverage.py report \

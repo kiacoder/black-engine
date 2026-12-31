@@ -16,7 +16,7 @@ Zero-vertex leaves are rejected with a typed failure rather than a success with 
 
 ## Vulkan leaf variant parity (2026-12-31)
 
-The [shader parity test](../tests/black_mesh_shader_parity_tests.cpp) requires canonical leaf logic to match the explicit Vulkan bindings variant. The prior revision fails this comparison, and the regenerated shader passes. Pinned DXC and SPIR-V validation are separate from physical GPU parity. Current-source D3D12/Vulkan culling passed 2/2 twice with matching CPU oracle, repeat/rebuild and 93,330 changed pixels. Hosted qualification is pending; broader hierarchy bounds and synchronization remain open in [Bug Towers](../docs/PUBLIC_ISSUES.md).
+The [shader parity test](../tests/black_mesh_shader_parity_tests.cpp) requires canonical leaf logic to match the explicit Vulkan bindings variant. The prior revision fails this comparison, and the regenerated shader passes. Pinned DXC and SPIR-V validation are separate from physical GPU parity. Current-source D3D12/Vulkan culling passed 2/2 twice with matching CPU oracle, repeat/rebuild and 93,330 changed pixels. Exact aea36a1 passed the hosted Windows gate. CPU diagnostics 52902511290 had a page-reader test allocation-operator linker conflict under TSan; coverage passed. The correction keeps allocation fault injection in ordinary builds and tests normal concurrent admission and ordered completion under TSan. Windows Release allocation injection and local GCC 15.2 TSan 3/3 passed. Corrected hosted qualification is pending; broader hierarchy bounds and synchronization remain open in [Bug Towers](../docs/PUBLIC_ISSUES.md).
 
 ## Why seams and traversal deserve separate fixtures
 
