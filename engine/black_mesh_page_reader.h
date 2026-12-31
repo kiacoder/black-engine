@@ -7,10 +7,9 @@
 #endif
 #include <cstdint>
 #include <atomic>
-#include <deque>
+#include <list>
 #include <fstream>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -61,8 +60,8 @@ public:
     std::uint64_t Generation() const;
     std::uint64_t FileOpenCount() const noexcept {return fileOpenCount_.load(std::memory_order_relaxed);}
 private:
-    Completion ReadPage(std::uint32_t id, std::uint64_t generation,
-                        const BlackMeshPageFileRange& range);
+    void ReadPage(Completion& completion, std::uint64_t generation,
+                  const BlackMeshPageFileRange& range) noexcept;
     mutable std::mutex mutex_;
 #if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
     void Run(std::stop_token stop);
@@ -77,10 +76,12 @@ private:
     BlackMeshPageLayout layout_;
     std::vector<BlackMeshPageFileRange> ranges_;
     Limits limits_;
-    std::deque<std::uint32_t> pending_;
-    std::deque<Completion> completed_;
+    // Each accepted request owns its completion node from admission onward.
+    // Native worker transitions splice the node without allocating.
+    std::list<Completion> pending_;
+    std::list<Completion> inFlight_;
+    std::list<Completion> completed_;
     std::unordered_set<std::uint32_t> active_;
-    std::optional<std::uint32_t> inFlightId_;
     std::uint64_t generation_ = 1;
     std::uint64_t reservedBytes_ = 0;
     bool running_ = false;

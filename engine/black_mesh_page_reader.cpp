@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <limits>
 #include <utility>
+#include <type_traits>
 
 namespace black::mesh {
 namespace {
@@ -88,7 +89,8 @@ BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id
         const auto [it, inserted] = active_.insert(id);
         if (!inserted) return RequestResult::duplicate;
         try {
-            pending_.push_back(id);
+            pending_.emplace_back();
+            pending_.back().pageId = id;
         } catch (const std::bad_alloc&) {
             active_.erase(it);
             return RequestResult::allocationFailed;
@@ -106,9 +108,9 @@ BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id
 void BlackMeshPageReader::Cancel() {
     std::lock_guard lock(mutex_);
     ++generation_;
-    for (auto id : pending_) {
-        reservedBytes_ -= Charge(ranges_[id]);
-        active_.erase(id);
+    for (const auto& item : pending_) {
+        reservedBytes_ -= Charge(ranges_[item.pageId]);
+        active_.erase(item.pageId);
     }
     for (const auto& item : completed_) {
         reservedBytes_ -= Charge(ranges_[item.pageId]);
@@ -126,17 +128,18 @@ bool BlackMeshPageReader::Poll(Completion& out) {
     // one charged page from the queue, under the owner lock; cancellation,
     // Stop and Start cannot publish a previous generation.
     if (!running_ || pending_.empty()) return false;
-    const auto id = pending_.front();
-    pending_.pop_front();
-    auto item = ReadPage(id, generation_, ranges_[id]);
+    auto& queue = pending_;
+    ReadPage(queue.front(), generation_, ranges_[queue.front().pageId]);
 #else
     if (completed_.empty()) return false;
-    auto item = std::move(completed_.front());
-    completed_.pop_front();
+    auto& queue = completed_;
 #endif
+    static_assert(std::is_nothrow_move_assignable_v<Completion>);
+    auto& item = queue.front();
     reservedBytes_ -= Charge(ranges_[item.pageId]);
     active_.erase(item.pageId);
     out = std::move(item);
+    queue.pop_front();
     return true;
 }
 
@@ -167,10 +170,9 @@ std::uint64_t BlackMeshPageReader::Generation() const {
     return generation_;
 }
 
-BlackMeshPageReader::Completion BlackMeshPageReader::ReadPage(
-    std::uint32_t id, std::uint64_t gen, const BlackMeshPageFileRange& range) {
-    Completion completion;
-    completion.pageId = id;
+void BlackMeshPageReader::ReadPage(
+    Completion& completion, std::uint64_t gen, const BlackMeshPageFileRange& range) noexcept {
+    const auto id = completion.pageId;
     completion.generation = gen;
     try {
         if (range.sizeBytes > static_cast<std::uint64_t>(std::numeric_limits<std::streamsize>::max()) ||
@@ -201,11 +203,16 @@ BlackMeshPageReader::Completion BlackMeshPageReader::ReadPage(
             }
         }
     } catch (const std::exception& ex) {
-        completion.error = ex.what();
+        completion.success = false;
+        // An error message is best-effort when the original failure is OOM.
+        try { completion.error = ex.what(); }
+        catch (...) { completion.error.clear(); }
     } catch (...) {
-        completion.error = "unexpected page-reader exception";
+        completion.success = false;
+        try { completion.error = "unexpected page-reader exception"; }
+        catch (...) { completion.error.clear(); }
     }
-    return completion;
+    // Failed results never publish decoded geometry as successful.
 }
 
 #if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
@@ -218,22 +225,21 @@ void BlackMeshPageReader::Run(std::stop_token stop) {
             std::unique_lock lock(mutex_);
             cv_.wait(lock, [&] { return stop.stop_requested() || !pending_.empty(); });
             if (stop.stop_requested()) break;
-            id = pending_.front();
-            pending_.pop_front();
-            inFlightId_ = id;
+            id = pending_.front().pageId;
+            inFlight_.splice(inFlight_.end(), pending_, pending_.begin());
             gen = generation_;
             range = ranges_[id];
         }
-        auto completion = ReadPage(id, gen, range);
+        ReadPage(inFlight_.front(), gen, range);
         {
             std::lock_guard lock(mutex_);
             // Cancellation/restart invalidates results; no stale publication.
-            inFlightId_.reset();
             if (!running_ || gen != generation_) {
                 if (active_.erase(id)) reservedBytes_ -= Charge(ranges_[id]);
+                inFlight_.clear();
                 continue;
             }
-            completed_.push_back(std::move(completion));
+            completed_.splice(completed_.end(), inFlight_, inFlight_.begin());
         }
     }
 }

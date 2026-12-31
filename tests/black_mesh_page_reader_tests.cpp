@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <fstream>
 #include <cstring>
@@ -25,12 +26,17 @@
 #define BLACK_PAGE_READER_TSAN 1
 #endif
 #if !defined(BLACK_PAGE_READER_TSAN)
-// Test-only owner-thread allocation failure, never applied to the worker.
-namespace { thread_local int allocationsUntilFailure=-1; }
+// Test-only allocation faults: owner admission or all background allocations.
+namespace {
+thread_local int allocationsUntilFailure=-1;
+thread_local bool allocationTestOwner=false;
+std::atomic<bool> failBackgroundAllocations{false};
+}
 #if defined(__GNUC__) && !defined(__clang__)
 [[gnu::noinline]]
 #endif
 void* operator new(std::size_t size) {
+    if(!allocationTestOwner && failBackgroundAllocations.load(std::memory_order_relaxed)) throw std::bad_alloc{};
     if(allocationsUntilFailure==0){allocationsUntilFailure=-1;throw std::bad_alloc{};}
     if(allocationsUntilFailure>0)--allocationsUntilFailure;
     if(auto* p=std::malloc(size?size:1))return p;
@@ -212,6 +218,27 @@ bool RunAdmissionTransactions() {
                   completion.payload.clusterIds==std::vector<std::uint32_t>{page},"exact ordered completion after admission"))return false;
     if(!Check(reader.Request(0)==Reader::RequestResult::accepted&&Await(reader,completion)&&completion.success,
               "all reservations released after completion"))return false;
+#if !defined(BLACK_PAGE_READER_TSAN)
+    // All accepted requests must publish a failed completion even when
+    // background allocation remains unavailable throughout decoding/publication.
+    struct ResetFault {
+        ~ResetFault() { failBackgroundAllocations.store(false,std::memory_order_relaxed); allocationsUntilFailure=-1; }
+    } reset;
+    failBackgroundAllocations.store(!Reader::kCooperative,std::memory_order_relaxed);
+    for(std::uint32_t page=0;page<pages;++page)
+        if(!Check(reader.Request(page)==Reader::RequestResult::accepted,"pressure request accepted"))return false;
+    for(std::uint32_t page=0;page<pages;++page) {
+        if constexpr(Reader::kCooperative) allocationsUntilFailure=0;
+        const bool ready=Await(reader,completion);
+        allocationsUntilFailure=-1;
+        if(!Check(ready&&!completion.success&&completion.pageId==page&&
+                  completion.generation==reader.Generation(),"allocation failure publishes exact failed completion"))return false;
+    }
+    failBackgroundAllocations.store(false,std::memory_order_relaxed);
+    if(!Check(reader.Request(0)==Reader::RequestResult::accepted&&Await(reader,completion)&&completion.success,
+              "all failed completions released reservations and reader recovered"))return false;
+    std::cout << "PASS: allocation-pressure completion recovery\n";
+#endif
     reader.Stop();
 
     BlackMeshStreamingRuntime stream;
@@ -520,6 +547,9 @@ bool Run() {
 }
 
 int main() {
+#if !defined(BLACK_PAGE_READER_TSAN)
+    allocationTestOwner=true;
+#endif
     if (!Run() || !RunExtended() || !RunMixedCharge() || !RunAdmissionTransactions()) return 1;
     std::cout << "PASS: " << (Reader::kCooperative ? "cooperative" : "native worker")
               << " page reader; exact legacy/extended payload, budgets, cancellation, restart, failure, fallback, eviction/reload\n";
