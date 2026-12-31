@@ -138,6 +138,10 @@ public:
     const BsxExtensionDirectoryHeader* ExtensionDirectory() const noexcept;
     const BsxSectionEntry* SectionEntries() const noexcept;
     const BsxSectionEntry* FindSection(BsxSectionType type) const noexcept;
+    // Accepts an entry borrowed from this mapping's validated directory.
+    // Copies and entries from other mappings are not interchangeable.
+    // Pointers remain borrowed; keep the underlying file immutable and
+    // the mapping alive while using them (the owning mapping can be moved).
     const void* SectionData(const BsxSectionEntry* section) const noexcept;
     const MeshNormal* Normals() const noexcept;
     const MeshTangent* Tangents() const noexcept;

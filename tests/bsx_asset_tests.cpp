@@ -164,6 +164,26 @@ int main() {
     mapped.Close();
     check(MappedBsxAsset::WriteFile(repeatPath.wstring(),rich,error)&&read(richPath)==read(repeatPath)&&read(richPath)==LegacyBytes(rich,true),
           "v2 deterministic bytes");
+    // Two independent valid mappings have identical directory descriptors,
+    // but an entry borrowed from one must not address the other asset.
+    {
+        MappedBsxAsset left,right;
+        if(!left.Open(richPath.wstring(),error)||!right.Open(repeatPath.wstring(),error))return EXIT_FAILURE;
+        const auto* leftEntry=left.FindSection(BsxSectionType::normals);
+        const auto* rightEntry=right.FindSection(BsxSectionType::normals);
+        if(!leftEntry||!rightEntry)return EXIT_FAILURE;
+        check(left.SectionData(leftEntry)==left.Normals()&&right.SectionData(rightEntry)==right.Normals(),
+              "each mapping exposes its own exact section");
+        check(!left.SectionData(rightEntry)&&!right.SectionData(leftEntry),
+              "valid foreign mapping entry rejected");
+        const auto copied=*leftEntry;
+        check(!left.SectionData(&copied),"copied descriptor is not a borrowed entry");
+        MappedBsxAsset moved(std::move(left));
+        check(!left.SectionData(leftEntry)&&moved.SectionData(leftEntry)==moved.Normals(),
+              "section ownership follows mapping move");
+        moved.Close();
+        check(!moved.SectionData(nullptr),"closed mapping rejects empty entry");
+    }
     corruptV2.offset=(std::numeric_limits<std::uint64_t>::max)()-15u;
     check(writeBytes(invalidPath,read(richPath))&&overwrite(invalidPath,v2EntryOffset,corruptV2)&&
           !mapped.Open(invalidPath.wstring(),error)&&!mapped.IsOpen(),

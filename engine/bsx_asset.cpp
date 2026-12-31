@@ -299,10 +299,23 @@ MappedBsxAsset::FindSection(BsxSectionType type) const noexcept {
 
 const void*
 MappedBsxAsset::SectionData(const BsxSectionEntry* section) const noexcept {
-    if (!view_ || !section ||
-        !RangeWithin(section->offset, section->sizeBytes, mappedBytes_))
+    if (!view_ || !section) return nullptr;
+    const auto* directory = ExtensionDirectory();
+    const auto* entries = SectionEntries();
+    if (!directory || !entries) return nullptr;
+    // Entries are borrowed from this mapping, not portable descriptors.
+    // Check identity using integer addresses before accessing an entry;
+    // subtraction/comparison of unrelated C++ array pointers is not valid.
+    const auto begin = reinterpret_cast<std::uintptr_t>(entries);
+    const auto address = reinterpret_cast<std::uintptr_t>(section);
+    if (address < begin) return nullptr;
+    const auto offset = address - begin;
+    if (offset % sizeof(BsxSectionEntry) != 0 ||
+        offset / sizeof(BsxSectionEntry) >= directory->entryCount)
         return nullptr;
-    return static_cast<const std::uint8_t*>(view_) + section->offset;
+    const auto& entry = entries[offset / sizeof(BsxSectionEntry)];
+    if (!RangeWithin(entry.offset, entry.sizeBytes, mappedBytes_)) return nullptr;
+    return static_cast<const std::uint8_t*>(view_) + entry.offset;
 }
 
 const MeshNormal* MappedBsxAsset::Normals() const noexcept {
