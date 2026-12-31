@@ -405,6 +405,28 @@ public:
     bool Commit(const EntityEditSnapshot& before,const EntityEditSnapshot& after) {
         return CommitImpl(0,std::span{&before,1},std::span{&after,1});
     }
+    // A synchronous trusted host command may supply the implementation of an
+    // exact single-transform edit. Allocate the undo entry first; no history
+    // mutation occurs until the editor's existing snapshot postcondition holds.
+    // The callable is local and must not reenter the editor/history or perform
+    // unrelated mutations. Never expose this method to external providers.
+    template<class Apply>
+    EditorResult ApplyPreparedSingleTransform(Scene& scene,const EntityEditSnapshot& before,
+                                               const EntityEditSnapshot& after,Apply&& apply) {
+        static_assert(std::is_nothrow_invocable_r_v<bool,Apply&>);
+        if(!SnapshotFinite(before)||!SnapshotFinite(after)||before.handle!=after.handle||
+           !SameOwner(before.mesh,after.mesh)||before.world.values==after.world.values)
+            return EditorResult::Invalid;
+        if(!SnapshotMatches(scene,before))return EditorResult::Stale;
+        Entry entry;entry.identity=scene.IdentityV1();
+        try{
+            entry.before.push_back(before);entry.after.push_back(after);
+        }catch(const std::bad_alloc&){return EditorResult::Budget;}
+        if(!ReserveEntry())return EditorResult::Budget;
+        if(!apply())return EditorResult::Invalid;
+        if(scene.IdentityV1()!=entry.identity||!SnapshotMatches(scene,after))return EditorResult::Stale;
+        Record(std::move(entry));return EditorResult::Applied;
+    }
     bool CommitGroup(std::uint64_t identity,std::span<const EntityEditSnapshot> before,
                      std::span<const EntityEditSnapshot> after) {
         return identity&&CommitImpl(identity,before,after);
