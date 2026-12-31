@@ -20,7 +20,7 @@ A follow-up to the admission transaction repair (A9-DEEP-009) addresses failures
 
 ## Mapped BSX section ownership (2026-12-31)
 
-Using a section reference from another independently validated mapping previously returned a view into the wrong asset. The API now requires the current mapping's borrowed directory entry and retains normal mapping move semantics. Windows Release BSX/GPU LOD/page reader 3/3, strict GCC, ASan/UBSan and verified software WARP asset 1/1 pass. All version layouts and eager validation remain; immutable backing and live-view lifetime are still required. This is a scoped BE-010 repair, not complete mapped alignment qualification. [Regression](../tests/bsx_asset_tests.cpp).
+Using a section reference from another independently validated mapping previously returned a view into the wrong asset. The API now requires the current mapping's borrowed directory entry and retains normal mapping move semantics. Windows Release BSX/GPU LOD/page reader 3/3, strict GCC, ASan/UBSan and verified software WARP asset 1/1 pass. All version layouts and eager validation remain; immutable backing and live-view lifetime are still required. This is a scoped BE-010 repair, not complete mapped alignment qualification. Exact 33f1ce3 passed all eight hosted workflows, including Windows 52915445608, scene interchange 52915445591 and browser WASM 52915445654. [Regression](../tests/bsx_asset_tests.cpp).
 
 ## Bounded synchronous page skinning scratch (2026-12-31)
 
