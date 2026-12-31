@@ -176,6 +176,12 @@
       "scope": "Local GCC 15.2 CPU proof microbenchmark, Dec 31"
     },
     {
+      "label": "Page skin scratch allocation count",
+      "value": "16 to 8 buffers",
+      "detail": "Four successful poses across two sizes in each of three streamed BSX modes; actual scratch set counts 4 to 2 with retained output, rejected refresh retirement and CPU-oracle retry. Bounded retained memory tradeoff; not FPS or total GPU memory.",
+      "scope": "Verified software WARP and native RTX 4060 D3D12/Vulkan, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

@@ -1,4 +1,4 @@
-// Software-only Direct3D12 WARP qualification; never select a physical adapter.
+// Default software-only WARP qualification. Native NVIDIA replay requires an explicit argument.
 #include "black_mesh_gpu_page_cache.h"
 #include "black_mesh_virtual_geometry_runtime.h"
 #include "black_mesh_page_skin.h"
@@ -12,6 +12,13 @@
 #include <cstring>
 #include <iostream>
 #include <vector>
+#include <string_view>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace black;
 using namespace black::mesh;
@@ -297,7 +304,7 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
         draws+=batch.clusterIds.size();vertices+=page.geometry.vertices.size();
     }
     if(draws!=fallback.size()+1 || runtime.FailureCount()!=0)return false;
-    std::cout<<"WARP streamed batch plan: "<<plan.size()<<" pages, "<<draws<<" unique draws, "
+    std::cout<<"Streamed batch plan: "<<plan.size()<<" pages, "<<draws<<" unique draws, "
              <<vertices<<" vertices; both joint pairs read back exactly\n";
     // The four primary joints are identity. Animation comes exclusively
     // from the second four; truncation would leave the mesh in bind pose.
@@ -322,11 +329,61 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
         posedVertices+=page.geometry.vertices.size();
     }
     if(posedVertices!=vertices || posed.size()!=plan.size())return false;
+    // Isolated same-page cache test: keep the first result alive and verify
+    // both poses, then force an exact-size change and reuse the new set.
+    {
+        BlackMeshPageSkinDeformerV1 scratchDeformer(device);
+        BlackMeshPagePayload page;
+        const auto& sourceBatch=plan.front();
+        if(!LoadBlackMeshPagePayload(mapped,*loaded.pageLayout,sourceBatch.pageId,page,error))return false;
+        std::unique_ptr<BlackMeshDeformedResidentBatch> first, second, larger, largerAgain;
+        auto movedPalette=palette;
+        movedPalette[7].at(3,1)+=.35f;
+        auto biggerPalette=movedPalette;
+        biggerPalette.push_back(math::Identity());
+        if(!scratchDeformer.Deform(sourceBatch,palette,first,error)||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=1||
+           scratchDeformer.ScratchDiagnostics().successfulReuses!=0||
+           !scratchDeformer.Deform(sourceBatch,movedPalette,second,error)||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=1||
+           scratchDeformer.ScratchDiagnostics().successfulReuses!=1||
+           !VerifyPosedBatch(device,*first,page,palette)||
+           !VerifyPosedBatch(device,*second,page,movedPalette)||
+           !scratchDeformer.Deform(sourceBatch,biggerPalette,larger,error)||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=2||
+           !scratchDeformer.Deform(sourceBatch,biggerPalette,largerAgain,error)||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=2||
+           scratchDeformer.ScratchDiagnostics().successfulReuses!=2||
+           !VerifyPosedBatch(device,*larger,page,biggerPalette)||
+           !VerifyPosedBatch(device,*largerAgain,page,biggerPalette)||
+           !VerifyPosedBatch(device,*first,page,palette)) {
+            std::cerr<<"Page skin scratch reuse/resize or retained output failed: "<<error<<'\n';return false;
+        }
+        std::cout<<"Page skin scratch: 4 verified poses, 2 allocated sets, 2 reuses; 8 vs 16 scratch buffers, retained output PASS\n";
+#ifdef _WIN32
+        const auto* retained=largerAgain.get();
+        if(!SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL","1"))return false;
+        const bool accepted=scratchDeformer.Deform(sourceBatch,biggerPalette,largerAgain,error);
+        const bool restored=SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL",nullptr)!=0;
+        if(!restored||accepted||largerAgain.get()!=retained||
+           error.find("Page skin scratch refresh failed")==std::string::npos||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=2||
+           scratchDeformer.ScratchDiagnostics().successfulReuses!=2||
+           !VerifyPosedBatch(device,*largerAgain,page,biggerPalette)||
+           !scratchDeformer.Deform(sourceBatch,biggerPalette,largerAgain,error)||
+           scratchDeformer.ScratchDiagnostics().setsAllocated!=3||
+           scratchDeformer.ScratchDiagnostics().successfulReuses!=2||
+           !VerifyPosedBatch(device,*largerAgain,page,biggerPalette)) {
+            std::cerr<<"Page skin scratch failure retirement or retry failed: "<<error<<'\n';return false;
+        }
+        std::cout<<"Page skin scratch rejection retires set and preserves output; fresh retry PASS\n";
+#endif
+    }
     auto* previous=posed.front().get();
     const std::array<math::Mat4,1> invalidPalette{math::Identity()};
     if(runtime.BuildDeformedResidentDrawPlan(wanted,++frame,invalidPalette,deformer,posed,error) ||
        posed.empty() || posed.front().get()!=previous)return false;
-    std::cout<<"WARP animated batch plan: "<<posed.size()<<" pages, "<<posedVertices
+    std::cout<<"Animated batch plan: "<<posed.size()<<" pages, "<<posedVertices
              <<" vertices; secondary-only "<<(dqs?"DQS":inverseTranspose?"LBS inverse-transpose":"LBS")
              <<" motion matches CPU, bounds contain posed vertices\n";
     // Drop owned deformed buffers before retiring source pages.
@@ -334,13 +391,20 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
 }
 }
 
-int main() {
-    DeviceDesc desc{};desc.gpuHint="warp";
-    std::string error;auto device=CreateDevice(Api::Direct3D,desc,error);
-    if(!device || !device->IsVerifiedSoftwareAdapterV1()){
-        std::cerr<<"FAIL: verified WARP adapter required: "<<error<<'\n';return 1;
+int main(int argc,char** argv) {
+    // CTest's default 1024-byte passing-output cap would truncate the
+    // third independent mode's receipt. Keep all explicit proof markers.
+    std::cout<<"CTEST_FULL_OUTPUT\n";
+    const std::string_view mode=argc==1?"warp":argv[1];
+    if(argc>2||(mode!="warp"&&mode!="native-d3d12"&&mode!="native-vulkan"))return 2;
+    const bool software=mode=="warp";
+    DeviceDesc desc{};desc.gpuHint=software?"warp":"nvidia";
+    std::string error;auto device=CreateDevice(mode=="native-vulkan"?Api::Vulkan:Api::Direct3D,desc,error);
+    if(!device||(software?!device->IsVerifiedSoftwareAdapterV1():
+       (device->IsVerifiedSoftwareAdapterV1()||device->AdapterName().find("NVIDIA")==std::string::npos))){
+        std::cerr<<"FAIL: explicitly requested adapter required: "<<error<<'\n';return 1;
     }
-    std::cout<<"Adapter: "<<device->AdapterName()<<" (software verified=yes)\n";
+    std::cout<<"Adapter: "<<device->AdapterName()<<" (software verified="<<(software?"yes":"no")<<")\n";
     BlackMeshPageLayout layout;
     layout.extendedSkinning=true;layout.dualQuaternionSkinning=true;
     layout.pages={{0,1,residentBytes,true},{1,1,residentBytes,false},{2,1,residentBytes,false}};
@@ -382,7 +446,7 @@ int main() {
     Check(RunResidentBatches(*device,false,true),"actual paged BSX to animated separate LBS inverse-transpose plan");
     Check(RunResidentBatches(*device,false,false),"actual paged BSX to animated separate LBS plan");
     if(failures)return 1;
-    std::cout<<"PASS: WARP eight-influence page upload, 10 streams; separate "<<gpuBytes
+    std::cout<<"PASS: "<<mode<<" eight-influence page upload, 10 streams; separate "<<gpuBytes
              <<" bytes, packed "<<packedBytes<<" bytes; fence, evict/reload, exact readback\n";
     return 0;
 }

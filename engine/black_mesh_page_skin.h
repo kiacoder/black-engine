@@ -36,6 +36,12 @@ public:
     ~BlackMeshPageSkinDeformerV1();
     BlackMeshPageSkinDeformerV1(const BlackMeshPageSkinDeformerV1&)=delete;
     BlackMeshPageSkinDeformerV1& operator=(const BlackMeshPageSkinDeformerV1&)=delete;
+    // Counts only fully allocated scratch sets and successfully reused sets;
+    // each set contains four buffers that never escape in a draw result.
+    struct ScratchDiagnosticsV1 {
+        std::uint64_t setsAllocated=0, successfulReuses=0;
+    };
+    ScratchDiagnosticsV1 ScratchDiagnostics() const noexcept {return scratchDiagnostics_;}
     bool Deform(const BlackMeshResidentDrawBatch& source,
                 std::span<const math::Mat4> palette,
                 std::unique_ptr<BlackMeshDeformedResidentBatch>& output,std::string& error);
@@ -43,5 +49,6 @@ private:
     struct State;
     rhi::IDevice& device_;
     std::unique_ptr<State> state_;
+    ScratchDiagnosticsV1 scratchDiagnostics_{};
 };
 }

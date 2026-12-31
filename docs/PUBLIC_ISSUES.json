@@ -1174,7 +1174,7 @@
       "area": "GPU",
       "severity": "medium",
       "title": "Page deformation recreates transient GPU buffers for every invocation",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
@@ -1262,7 +1262,7 @@
       "area": "GPU",
       "severity": "medium",
       "title": "SkinGpuDeformerV1 permanently disables itself after one ordered-update failure",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {

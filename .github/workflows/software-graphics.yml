@@ -133,6 +133,13 @@ jobs:
           if (!$proof.Contains('GPU skin WARP verified software adapter') -or !$proof.Contains('Ordered GPU skin refresh rollback and retry PASS')) {
             throw 'Missing explicit WARP identity or recovery proof'
           }
+          $page = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_extended_page_warp' })
+          if ($page.Count -ne 1) { throw 'Missing unique WARP page skin receipt' }
+          $pageProof = [string]$page[0].'system-out'
+          if ([regex]::Matches($pageProof,'8 vs 16 scratch buffers, retained output PASS').Count -ne 3 -or
+              [regex]::Matches($pageProof,'Page skin scratch rejection retires set and preserves output; fresh retry PASS').Count -ne 3) {
+            throw 'Missing page scratch reuse and rejection proof for all three modes'
+          }
       - name: Retain WARP software receipt
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

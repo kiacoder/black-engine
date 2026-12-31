@@ -14,9 +14,13 @@ This article connects Kiacoder's dated design records to public implementation a
 
 Zero-vertex leaves are rejected with a typed failure rather than a success with stale visibility output. [Regression](../tests/black_mesh_culling_tests.cpp) covers flat, hierarchical and single-root paths. Windows hierarchy/culling, strict GCC and ASan/UBSan passed locally; exact 0e4f830 passed all eight hosted workflows. This reference culler assumes immutable builder-validated input, and the broader GPU hierarchy capacity review remains open. [Current status](../docs/CURRENT_STATUS.md) and [Bug Towers](../docs/PUBLIC_ISSUES.md).
 
+## Bounded synchronous page skinning scratch (2026-12-31)
+
+One exact-size scratch set (four buffers) is cached only after completed fence/readback validation. Output buffers keep independent lifetime. Three actual streamed BSX modes pass on verified WARP and both RTX 4060 native APIs. Four poses across two sizes allocate 8 scratch buffers rather than 16; previously returned results remain CPU-oracle correct, a rejected refresh retires its set, and fresh retry succeeds. The synchronous fence and idle retained memory tradeoff remain. [Regression](../tests/black_mesh_extended_page_warp_tests.cpp). Exact hosted qualification pending.
+
 ## Synchronous GPU skinning retry (2026-12-31)
 
-The diagnostic deformer now retains the previously completed resource state when a native ordered refresh is rejected and rolled back before recording. The old code fails on both native APIs; corrected D3D12, Vulkan and explicitly verified software WARP pass the two-failure retry regression, with both native APIs matching the CPU oracle within 2.38419e-7 maximum absolute error. Exact hosted qualification pending. Encoder and submission failure states remain fail-closed; page-resident skinning throughput and lifetime are separate issues. [Regression](../tests/skin_gpu_tests.cpp).
+The diagnostic deformer now retains the previously completed resource state when a native ordered refresh is rejected and rolled back before recording. The old code fails on both native APIs; corrected D3D12, Vulkan and explicitly verified software WARP pass the two-failure retry regression, with both native APIs matching the CPU oracle within 2.38419e-7 maximum absolute error. Exact 8da18fa all eleven hosted workflows passed, including WARP 52908884501. Encoder and submission failure states remain fail-closed; page-resident skinning throughput and lifetime are separate issues. [Regression](../tests/skin_gpu_tests.cpp).
 
 ## Vulkan leaf variant parity (2026-12-31)
 

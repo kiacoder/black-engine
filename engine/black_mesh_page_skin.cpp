@@ -16,7 +16,8 @@ BufferHandle Create(IDevice& dev,std::uint64_t size,std::uint16_t usage,
 struct Temporary {
     IDevice& dev;
     std::array<BufferHandle,4> handles{};
-    ~Temporary(){for(auto h:handles)if(h)dev.Destroy(h);}
+    void Reset(){for(auto& h:handles){if(h)dev.Destroy(h);h={};}}
+    ~Temporary(){Reset();}
 };
 }
 
@@ -50,7 +51,11 @@ struct BlackMeshPageSkinDeformerV1::State {
     skin_scene_gpu::Pipeline deformation;
     ShaderHandle packShader{};
     ComputePipelineHandle packPipe{};
-    explicit State(IDevice& d):dev(d),deformation(d){}
+    // One exact-size scratch set; only a completed, verified dispatch
+    // returns its buffers here. Draw results retain independent ownership.
+    Temporary scratch;
+    std::uint64_t packedBytes=0,paletteBytes=0,statusBytes=0;
+    explicit State(IDevice& d):dev(d),deformation(d),scratch{d}{}
     ~State(){if(packPipe)dev.Destroy(packPipe);if(packShader)dev.Destroy(packShader);}
     bool Create(std::string& error) {
         if(!deformation.Create(error))return false;
@@ -135,10 +140,22 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         const std::uint64_t paletteBytes=static_cast<std::uint64_t>(prepared.palette.size())*4u;
         Temporary temp{device_};
         auto& m=temp.handles[0];auto& packed=temp.handles[1];auto& p=temp.handles[2];auto& status=temp.handles[3];
-        m=Create(device_,sizeof(meta),read,meta.data());
-        packed=Create(device_,packedBytes,Usage(BufferUsage::Storage)|Usage(BufferUsage::StorageReadOnly));
-        p=Create(device_,paletteBytes,read,prepared.palette.data());
-        status=Create(device_,statusBytes,Usage(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);
+        auto& cached=state_->scratch;
+        const bool reuse=cached.handles[0]&&state_->packedBytes==packedBytes&&
+            state_->paletteBytes==paletteBytes&&state_->statusBytes==statusBytes;
+        if(reuse) {
+            // Transfer ownership for this invocation. Any failure retires the
+            // entire set rather than caching resources with uncertain state.
+            temp.handles.swap(cached.handles);
+        } else {
+            cached.Reset();
+            m=Create(device_,sizeof(meta),read,meta.data());
+            packed=Create(device_,packedBytes,Usage(BufferUsage::Storage)|Usage(BufferUsage::StorageReadOnly));
+            p=Create(device_,paletteBytes,read,prepared.palette.data());
+            status=Create(device_,statusBytes,Usage(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);
+            if(!m||!packed||!p||!status)return fail("Page skin scratch allocation failed");
+            ++scratchDiagnostics_.setsAllocated;
+        }
         next->vertices=Create(device_,next->vertexBytes+statusBytes,write);
         next->normals=Create(device_,next->normalBytes,write);
         next->tangents=Create(device_,next->tangentBytes,write);
@@ -150,6 +167,12 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         } else next->texcoords=batch.texcoords0;
         if(!m||!packed||!p||!status||!next->vertices||!next->normals||!next->tangents||!next->arguments||
            (batch.texcoords0&&!next->texcoords))return fail("Page skin buffer allocation failed");
+        if(reuse) {
+            const IDevice::OrderedBufferUpdateV1 updates[]={
+                {m,0,meta.data(),sizeof(meta)},{p,0,prepared.palette.data(),paletteBytes}};
+            if(!device_.QueueOrderedBufferUpdatesV1(updates,2))
+                return fail("Page skin scratch refresh failed");
+        }
         const auto cmd=device_.BeginCommandList();
         if(!cmd)return fail("Page skin command list unavailable");
         const std::array<BufferHandle,7> buffers{batch.vertices,batch.normals,
@@ -191,6 +214,11 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
             device_.TransitionBuffer(cmd,batch.indices,BufferState::IndexRead)&&
             device_.TransitionBuffer(cmd,next->arguments,BufferState::IndirectArgument);
         if(ok&&next->texcoords)ok=device_.TransitionBuffer(cmd,next->texcoords,BufferState::VertexRead);
+        // Ordered uploads on the next invocation require these destinations
+        // to finish in Undefined/COMMON. Packed/status have explicit next-use
+        // transitions and are reused only after the completed fence.
+        ok=ok&&device_.TransitionBuffer(cmd,m,BufferState::Undefined)&&
+            device_.TransitionBuffer(cmd,p,BufferState::Undefined);
         if(!ok){device_.AbortCommandList(cmd);error="Page skin recording: "+device_.LastError();return false;}
         device_.EndCommandList(cmd);
         const auto serial=device_.Submit(cmd);
@@ -199,6 +227,9 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         if(!device_.ReadBuffer(status,0,words.data(),statusBytes)||
            !std::all_of(words.begin(),words.end(),[](auto v){return v==skin_scene_gpu::kSuccess;}))
             return fail("Page skin invalid pose, palette index or conservative bound");
+        cached.handles.swap(temp.handles);
+        state_->packedBytes=packedBytes;state_->paletteBytes=paletteBytes;state_->statusBytes=statusBytes;
+        if(reuse)++scratchDiagnostics_.successfulReuses;
         output=std::move(next);error.clear();return true;
     } catch(const std::bad_alloc&) {return fail("Page skin allocation failed");}
 }
