@@ -8,7 +8,7 @@ Borrowed slot traversal avoids allocating snapshots and copying shared owners/tr
 
 ## 31 December 2026 - CPU page residency indexes
 
-Unpinned indexed LRU heap and dense pending list retain exact tie, state and budget rules with a fixed 24-byte/page logical memory tradeoff on 64-bit. Windows/GCC residency and reader CTests, strict GCC and scoped ASan/UBSan passed. Isolated 8192-page trim 53.5721 to 0.276639 ms; [evidence and limits](BLACK_ENGINE_CORE_PAGE_RESIDENCY_INDEX_2026-12-31.md); hosted qualification pending.
+Unpinned indexed LRU heap and dense pending list retain exact tie, state and budget rules with a fixed 24-byte/page logical memory tradeoff on 64-bit. Windows/GCC residency and reader CTests, strict GCC and scoped ASan/UBSan passed. Isolated 8192-page trim 53.5721 to 0.276639 ms; [evidence and limits](BLACK_ENGINE_CORE_PAGE_RESIDENCY_INDEX_2026-12-31.md); exact 318854c hosted qualification 9/9 passed.
 
 ## 31 December 2026 - refinement prefetch map construction
 

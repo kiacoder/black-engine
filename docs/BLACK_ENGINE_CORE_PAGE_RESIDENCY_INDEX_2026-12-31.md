@@ -19,4 +19,8 @@ Actual baseline implementation/header extracted from exact 33e32aa, compared wit
 | 2000 sparse pending enumerations, 32768 pages, 64 pending | 21.1438 ms | 0.182316 ms | 115.97x |
 | 2000 dense pending enumerations, 4096 pages, 2048 pending | 4.14536 ms | 4.04075 ms | near parity |
 
-These fixtures intentionally isolate page policy bookkeeping and do not time actual disk I/O, mesh decode, GPU upload, renderer frame rate or general scene streaming. No physical GPU claim. Hosted qualification pending.
+These fixtures intentionally isolate page policy bookkeeping and do not time actual disk I/O, mesh decode, GPU upload, renderer frame rate or general scene streaming. No physical GPU claim. Hosted qualification completed (see below).
+
+## Hosted qualification
+
+Exact published main 318854c38e409d259b95dd73afeac430099ff50d: all nine push workflows succeeded, checked 2026-12-31 03:55 Tehran. Repository integrity 52865690337; Pages 52865690372; physics 52865690321; WASM 52865690377; Linux CPU research 52865690330; CPU parser sanitizers 52865690383; Windows CPU smoke 52865690281; interchange 52865690389; software graphics 52865690376. Software graphics is not physical GPU qualification.
