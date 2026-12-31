@@ -1218,6 +1218,15 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         add_test(NAME renderer_gpu_lod_atlas_d3d12 COMMAND renderer_gpu_lod_atlas_tests)
         add_test(NAME renderer_gpu_lod_atlas_vulkan COMMAND renderer_gpu_lod_atlas_tests)
         set_tests_properties(renderer_gpu_lod_atlas_vulkan PROPERTIES ENVIRONMENT "BLACK_ENGINE_BACKEND=vulkan")
+        # Schedule the non-indirect hierarchy path explicitly; do not depend on
+        # a developer's shell environment to exercise this fallback.
+        foreach(api d3d12 vulkan)
+            add_test(NAME renderer_gpu_culling_direct_${api} COMMAND renderer_gpu_culling_tests)
+            add_test(NAME renderer_gpu_lod_atlas_direct_${api} COMMAND renderer_gpu_lod_atlas_tests)
+            set_tests_properties(renderer_gpu_culling_direct_${api} renderer_gpu_lod_atlas_direct_${api}
+                PROPERTIES RUN_SERIAL TRUE LABELS "gpu;${api};hierarchy-direct"
+                ENVIRONMENT "BLACK_ENGINE_BACKEND=${api};BLACK_ENGINE_DISABLE_INDIRECT_DISPATCH=1")
+        endforeach()
         add_test(NAME renderer_gpu_lod_atlas_no_validation_d3d12 COMMAND renderer_gpu_lod_atlas_tests)
         set_tests_properties(renderer_gpu_lod_atlas_no_validation_d3d12 PROPERTIES
             ENVIRONMENT "BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION=1")
