@@ -10598,7 +10598,7 @@ void main() {
                 !device->TransitionBuffer(commandList, gpuDrivenScene.frustumBuffer, rhi::BufferState::StorageRead) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.argumentsBuffer, rhi::BufferState::StorageWrite) ||
                 !device->TransitionBuffer(commandList, gpuDrivenScene.nodeVisibilityBuffer, rhi::BufferState::StorageWrite) ||
-                !device->TransitionBuffer(commandList, gpuDrivenScene.drawCountBuffer, rhi::BufferState::StorageWrite))
+                !device->TransitionBuffer(commandList, gpuDrivenScene.drawCountBuffer, rhi::BufferState::StorageReadWrite))
                 return Fail(device->LastError());
 
             // Each dispatch consumes only the compacted visible-node frontier
@@ -10727,7 +10727,7 @@ void main() {
                     !device->TransitionBuffer(commandList, atlas->paramsBuffer, rhi::BufferState::StorageRead) ||
                     !device->TransitionBuffer(commandList, atlas->frustumBuffer, rhi::BufferState::StorageRead) ||
                     !device->TransitionBuffer(commandList, atlas->argsBuffer, rhi::BufferState::StorageWrite) ||
-                    !device->TransitionBuffer(commandList, atlas->drawCountBuffer, rhi::BufferState::StorageWrite))
+                    !device->TransitionBuffer(commandList, atlas->drawCountBuffer, rhi::BufferState::StorageReadWrite))
                     return Fail(device->LastError());
                 for (std::size_t level = 0;
                      level < atlas->sharedGeometry->levelCounts.size(); ++level) {

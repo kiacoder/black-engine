@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "3e9e5d5f73fa8ab799cb6c6be8cdeabd762e6d46",
-      "bytes": 845044,
-      "reason": "Reviewed legacy and atlas hierarchy capacity metadata, bounded dispatch lifetime and shared immutable accounting; no unrelated renderer changes. Storage caps unchanged."
+      "oid": "1f9153254b305a444faae30af4f982477a1aa2b6",
+      "bytes": 845052,
+      "reason": "Reviewed two atomic draw-count state transitions for Vulkan read/write visibility; no unrelated renderer changes. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

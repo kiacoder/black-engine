@@ -199,6 +199,18 @@ bool CheckHierarchyCapacity(black::rhi::Api api, bool software=false) {
         const auto cmd=dev->BeginCommandList();
         if(!cmd)return false;
         bool ok=dev->BindComputePipeline(cmd,pipe);
+        if(ok&&api==Api::Vulkan){
+            // The atomic destination needs both read and write access. Check
+            // the binding contract without dispatching in the wrong state.
+            ok=dev->TransitionBuffer(cmd,buffers[5],BufferState::StorageWrite);
+            if(ok){
+                const bool rejected=!dev->BindStorageBuffer(cmd,5,buffers[5],0,sizes[5]);
+                std::cout<<"Vulkan hierarchy read/write binding rejects write-only state: "
+                         <<(rejected?"PASS":"FAIL")<<'\n';
+                if(!rejected){dev->AbortCommandList(cmd);return false;}
+            }
+            ok=ok&&dev->BindComputePipeline(cmd,pipe);
+        }
         for(unsigned i=0;ok&&i<buffers.size();++i)
             ok=dev->TransitionBuffer(cmd,buffers[i],i>=4&&i<=6?BufferState::StorageReadWrite:BufferState::StorageRead)&&
                 dev->BindStorageBuffer(cmd,i,buffers[i],0,sizes[i]);
@@ -241,6 +253,8 @@ std::string EnvironmentVariable(const char* name) {
 int main(int argc, char** argv) {
     if (argc==2 && std::string(argv[1])=="warp-hierarchy-only")
         return CheckHierarchyCapacity(black::rhi::Api::Direct3D,true)?EXIT_SUCCESS:EXIT_FAILURE;
+    if (argc==2 && std::string(argv[1])=="vulkan-hierarchy-only")
+        return CheckHierarchyCapacity(black::rhi::Api::Vulkan)?EXIT_SUCCESS:EXIT_FAILURE;
     if (argc!=1) return EXIT_FAILURE;
     int failures = 0;
     auto check = [&](bool value, const char* message) {

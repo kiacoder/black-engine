@@ -4708,6 +4708,11 @@ public:
         const bool writable = found->access != StorageBufferAccess::ReadOnly;
         if (writable && !(entry->usage & writableStorage))
             return FailText("BindStorageBuffer: writable binding requires BufferUsage::Storage");
+        // StorageWrite's Vulkan barrier makes writes available but does not
+        // establish shader-read visibility for a read-modify-write consumer.
+        // Require the logical read/write state before accepting that binding.
+        if (found->access == StorageBufferAccess::ReadWrite && entry->state != BufferState::StorageReadWrite)
+            return FailText("BindStorageBuffer: Vulkan read/write binding requires StorageReadWrite state");
         if (writable && entry->state != BufferState::StorageWrite && entry->state != BufferState::StorageReadWrite)
             return FailText("BindStorageBuffer: writable binding requires StorageWrite/StorageReadWrite state");
         if (!writable && entry->state != BufferState::StorageRead && entry->state != BufferState::StorageReadWrite)
