@@ -8,7 +8,7 @@ Malformed zero-vertex leaf clusters previously returned error=none while leaving
 
 ## 31 December 2026 - transactional refinement prefetch admission
 
-Black-Mesh exact triangle coverage now uses packed word scratch for base and fallback proof (1,000,003 to 125,008 bytes), retaining duplicate/missing-ID rejection. Linear synthetic proof is slower; larger shuffled proof is faster. Windows/GCC, scoped sanitizer, actual Emscripten cooperative reader and verified software WARP pass. [Evidence](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md). Also corrected live documentation routes to Black Forge and Bug Towers, retaining the dated subsystem detail. Hosted qualification pending.
+Black-Mesh exact triangle coverage now uses packed word scratch for base and fallback proof (1,000,003 to 125,008 bytes), retaining duplicate/missing-ID rejection. Linear synthetic proof is slower; larger shuffled proof is faster. Windows/GCC, scoped sanitizer, actual Emscripten cooperative reader and verified software WARP pass. [Evidence](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md). Also corrected live documentation routes to Black Forge and Bug Towers, retaining the dated subsystem detail. Exact feaa082 passed all nine triggered hosted workflows.
 
 Two legacy axis-aligned physics audit candidates (A9-DEEP-042/043) are reconciled as intentional contracts, not new runtime repairs. Static roots are not counted resting dynamics and successful mutations invalidate contact views; rejected mutations preserve them. Windows standalone 33/33, strict GCC Release and ASan/UBSan 21/21 cases passed locally. Exact 387c33c passed all eight hosted workflows, including standalone physics 52885886348. [Physics contract](2d/physics2d.md).
 

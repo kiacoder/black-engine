@@ -486,7 +486,7 @@
       "area": "CORE",
       "severity": "medium",
       "title": "Pinned fallback validation allocates a source-triangle-sized seen array",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
@@ -814,7 +814,7 @@
       "area": "DOC",
       "severity": "medium",
       "title": "Navigation calls a self-described historical subsystem backlog the active backend backlog",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {

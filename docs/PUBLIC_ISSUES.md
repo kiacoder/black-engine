@@ -4,7 +4,7 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 152 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 5 disputed/historical, 68 published verified.
+**228 registered**: 152 open/untriaged, 0 locally verified pending hosted qualification, 1 partial, 5 disputed/historical, 70 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -16,9 +16,9 @@ A9-DEEP-042 and A9-DEEP-043: the existing axis-aligned physics contract intentio
 
 A9-DEEP-041: a concrete CPU reference-culling status defect was reproduced and repaired locally: zero-vertex leaves returned success while retaining stale output. All three flat, hierarchy and single-root failure cases now report invalidHierarchy and preserve the prior output. Windows hierarchy/culling 2/2, strict GCC and ASan/UBSan pass. Immutable builder provenance is still required; arbitrary hierarchy/GPU bounds qualification remains open. [Regression](../tests/black_mesh_culling_tests.cpp). Hosted qualification pending.
 
-A8-CPU-FALLBACK-01: exact packed source triangle coverage reduces scratch word storage by approximately 87.5% at one and eight million IDs, in both generic base ancestry and pinned fallback validation. Large shuffled isolated proof is faster, linear proof is slower; no overall speed claim. Windows/GCC, scoped sanitizer, real Emscripten cooperative reader and software WARP pass. [Evidence and limits](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md); hosted qualification pending.
+A8-CPU-FALLBACK-01: exact packed source triangle coverage reduces scratch word storage by approximately 87.5% at one and eight million IDs, in both generic base ancestry and pinned fallback validation. Large shuffled isolated proof is faster, linear proof is slower; no overall speed claim. Windows/GCC, scoped sanitizer, real Emscripten cooperative reader and software WARP pass. [Evidence and limits](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md); exact feaa082 passed all nine hosted workflows.
 
-A8-DOC-BACKLOG-01: live documentation routes active work to [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) and findings to [Bug Towers](PUBLIC_ISSUES.md), retaining [Black-Mesh detail and dated evidence](BACKEND_OPEN_TASKS.md) without presenting the historical counts as current. Local documentation/link and showcase validation passed (729 Markdown files, 3962 references); hosted qualification pending.
+A8-DOC-BACKLOG-01: live documentation routes active work to [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) and findings to [Bug Towers](PUBLIC_ISSUES.md), retaining [Black-Mesh detail and dated evidence](BACKEND_OPEN_TASKS.md) without presenting the historical counts as current. Local documentation/link and showcase validation passed (729 Markdown files, 3962 references); exact feaa082 passed all nine hosted workflows.
 
 A5-F-34: checked scene sprite collection reports typed rejection without changing the last completed frame, counters or buffer addresses. The legacy throwing API remains; opting in lets callers retain the previous frame rather than drop it. Local Windows/GCC and ASan/UBSan tests passed; exact 73501bb passed all eight hosted workflows. [Collection evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md).
 
@@ -119,7 +119,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A8-ASSET-CONF-01 | medium | open | enhancement | Native GLTF/FBX/OBJ milestone is a supported profile, not format conformance |
 | A8-CORE-ANIM-03 | medium | open | enhancement | Animation runtime omits rotational root motion, markers, retargeting, and IK |
 | A8-CPU-ANIM-01 | medium | open | enhancement | Animation ticks resample poses and allocate repeatedly, especially during fades and wraps |
-| A8-CPU-FALLBACK-01 | medium | local-verified | enhancement | Pinned fallback validation allocates a source-triangle-sized seen array |
+| A8-CPU-FALLBACK-01 | medium | fixed | enhancement | Pinned fallback validation allocates a source-triangle-sized seen array |
 | A8-CPU-LRU-01 | medium | fixed | enhancement | Page residency eviction and pending enumeration use repeated linear scans |
 | A9-DEEP-010 | medium | fixed | bug | QueuePrefetch overwrites demand serials for neighboring pages |
 | A9-DEEP-030 | medium | open | enhancement | Environment inventory lists 123 variables, most without a typed contract |
@@ -165,7 +165,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A7-DOCS-01 | high | fixed | bug | 325 Relative .md Links Inside wiki/*.md Break on GitHub Wiki Web Routing |
 | A7-DOCS-02 | medium | open | bug | 60 Orphaned Markdown Documents (Zero Inbound Links Anywhere), Including the Entire 22-File docs/2d/ Subtree |
 | A7-DOCS-04 | medium | open | bug | 32 Dead Backticked Source & Generated Header Paths Across Architecture & Handoff Docs |
-| A8-DOC-BACKLOG-01 | medium | local-verified | enhancement | Navigation calls a self-described historical subsystem backlog the active backend backlog |
+| A8-DOC-BACKLOG-01 | medium | fixed | enhancement | Navigation calls a self-described historical subsystem backlog the active backend backlog |
 | A8-DOC-EVIDENCE-01 | medium | open | review | Current BVG evidence depends on maintainer-local raw artifacts |
 | A8-DOC-FAILURES-01 | medium | open | enhancement | Known-failures document mixes active, partial, superseded, and fixed chronology |
 | A8-DOC-LINT-01 | medium | open | review | Markdown checker ignores link fragments and external URLs |
