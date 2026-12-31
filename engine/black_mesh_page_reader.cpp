@@ -82,8 +82,20 @@ BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id
         reason = Saturation::byteLimit;
         return RequestResult::saturated;
     }
-    active_.insert(id);
-    pending_.push_back(id);
+    // Publish the reservation only after both containers accept the request.
+    // A failed queue allocation must not leave a phantom active page.
+    try {
+        const auto [it, inserted] = active_.insert(id);
+        if (!inserted) return RequestResult::duplicate;
+        try {
+            pending_.push_back(id);
+        } catch (const std::bad_alloc&) {
+            active_.erase(it);
+            return RequestResult::allocationFailed;
+        }
+    } catch (const std::bad_alloc&) {
+        return RequestResult::allocationFailed;
+    }
     reservedBytes_ += charge;
 #if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
     cv_.notify_one();

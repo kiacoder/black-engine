@@ -38,7 +38,7 @@ public:
         BlackMeshPagePayload payload;
         std::string error;
     };
-    enum class RequestResult { accepted, duplicate, invalidPage, saturated, stopped };
+    enum class RequestResult { accepted, duplicate, invalidPage, saturated, stopped, allocationFailed };
     enum class Saturation { none, slotLimit, byteLimit };
 
     BlackMeshPageReader() = default;

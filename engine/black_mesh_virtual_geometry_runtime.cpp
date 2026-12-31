@@ -223,6 +223,28 @@ bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
             return false;
 
     const auto priority = frameSerial > 0u ? frameSerial - 1u : 0u;
+    std::vector<BlackMeshStreamingRuntime::StagedRequestV1> staged;
+    try {
+
+        for (const auto pageId : pageIds) {
+            if (layout_.pages[pageId].pinned ||
+                std::binary_search(activePages_.begin(), activePages_.end(), pageId) ||
+                gpu_.IsPageResident(pageId)) continue;
+            if (staged.empty()) staged.reserve((std::min)(pageIds.size(), layout_.pages.size()));
+            staged.push_back({pageId, (std::max)(demandSerial_[pageId], priority)});
+        }
+    } catch (const std::exception&) {
+        ++failureCount_;
+        lastError_ = "refinement prefetch staging allocation failed";
+        return false;
+    }
+    if (!cpu_.StageRequestsV1(staged)) {
+        ++failureCount_;
+        lastError_ = "refinement prefetch staging rejected";
+        return false;
+    }
+    // No further fallible work: CPU and GPU owner intents now publish as
+    // one logical batch; the reader has not admitted any I/O yet.
     for (const auto pageId : pageIds) {
         if (layout_.pages[pageId].pinned ||
             std::binary_search(activePages_.begin(), activePages_.end(), pageId))
@@ -233,13 +255,7 @@ bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
         QueueGpuWanted(pageId);
         demandSerial_[pageId] =
             (std::max)(demandSerial_[pageId], priority);
-        const auto requested = cpu_.RequestPage(pageId, demandSerial_[pageId]);
-        if (requested == BlackMeshStreamingRuntime::RequestResult::failed ||
-            requested == BlackMeshStreamingRuntime::RequestResult::invalidPage) {
-            ++failureCount_;
-            lastError_ = cpu_.LastError();
-            return false;
-        }
+
     }
     return true;
 }

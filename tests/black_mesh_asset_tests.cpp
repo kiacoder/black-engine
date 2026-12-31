@@ -991,6 +991,43 @@ int main() {
                                 }
                             }
 
+                            // Explicit refinement admission is a logical
+                            // all-or-none batch, then Pump performs I/O and uploads.
+                            {
+                                auto explicitOptions=prefetchOptions;
+                                explicitOptions.prefetchRadiusPages=0u;
+                                BlackMeshVirtualGeometryRuntime explicitRuntime;
+                                const bool initialized=explicitRuntime.Initialize(device,path,loadedPageLayout,
+                                    ranges,explicitOptions,error);
+                                Check(initialized,"explicit staged prefetch initializes");
+                                if(initialized){
+                                    for(int retry=0;retry<8000&&!explicitRuntime.FallbackReady();++retry){
+                                        explicitRuntime.Pump(1u+static_cast<std::uint64_t>(retry));
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                                    }
+                                    const std::array<std::uint32_t,2> invalid{a,(std::numeric_limits<std::uint32_t>::max)()};
+                                    const auto priorA=explicitRuntime.PageDemandSerialV1(a);
+                                    Check(!explicitRuntime.PrefetchPages(invalid,30000u)&&
+                                          explicitRuntime.RefinementPrefetchRequestCount()==0&&
+                                          explicitRuntime.PageDemandSerialV1(a)==priorA,
+                                          "invalid explicit prefetch leaves earlier valid demand unchanged");
+                                    const std::array<std::uint32_t,2> batch{a,b};
+                                    Check(explicitRuntime.FallbackReady()&&explicitRuntime.PrefetchPages(batch,30000u)&&
+                                          explicitRuntime.RefinementPrefetchRequestCount()==2&&
+                                          explicitRuntime.PageDemandSerialV1(a)==std::optional<std::uint64_t>{29999u}&&
+                                          explicitRuntime.PageDemandSerialV1(b)==std::optional<std::uint64_t>{29999u},
+                                          "valid explicit prefetch stages both member intents");
+                                    for(int retry=0;retry<8000&&!(explicitRuntime.IsPageReady(a)&&explicitRuntime.IsPageReady(b));++retry){
+                                        explicitRuntime.Pump(30001u+static_cast<std::uint64_t>(retry));
+                                        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                                    }
+                                    Check(explicitRuntime.IsPageReady(a)&&explicitRuntime.IsPageReady(b)&&
+                                          explicitRuntime.FallbackReady()&&explicitRuntime.FailureCount()==0,
+                                          "explicit staged prefetch reaches both GPU pages through Pump");
+                                    explicitRuntime.Stop();
+                                }
+                            }
+
                             BlackMeshVirtualGeometryRuntime prefetchRuntime;
                             Check(prefetchRuntime.Initialize(
                                       device, path, loadedPageLayout, ranges,

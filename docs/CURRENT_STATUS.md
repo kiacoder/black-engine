@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - transactional refinement prefetch admission
+
+Explicit prefetch stages valid logical intent batches before bounded I/O admission, with typed reader allocation rollback and retry. Windows/GCC reader and residency, cooperative, scoped sanitizer and actual software WARP asset gate passed. [Evidence and limits](BLACK_ENGINE_CORE_PREFETCH_TRANSACTION_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - streaming byte-budget backfill
 
 Reader distinguishes byte versus slot saturation and scheduler permits one bounded smaller-page backfill pass before prioritizing the deferred page. Exact baseline fails the mixed-charge fixture; corrected Windows/GCC, cooperative and scoped sanitizer paths pass. [Evidence and limits](BLACK_ENGINE_CORE_STREAMING_BYTE_BACKFILL_2026-12-31.md); hosted qualification pending.

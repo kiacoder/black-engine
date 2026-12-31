@@ -8,9 +8,31 @@
 #include <cstring>
 #include <filesystem>
 #include <iostream>
+#include <new>
+#include <cstdlib>
 #if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
 #include <thread>
 #endif
+
+// Test-only owner-thread allocation failure, never applied to the worker.
+namespace { thread_local int allocationsUntilFailure=-1; }
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
+void* operator new(std::size_t size) {
+    if(allocationsUntilFailure==0){allocationsUntilFailure=-1;throw std::bad_alloc{};}
+    if(allocationsUntilFailure>0)--allocationsUntilFailure;
+    if(auto* p=std::malloc(size?size:1))return p;
+    throw std::bad_alloc{};
+}
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p) noexcept { std::free(p); }
+#if defined(__GNUC__) && !defined(__clang__)
+[[gnu::noinline]]
+#endif
+void operator delete(void* p,std::size_t) noexcept {std::free(p);}
 
 namespace {
 using namespace black::mesh;
@@ -125,6 +147,101 @@ struct FixtureFile {
     std::filesystem::path path;
     ~FixtureFile() { std::error_code ec; std::filesystem::remove(path, ec); }
 };
+
+bool RunAdmissionTransactions() {
+    constexpr std::uint32_t pages=130;
+    BlackMeshPageLayout layout;
+    std::vector<BlackMeshPageFileRange> ranges;
+    FixtureFile fixture{std::filesystem::temp_directory_path()/
+        ("black-admission-page-reader-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bin")};
+    {
+        std::ofstream f(fixture.path,std::ios::binary);
+        for(std::uint32_t page=0;page<pages;++page){
+            layout.pages.push_back({page,1,kResident,page==0});
+            layout.pageClusterIds.push_back(page);layout.clusterToPage.push_back(page);
+            layout.clusterPayloadBytes.push_back(kResident);
+            ranges.push_back({page*kPageSize,kPageSize,kResident,page==0});
+            const auto bytes=Page(page);
+            f.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+        }
+        if(!Check(bool(f),"write admission fixtures"))return false;
+    }
+    layout.pinnedPayloadBytes=kResident;layout.totalPayloadBytes=pages*kResident;
+    Reader::Limits limits{pages,pages*(kPageSize+kResident)};
+    Reader reader;Reader::Completion completion;std::string error;
+    if(!Check(reader.Start(fixture.path.wstring(),layout,ranges,limits,error),"admission reader start"))return false;
+    unsigned laterAllocationFailures=0;
+    for(std::uint32_t page=0;page<pages;++page){
+        allocationsUntilFailure=0;
+        Reader::RequestResult first=Reader::RequestResult::stopped;
+        try{first=reader.Request(page);}
+        catch(const std::bad_alloc&){allocationsUntilFailure=-1;return Check(false,"reader leaked allocation exception");}
+        allocationsUntilFailure=-1;
+        if(!Check(first==Reader::RequestResult::allocationFailed,"first allocation rejection is typed"))return false;
+        allocationsUntilFailure=1;
+        Reader::RequestResult later=Reader::RequestResult::stopped;
+        try{later=reader.Request(page);}
+        catch(const std::bad_alloc&){allocationsUntilFailure=-1;return Check(false,"reader leaked later allocation exception");}
+        allocationsUntilFailure=-1;
+        if(later==Reader::RequestResult::allocationFailed){
+            ++laterAllocationFailures;
+            if(!Check(reader.Request(page)==Reader::RequestResult::accepted,"later allocation rollback permits retry"))return false;
+        }else if(!Check(later==Reader::RequestResult::accepted,"no phantom duplicate on retry"))return false;
+    }
+    if(!Check(laterAllocationFailures>0,"exercised second or later allocation rejection")||
+       !Check(reader.Request(0)==Reader::RequestResult::duplicate,"accepted allocation remains active"))return false;
+    for(std::uint32_t page=0;page<pages;++page)
+        if(!Check(Await(reader,completion)&&completion.success&&completion.pageId==page&&
+                  completion.payload.clusterIds==std::vector<std::uint32_t>{page},"exact ordered completion after allocation retries"))return false;
+    if(!Check(reader.Request(0)==Reader::RequestResult::accepted&&Await(reader,completion)&&completion.success,
+              "all reservations released after completion"))return false;
+    reader.Stop();
+
+    BlackMeshStreamingRuntime stream;
+    using Request=BlackMeshStreamingRuntime::StagedRequestV1;
+    using State=BlackMeshPageState;
+    using Result=BlackMeshStreamingRuntime::RequestResult;
+    if(!Check(stream.Initialize(fixture.path.wstring(),layout,ranges,layout.totalPayloadBytes,limits,error),"stage runtime start"))return false;
+    const std::array<Request,2> invalid{{{1,10},{pages,10}}};
+    if(!Check(!stream.StageRequestsV1(invalid)&&stream.Residency().PendingRequests().empty()&&
+              stream.Residency().PageState(1)==State::nonResident,"invalid staged batch changes no intent"))return false;
+    const std::array<Request,2> valid{{{1,10},{2,11}}};
+    allocationsUntilFailure=0;
+    const bool staged=stream.StageRequestsV1(valid);
+    allocationsUntilFailure=-1;
+    if(!Check(staged&&stream.Residency().PendingRequests()==std::vector<std::uint32_t>{1,2},
+              "valid staged batch is allocation-free and publishes both requests"))return false;
+    std::uint64_t serial=0;
+    auto await=[&](std::uint32_t page){
+        for(unsigned i=0;i<2000;++i){
+            const auto n=stream.Pump(++serial);
+            if(!Check(!Reader::kCooperative||n<=1,"staged cooperative bound"))return false;
+            if(stream.IsPageReady(page))return true;
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+        }
+        return false;
+    };
+    if(!Check(await(0)&&await(1)&&await(2),"staged intents reach exact residency"))return false;
+    allocationsUntilFailure=0;
+    const auto direct=stream.RequestPage(3,20);
+    allocationsUntilFailure=-1;
+    if(!Check(direct==Result::failed&&stream.Residency().PageState(3)==State::nonResident&&
+              stream.Residency().PendingRequests().empty(),"failed direct admission rolls back new intent")||
+       !Check(stream.RequestPage(3,20)==Result::queued&&await(3),"direct admission retry succeeds"))return false;
+    const std::array<Request,1> retry{{{4,21}}};
+    if(!Check(stream.StageRequestsV1(retry),"stage retry fixture"))return false;
+    const auto failures=stream.FailureCount();
+    allocationsUntilFailure=0;
+    (void)stream.Pump(++serial);
+    allocationsUntilFailure=-1;
+    if(!Check(stream.FailureCount()==failures+1&&stream.Residency().PageState(4)==State::requested,
+              "failed staged admission retains intent and reports failure")||
+       !Check(await(4)&&stream.Residency().PendingRequests().empty(),"later pump retries staged admission"))return false;
+    stream.Stop();
+    return true;
+}
 
 bool RunMixedCharge() {
     BlackMeshPageLayout layout;
@@ -371,7 +488,7 @@ bool Run() {
 }
 
 int main() {
-    if (!Run() || !RunExtended() || !RunMixedCharge()) return 1;
+    if (!Run() || !RunExtended() || !RunMixedCharge() || !RunAdmissionTransactions()) return 1;
     std::cout << "PASS: " << (Reader::kCooperative ? "cooperative" : "native worker")
               << " page reader; exact legacy/extended payload, budgets, cancellation, restart, failure, fallback, eviction/reload\n";
     return 0;

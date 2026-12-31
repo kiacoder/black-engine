@@ -97,7 +97,10 @@ public:
         std::span<const std::uint32_t> pageIds,
         std::uint64_t frameSerial);
     // Low-priority speculative requests. These pages are never protected and
-    // cannot evict the current active working set.
+    // cannot evict the current active working set. A valid batch publishes
+    // all eligible logical intents together; invalid or unstageable batches
+    // leave existing demand unchanged. I/O admission and uploads occur in Pump;
+    // later asynchronous failures are reported through FailureCount/LastError.
     bool PrefetchPages(
         std::span<const std::uint32_t> pageIds,
         std::uint64_t frameSerial);

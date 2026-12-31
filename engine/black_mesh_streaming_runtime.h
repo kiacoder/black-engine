@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -34,6 +35,12 @@ public:
     void Stop();
     RequestResult RequestPage(std::uint32_t pageId, std::uint64_t frameSerial);
     RequestResult RequestCluster(std::uint32_t clusterId, std::uint64_t frameSerial);
+
+    struct StagedRequestV1 { std::uint32_t pageId; std::uint64_t frameSerial; };
+    // All IDs are preflighted before changing any owner-thread intent.
+    // No allocation or reader admission here; Pump performs bounded I/O
+    // admission later. True means logical intent accepted, not read complete.
+    bool StageRequestsV1(std::span<const StagedRequestV1> requests) noexcept;
 
     // Drains reader completions, publishes only successfully decoded pages,
     // commits non-pinned residency transactionally, and drops payloads evicted

@@ -82,15 +82,23 @@ BlackMeshStreamingRuntime::RequestPage(
         return RequestResult::ready;
     }
 
-    wanted_[pageId] = true;
-    if (!layout_.pages[pageId].pinned &&
-        residency_.PageState(pageId) == BlackMeshPageState::nonResident) {
+    const bool wasWanted = wanted_[pageId];
+    const bool newRequest = !layout_.pages[pageId].pinned &&
+        residency_.PageState(pageId) == BlackMeshPageState::nonResident;
+    if (newRequest) {
         const auto requested = residency_.RequestPage(pageId, frameSerial);
         if (!requested) {
             lastError_ = BlackMeshPageResidencyErrorMessage(requested.error);
             return RequestResult::failed;
         }
     }
+    wanted_[pageId] = true;
+    const auto reject = [&](const char* error) {
+        if (newRequest) (void)residency_.AbandonPage(pageId);
+        wanted_[pageId] = wasWanted;
+        lastError_ = error;
+        return RequestResult::failed;
+    };
 
     switch (reader_.Request(pageId)) {
     case BlackMeshPageReader::RequestResult::accepted:
@@ -100,14 +108,13 @@ BlackMeshStreamingRuntime::RequestPage(
     case BlackMeshPageReader::RequestResult::saturated:
         return RequestResult::saturated;
     case BlackMeshPageReader::RequestResult::invalidPage:
-        lastError_ = "page reader rejected valid runtime page";
-        return RequestResult::failed;
+        return reject("page reader rejected valid runtime page");
     case BlackMeshPageReader::RequestResult::stopped:
-        lastError_ = "page reader is stopped";
-        return RequestResult::failed;
+        return reject("page reader is stopped");
+    case BlackMeshPageReader::RequestResult::allocationFailed:
+        return reject("page reader admission allocation failed");
     }
-    lastError_ = "unknown page reader request result";
-    return RequestResult::failed;
+    return reject("unknown page reader request result");
 }
 
 BlackMeshStreamingRuntime::RequestResult
@@ -116,6 +123,26 @@ BlackMeshStreamingRuntime::RequestCluster(
     if (!initialized_ || clusterId >= layout_.clusterToPage.size())
         return RequestResult::invalidPage;
     return RequestPage(layout_.clusterToPage[clusterId], frameSerial);
+}
+
+bool BlackMeshStreamingRuntime::StageRequestsV1(std::span<const StagedRequestV1> requests) noexcept {
+    if (!initialized_) return false;
+    for (const auto& request : requests)
+        if (request.pageId >= layout_.pages.size()) return false;
+    // Valid page requests/touches are allocation-free in CPU residency.
+    // No asynchronous queue mutation is performed during this transaction.
+    for (const auto& request : requests) {
+        const auto page = request.pageId;
+        if (IsPageReady(page)) {
+            (void)residency_.TouchPage(page, request.frameSerial);
+            continue;
+        }
+        if (!layout_.pages[page].pinned &&
+            residency_.PageState(page) == BlackMeshPageState::nonResident)
+            (void)residency_.RequestPage(page, request.frameSerial);
+        wanted_[page] = true;
+    }
+    return true;
 }
 
 void BlackMeshStreamingRuntime::ScheduleWanted() {
@@ -140,6 +167,12 @@ void BlackMeshStreamingRuntime::ScheduleWanted() {
                 sawByteBlock = true;
             }
             continue;
+        }
+        if (queued == BlackMeshPageReader::RequestResult::allocationFailed) {
+            ++failureCount_;
+            lastError_ = "page reader admission allocation failed";
+            // Preserve staged intent; retry on a later owner Pump.
+            break;
         }
         if (byteDeferredPage_ == page) byteDeferredPage_.reset();
         if (queued == BlackMeshPageReader::RequestResult::stopped ||
