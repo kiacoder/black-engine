@@ -62,6 +62,9 @@ private:
     BlackMeshPageReader reader_;
     std::vector<std::optional<BlackMeshPagePayload>> payloads_;
     std::vector<bool> wanted_;
+    // One scheduler backfill pass per first byte-blocked page, then give
+    // that page priority until its reservation can be admitted.
+    std::optional<std::uint32_t> byteDeferredPage_;
     std::uint64_t readyPayloadBytes_ = 0;
     std::uint64_t failureCount_ = 0;
     std::string lastError_;

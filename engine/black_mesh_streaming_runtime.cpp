@@ -65,6 +65,7 @@ void BlackMeshStreamingRuntime::Stop() {
     ranges_.clear();
     payloads_.clear();
     wanted_.clear();
+    byteDeferredPage_.reset();
     residency_ = {};
     readyPayloadBytes_ = 0;
     initialized_ = false;
@@ -119,11 +120,28 @@ BlackMeshStreamingRuntime::RequestCluster(
 
 void BlackMeshStreamingRuntime::ScheduleWanted() {
     if (!initialized_) return;
+    if (byteDeferredPage_ && (!wanted_[*byteDeferredPage_] || payloads_[*byteDeferredPage_]))
+        byteDeferredPage_.reset();
+    bool sawByteBlock = false;
     for (std::uint32_t page = 0; page < wanted_.size(); ++page) {
         if (!wanted_[page] || payloads_[page].has_value()) continue;
-        const auto queued = reader_.Request(page);
-        if (queued == BlackMeshPageReader::RequestResult::saturated)
-            break;
+        BlackMeshPageReader::Saturation reason;
+        const auto queued = reader_.Request(page, reason);
+        if (queued == BlackMeshPageReader::RequestResult::saturated) {
+            // Slot saturation is global. Byte saturation is page-size
+            // dependent: smaller later pages may still fit. Permit one
+            // backfill pass, then let the first deferred page accumulate
+            // capacity instead of repeatedly bypassing it.
+            if (reason != BlackMeshPageReader::Saturation::byteLimit)
+                break;
+            if (!sawByteBlock) {
+                if (byteDeferredPage_ == page) break;
+                byteDeferredPage_ = page;
+                sawByteBlock = true;
+            }
+            continue;
+        }
+        if (byteDeferredPage_ == page) byteDeferredPage_.reset();
         if (queued == BlackMeshPageReader::RequestResult::stopped ||
             queued == BlackMeshPageReader::RequestResult::invalidPage) {
             lastError_ = "page reader refused a scheduled page";

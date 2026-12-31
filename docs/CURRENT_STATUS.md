@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - streaming byte-budget backfill
+
+Reader distinguishes byte versus slot saturation and scheduler permits one bounded smaller-page backfill pass before prioritizing the deferred page. Exact baseline fails the mixed-charge fixture; corrected Windows/GCC, cooperative and scoped sanitizer paths pass. [Evidence and limits](BLACK_ENGINE_CORE_STREAMING_BYTE_BACKFILL_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - synchronous scene traversal
 
 Borrowed slot traversal avoids allocating snapshots and copying shared owners/transforms in synchronous outliner and GI paths; async and other owning snapshots retained. Windows/GCC scene and GI passed, direct GCC editor 110 and 18,131 checks, scoped ASan/UBSan and portable renderer syntax passed. 4096 entities x 2000 traversals 59.1014 to 8.10836 ms. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); hosted qualification pending.

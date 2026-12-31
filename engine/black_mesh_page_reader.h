@@ -39,6 +39,7 @@ public:
         std::string error;
     };
     enum class RequestResult { accepted, duplicate, invalidPage, saturated, stopped };
+    enum class Saturation { none, slotLimit, byteLimit };
 
     BlackMeshPageReader() = default;
     ~BlackMeshPageReader();
@@ -51,6 +52,8 @@ public:
                std::vector<BlackMeshPageFileRange> ranges,
                Limits limits, std::string& error);
     RequestResult Request(std::uint32_t pageId);
+    // Detail is captured under the same lock as the admission decision.
+    RequestResult Request(std::uint32_t pageId, Saturation& reason);
     // Discards outstanding work and results; queued stale work cannot publish.
     void Cancel();
     bool Poll(Completion& completion);

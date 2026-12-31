@@ -58,6 +58,23 @@ std::array<std::uint8_t, kPageSize> Page(std::uint32_t id) {
     return bytes;
 }
 
+constexpr std::size_t kDoublePageSize=480;
+std::array<std::uint8_t,kDoublePageSize> DoublePage() {
+    std::array<std::uint8_t,kDoublePageSize> bytes{};
+    const auto a=Page(1), b=Page(2);
+    std::memcpy(bytes.data(),a.data(),144);
+    auto put=[&](std::size_t at,const auto& value){std::memcpy(bytes.data()+at,&value,sizeof(value));};
+    put(16,std::uint32_t{2});put(28,std::uint32_t{6});put(32,std::uint32_t{6});
+    put(36,std::uint32_t{2});put(48,2*kResident);put(56,std::uint64_t{kDoublePageSize});
+    put(72,std::uint64_t{304});put(80,std::uint64_t{448});put(88,std::uint64_t{464});
+    std::memcpy(bytes.data()+144,a.data()+144,80);
+    std::memcpy(bytes.data()+224,b.data()+144,80);
+    put(228,std::uint32_t{3});put(236,std::uint32_t{3});put(244,std::uint32_t{1});
+    put(304,kVertices);put(376,kVertices);put(448,kIndices);put(454,kIndices);
+    put(464,std::uint32_t{1});put(468,std::uint32_t{2});
+    return bytes;
+}
+
 constexpr std::uint64_t kExtendedResident=kResident+
     6*(sizeof(black::MeshJointIndices)+sizeof(black::MeshJointWeights));
 constexpr std::size_t kExtendedPageSize=512;
@@ -108,6 +125,68 @@ struct FixtureFile {
     std::filesystem::path path;
     ~FixtureFile() { std::error_code ec; std::filesystem::remove(path, ec); }
 };
+
+bool RunMixedCharge() {
+    BlackMeshPageLayout layout;
+    layout.pages={{0,1,kResident,true},{1,2,2*kResident,true},{3,1,kResident,true},{4,1,kResident,true}};
+    layout.pageClusterIds={0,1,2,3,4};layout.clusterToPage={0,1,1,2,3};
+    layout.clusterPayloadBytes.assign(5,kResident);
+    layout.pinnedPayloadBytes=layout.totalPayloadBytes=5*kResident;
+    const std::vector<BlackMeshPageFileRange> ranges{
+        {0,kPageSize,kResident,true},{kPageSize,kDoublePageSize,2*kResident,true},
+        {kPageSize+kDoublePageSize,kPageSize,kResident,true},
+        {2*kPageSize+kDoublePageSize,kPageSize,kResident,true}};
+    FixtureFile fixture{std::filesystem::temp_directory_path()/
+        ("black-mixed-page-reader-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bin")};
+    {
+        std::ofstream f(fixture.path,std::ios::binary);
+        const auto first=Page(0);const auto middle=DoublePage();
+        auto small=Page(2),last=Page(3);
+        const std::uint32_t cluster=3,lastCluster=4;
+        std::memcpy(small.data()+144,&cluster,sizeof(cluster));
+        std::memcpy(small.data()+320,&cluster,sizeof(cluster));
+        std::memcpy(last.data()+144,&lastCluster,sizeof(lastCluster));
+        std::memcpy(last.data()+320,&lastCluster,sizeof(lastCluster));
+        for(const auto& range:{std::span<const std::uint8_t>(first),
+                              std::span<const std::uint8_t>(middle),
+                              std::span<const std::uint8_t>(small),
+                              std::span<const std::uint8_t>(last)})
+            f.write(reinterpret_cast<const char*>(range.data()),range.size());
+        if(!Check(bool(f),"write mixed-charge valid pages"))return false;
+    }
+    Reader::Limits limits;
+    limits.maxPending=3;limits.maxBufferedBytes=2*(kPageSize+kResident);
+    std::string error;Reader reader;Reader::Saturation reason;
+    Reader::Completion completion;
+    if(!Check(reader.Start(fixture.path.wstring(),layout,ranges,limits,error),"mixed-charge reader start")||
+       !Check(reader.Request(0,reason)==Reader::RequestResult::accepted&&reason==Reader::Saturation::none,"small accepted")||
+       !Check(reader.Request(1,reason)==Reader::RequestResult::saturated&&reason==Reader::Saturation::byteLimit,"large bytes blocked despite free slot")||
+       !Check(reader.Request(2,reason)==Reader::RequestResult::accepted&&reason==Reader::Saturation::none,"later smaller page fits")||
+       !Check(Await(reader,completion)&&completion.success&&completion.pageId==0,"first small exact")||
+       !Check(Await(reader,completion)&&completion.success&&completion.pageId==2&&completion.payload.clusterIds==std::vector<std::uint32_t>{3},"later small exact")||
+       !Check(reader.Request(1,reason)==Reader::RequestResult::accepted&&reason==Reader::Saturation::none,"deferred large fits released capacity")||
+       !Check(Await(reader,completion)&&completion.success&&completion.pageId==1&&completion.payload.clusterIds==std::vector<std::uint32_t>{1,2},"large exact"))return false;
+    reader.Stop();
+
+    BlackMeshStreamingRuntime stream;
+    if(!Check(stream.Initialize(fixture.path.wstring(),layout,ranges,layout.totalPayloadBytes,limits,error),
+              "mixed-charge runtime start"))return false;
+    bool backfilled=false;
+    for(unsigned i=0;i<2000&&!stream.FallbackReady();++i){
+        const auto consumed=stream.Pump(i+1);
+        if(!Check(!Reader::kCooperative||consumed<=1,"mixed cooperative pump bound"))return false;
+        if(stream.IsPageReady(2)&&!stream.IsPageReady(1))backfilled=true;
+        if(!Check(!stream.IsPageReady(3)||stream.IsPageReady(1),
+                  "second backfill waits behind previously deferred larger page"))return false;
+#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+    }
+    if(!Check(backfilled&&stream.FallbackReady()&&stream.FailureCount()==0&&
+        stream.ReadyPayloadBytes()==layout.totalPayloadBytes,"scheduler backfills then finishes deferred pinned page"))return false;
+    stream.Stop();
+    return true;
+}
 
 bool RunExtended() {
     BlackMeshPageLayout layout;
@@ -208,10 +287,11 @@ bool Run() {
     limits.maxPending = 1;
     limits.maxBufferedBytes = 64ull * 1024 * 1024;
     Reader::Completion result;
+    Reader::Saturation reason;
     if (!Check(reader.Start(path, layout, ranges, limits, error), "start") ||
         !Check(reader.Request(0) == Reader::RequestResult::accepted, "request") ||
         !Check(reader.Request(0) == Reader::RequestResult::duplicate, "duplicate") ||
-        !Check(reader.Request(1) == Reader::RequestResult::saturated, "pending budget") ||
+        !Check(reader.Request(1,reason) == Reader::RequestResult::saturated && reason==Reader::Saturation::slotLimit, "pending slot budget") ||
         !Check(reader.Request(static_cast<std::uint32_t>(ranges.size())) == Reader::RequestResult::invalidPage, "invalid id") ||
         !Check(Await(reader, result) && result.success && result.pageId == 0 &&
             result.generation == reader.Generation(), "completed current generation")) return false;
@@ -291,7 +371,7 @@ bool Run() {
 }
 
 int main() {
-    if (!Run() || !RunExtended()) return 1;
+    if (!Run() || !RunExtended() || !RunMixedCharge()) return 1;
     std::cout << "PASS: " << (Reader::kCooperative ? "cooperative" : "native worker")
               << " page reader; exact legacy/extended payload, budgets, cancellation, restart, failure, fallback, eviction/reload\n";
     return 0;

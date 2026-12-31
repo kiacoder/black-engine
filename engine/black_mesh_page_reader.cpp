@@ -63,14 +63,25 @@ bool BlackMeshPageReader::Start(std::wstring path, BlackMeshPageLayout layout,
 }
 
 BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id) {
+    Saturation reason;
+    return Request(id, reason);
+}
+
+BlackMeshPageReader::RequestResult BlackMeshPageReader::Request(std::uint32_t id, Saturation& reason) {
     std::lock_guard lock(mutex_);
+    reason = Saturation::none;
     if (!running_) return RequestResult::stopped;
     if (id >= ranges_.size()) return RequestResult::invalidPage;
     if (active_.contains(id)) return RequestResult::duplicate;
     const auto charge = Charge(ranges_[id]);
-    if (active_.size() >= limits_.maxPending ||
-        charge > limits_.maxBufferedBytes - reservedBytes_)
+    if (active_.size() >= limits_.maxPending) {
+        reason = Saturation::slotLimit;
         return RequestResult::saturated;
+    }
+    if (charge > limits_.maxBufferedBytes - reservedBytes_) {
+        reason = Saturation::byteLimit;
+        return RequestResult::saturated;
+    }
     active_.insert(id);
     pending_.push_back(id);
     reservedBytes_ += charge;
