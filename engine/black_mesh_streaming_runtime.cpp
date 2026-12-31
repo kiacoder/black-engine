@@ -19,44 +19,47 @@ bool BlackMeshStreamingRuntime::Initialize(
         return false;
     }
 
-    BlackMeshPageResidency nextResidency;
-    const auto residentInit =
-        nextResidency.Initialize(layout, residencyBudgetBytes);
-    if (!residentInit) {
-        error = BlackMeshPageResidencyErrorMessage(residentInit.error);
-        return false;
-    }
-
     try {
+        BlackMeshPageResidency nextResidency;
+        const auto residentInit =
+            nextResidency.Initialize(layout, residencyBudgetBytes);
+        if (!residentInit) {
+            error = BlackMeshPageResidencyErrorMessage(residentInit.error);
+            return false;
+        }
+
         payloads_.assign(layout.pages.size(), std::nullopt);
         wanted_.assign(layout.pages.size(), false);
+        // Prepare both owned views within the allocation-failure boundary.
+        // Passing layout to Start by value also copies its vector storage.
+        layout_ = std::move(layout);
+        ranges_ = ranges;
+        residency_ = std::move(nextResidency);
+        readyPayloadBytes_ = 0;
+        failureCount_ = 0;
+        lastError_.clear();
+
+        if (!reader_.Start(std::move(path), layout_, std::move(ranges),
+                           readerLimits, error)) {
+            Stop();
+            return false;
+        }
+
+        initialized_ = true;
+        for (std::uint32_t page = 0; page < layout_.pages.size(); ++page)
+            if (layout_.pages[page].pinned)
+                wanted_[page] = true;
+        ScheduleWanted();
+        error.clear();
+        return true;
     } catch (const std::bad_alloc&) {
-        payloads_.clear();
-        wanted_.clear();
-        error = "streaming runtime allocation failed";
-        return false;
-    }
-
-    layout_ = std::move(layout);
-    ranges_ = ranges;
-    residency_ = std::move(nextResidency);
-    readyPayloadBytes_ = 0;
-    failureCount_ = 0;
-    lastError_.clear();
-
-    if (!reader_.Start(std::move(path), layout_, std::move(ranges),
-                       readerLimits, error)) {
+        // Includes copies at the reader call boundary and any late setup
+        // allocation. Never leave a partly initialized runtime or worker.
         Stop();
+        try { error = "streaming runtime allocation failed"; }
+        catch (const std::bad_alloc&) { error.clear(); }
         return false;
     }
-
-    initialized_ = true;
-    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page)
-        if (layout_.pages[page].pinned)
-            wanted_[page] = true;
-    ScheduleWanted();
-    error.clear();
-    return true;
 }
 
 void BlackMeshStreamingRuntime::Stop() {

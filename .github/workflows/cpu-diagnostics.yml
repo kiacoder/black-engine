@@ -134,6 +134,7 @@ jobs:
           python3 -B tools/run_ctest_gate.py --build-dir build-cpu-coverage \
             --suite portable-core --receipt "$RUNNER_TEMP/cpu-diagnostics/coverage/results.xml"
           grep -Fq 'PASS: owner-thread allocation fault injection' build-cpu-coverage/Testing/Temporary/LastTest.log
+          grep -Fq 'PASS: streaming runtime 32 initialization allocation fault points' build-cpu-coverage/Testing/Temporary/LastTest.log
       - name: Verify profile evidence and generate scoped CPU reports
         run: |
           python3 -B tools/report_cpu_coverage.py report \

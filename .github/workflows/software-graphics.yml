@@ -173,6 +173,13 @@ jobs:
               !$hzbProof.Contains('PASS: HZB query parity 7 exact visibility/mip results')) {
             throw 'Missing explicit WARP HZB adapter, initialization recovery, elongated-strip or CPU parity proof'
           }
+          $asset = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_asset_warp' })
+          if ($asset.Count -ne 1) { throw 'Missing unique WARP asset receipt' }
+          $assetProof = [string]$asset[0].'system-out'
+          if (!$assetProof.Contains('BLACK-MESH ASSET WARP verified software adapter') -or
+              !$assetProof.Contains('PASS: virtual geometry 48 initialization allocation fault points')) {
+            throw 'Missing verified WARP virtual-geometry initialization recovery proof'
+          }
           $streamed = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_streamed_scene_warp' })
           if ($streamed.Count -ne 1) { throw 'Missing unique WARP streamed-scene receipt' }
           $streamedProof = [string]$streamed[0].'system-out'

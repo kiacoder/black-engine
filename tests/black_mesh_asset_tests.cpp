@@ -15,9 +15,25 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <new>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <windows.h>
+
+// Controlled single-shot failures on the initialization test owner thread.
+namespace { thread_local int initializationAllocationsUntilFailure = -1; }
+void* operator new(std::size_t size) {
+    if (initializationAllocationsUntilFailure == 0) {
+        initializationAllocationsUntilFailure = -1;
+        throw std::bad_alloc{};
+    }
+    if (initializationAllocationsUntilFailure > 0) --initializationAllocationsUntilFailure;
+    if (auto* p = std::malloc(size ? size : 1u)) return p;
+    throw std::bad_alloc{};
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p,std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -874,6 +890,37 @@ int main() {
                         options.prefetchRadiusPages = 0u;
 
                         BlackMeshVirtualGeometryRuntime runtime;
+                        const int startFailures=failures;
+                        unsigned rejectedStarts=0,escapedAllocations=0;
+                        error.reserve(256u);
+                        for(int failAfter=0;failAfter<48;++failAfter) {
+                            auto pathCopy=path;
+                            auto layoutCopy=loadedPageLayout;
+                            auto rangesCopy=ranges;
+                            error.clear();
+                            initializationAllocationsUntilFailure=failAfter;
+                            bool started=false;
+                            try {
+                                started=runtime.Initialize(device,std::move(pathCopy),
+                                    std::move(layoutCopy),std::move(rangesCopy),options,error);
+                            } catch(const std::bad_alloc&) {
+                                ++escapedAllocations;
+                            }
+                            initializationAllocationsUntilFailure=-1;
+                            if(!started) {
+                                ++rejectedStarts;
+                                Check(runtime.CpuReadyBytes()==0u && runtime.GpuResidentBytes()==0u &&
+                                      !runtime.FallbackReady() &&
+                                      runtime.RequestPage(0u,1u,false)==BlackMeshVirtualGeometryRuntime::RequestResult::invalidPage,
+                                      "failed virtual geometry start is stopped without residency");
+                            }
+                            runtime.Stop();
+                        }
+                        Check(escapedAllocations==0u&&rejectedStarts>0u,
+                              "virtual geometry initialization returns allocation failures");
+                        if(failures==startFailures)
+                            std::cout<<"PASS: virtual geometry 48 initialization allocation fault points ("
+                                     <<rejectedStarts<<" returned failure)\n";
                         Check(runtime.Initialize(
                                   device, path, loadedPageLayout, ranges,
                                   options, error),
@@ -1312,7 +1359,10 @@ int main() {
                         : black::rhi::Api::Direct3D;
                     std::string deviceError;
                     black::rhi::DeviceDesc deviceDesc;
+                    const char* gpuHint=std::getenv("BLACK_ENGINE_GPU");
+                    const bool explicitNvidia=!useWarp&&gpuHint&&std::string_view(gpuHint)=="nvidia";
                     if(useWarp)deviceDesc.gpuHint="warp";
+                    else if(explicitNvidia)deviceDesc.gpuHint="nvidia";
                     auto device = black::rhi::CreateDevice(
                         selectedApi, deviceDesc, deviceError);
                     if (!device) {
@@ -1322,8 +1372,13 @@ int main() {
                               "selected backend creates one shared Black-Mesh GPU test device");
                     } else if(useWarp&&!device->IsVerifiedSoftwareAdapterV1()){
                         Check(false,"explicit WARP path must verify software identity");
+                    } else if(explicitNvidia&&(device->IsVerifiedSoftwareAdapterV1()||
+                              device->AdapterName().find("NVIDIA")==std::string::npos)){
+                        Check(false,"explicit NVIDIA path must verify physical adapter identity");
                     } else {
                         if(useWarp)std::cout<<"BLACK-MESH ASSET WARP verified software adapter\n";
+                        if(explicitNvidia)std::cout<<"BLACK-MESH ASSET native NVIDIA adapter: "
+                            <<device->AdapterName()<<" backend="<<device->BackendName()<<"\n";
                         runGpuCache(*device);
                         runVirtualRuntime(*device);
                     }

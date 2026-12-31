@@ -11,6 +11,7 @@
 #include <iostream>
 #include <new>
 #include <cstdlib>
+#include <utility>
 #if (!defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)) || defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION)
 #include <thread>
 #endif
@@ -258,6 +259,43 @@ bool RunAdmissionTransactions() {
     using Request=BlackMeshStreamingRuntime::StagedRequestV1;
     using State=BlackMeshPageState;
     using Result=BlackMeshStreamingRuntime::RequestResult;
+#if !defined(BLACK_PAGE_READER_TSAN)
+    // All input copies are prepared before arming the owner-thread fault.
+    // A valid initialization must either succeed or return a typed failure,
+    // leaving the same runtime stopped and safe to initialize again.
+    unsigned failedStarts=0, escapedAllocations=0;
+    for(int failAfter=0;failAfter<32;++failAfter) {
+        auto pathCopy=fixture.path.wstring();
+        auto layoutCopy=layout;
+        auto rangesCopy=ranges;
+        error.clear();error.reserve(256u);
+        allocationsUntilFailure=failAfter;
+        bool started=false,escaped=false;
+        try {
+            started=stream.Initialize(std::move(pathCopy),std::move(layoutCopy),
+                                      std::move(rangesCopy),layout.totalPayloadBytes,limits,error);
+        } catch(const std::bad_alloc&) {
+            escaped=true;
+            ++escapedAllocations;
+        }
+        allocationsUntilFailure=-1;
+        if(!started) {
+            ++failedStarts;
+            if(!Check((escaped||!error.empty()) &&
+                      stream.ReadyPageCount()==0u && stream.ReadyPayloadBytes()==0u &&
+                      stream.RequestPage(0,1u)==Result::invalidPage,
+                      "failed streaming start leaves stopped state"))return false;
+        }
+        stream.Stop();
+    }
+    if(!Check(escapedAllocations==0u&&failedStarts>0u,
+              "streaming runtime initialization never leaks allocation exceptions")) {
+        std::cerr<<"Escaped allocations: "<<escapedAllocations<<", failed starts: "<<failedStarts<<'\n';
+        return false;
+    }
+    std::cout<<"PASS: streaming runtime 32 initialization allocation fault points ("
+             <<failedStarts<<" returned failure)\n";
+#endif
     if(!Check(stream.Initialize(fixture.path.wstring(),layout,ranges,layout.totalPayloadBytes,limits,error),"stage runtime start"))return false;
     const std::array<Request,2> invalid{{{1,10},{pages,10}}};
     if(!Check(!stream.StageRequestsV1(invalid)&&stream.Residency().PendingRequests().empty()&&

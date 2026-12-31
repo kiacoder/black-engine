@@ -27,44 +27,46 @@ bool BlackMeshVirtualGeometryRuntime::Initialize(
         gpuWanted_.assign(layout.pages.size(), false);
         demandSerial_.assign(layout.pages.size(), 0u);
         warmUntilFrame_.assign(layout.pages.size(), 0u);
+
+        // The two by-value layout handoffs may allocate before entering
+        // their callees; keep both inside the initialization transaction.
+        auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes,
+            options.packGpuPageStreams,options.allowExtendedPageUpload);
+        if (!gpuResult) {
+            error = BlackMeshGpuPageErrorMessage(gpuResult.error);
+            Stop();
+            return false;
+        }
+
+        if (!cpu_.Initialize(
+                std::move(path), layout, std::move(ranges),
+                options.cpuBudgetBytes, options.readerLimits, error)) {
+            Stop();
+            return false;
+        }
+
+        layout_ = std::move(layout);
+        options_ = options;
+        failureCount_ = 0u;
+        temporalWarmHitCount_ = 0u;
+        refinementPrefetchRequestCount_ = 0u;
+        lastError_.clear();
+        initialized_ = true;
+
+        // Pinned fallback is always the highest-priority GPU working set.
+        for (std::uint32_t page = 0; page < layout_.pages.size(); ++page) {
+            if (!layout_.pages[page].pinned) continue;
+            gpuWanted_[page] = true;
+            demandSerial_[page] = 1u;
+        }
+        error.clear();
+        return true;
     } catch (const std::bad_alloc&) {
-        gpuWanted_.clear();
-        demandSerial_.clear();
-        error = "virtual-geometry runtime allocation failed";
-        return false;
-    }
-
-    auto gpuResult = gpu_.Initialize(device, layout, options.gpuBudgetBytes,
-        options.packGpuPageStreams,options.allowExtendedPageUpload);
-    if (!gpuResult) {
-        error = BlackMeshGpuPageErrorMessage(gpuResult.error);
         Stop();
+        try { error = "virtual-geometry runtime allocation failed"; }
+        catch (const std::bad_alloc&) { error.clear(); }
         return false;
     }
-
-    if (!cpu_.Initialize(
-            std::move(path), layout, std::move(ranges),
-            options.cpuBudgetBytes, options.readerLimits, error)) {
-        Stop();
-        return false;
-    }
-
-    layout_ = std::move(layout);
-    options_ = options;
-    failureCount_ = 0u;
-    temporalWarmHitCount_ = 0u;
-    refinementPrefetchRequestCount_ = 0u;
-    lastError_.clear();
-    initialized_ = true;
-
-    // Pinned fallback is always the highest-priority GPU working set.
-    for (std::uint32_t page = 0; page < layout_.pages.size(); ++page) {
-        if (!layout_.pages[page].pinned) continue;
-        gpuWanted_[page] = true;
-        demandSerial_[page] = 1u;
-    }
-    error.clear();
-    return true;
 }
 
 void BlackMeshVirtualGeometryRuntime::Stop() {
