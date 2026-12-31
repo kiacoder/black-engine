@@ -1,4 +1,4 @@
-// Explicit software-only Scene renderer integration. No physical adapter.
+// Default strict software-only Scene renderer integration; opt-in native GPU modes.
 #include "renderer.h"
 #include "skin_deform.h"
 #include "black_mesh_asset.h"
@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <iostream>
 #include <set>
+#include <string_view>
 #include <thread>
 
 using namespace black;
@@ -193,7 +194,7 @@ int VerifyMultiple(Renderer& renderer,const char* policy,
              <<" exact pixels, max delta "<<maxDelta<<", duplicate/stale/partial/short-palette rejected, generation reuse exact\n";
     return 0;
 }
-int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTranspose){
+int VerifyMode(Renderer& renderer,const char* adapterProof,const char* policy,bool dqs,bool inverseTranspose){
     const auto source=MakeGrid(dqs,inverseTranspose);
     RecursiveSpatialLodOptions options;
     options.maximumLevels=2;options.minimumTriangles=8;
@@ -212,7 +213,7 @@ int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTransp
        !BuildRecursiveSpatialLodGroupLinks(recursive,links)||
        !BuildGpuLodHierarchy(recursive,links,atlas,true)||
        !BuildBlackMeshPageLayout(atlas,layout,pageOpts))return fail("prepare exact streamed Scene asset");
-    TempFile temp{std::filesystem::temp_directory_path()/("black-scene-streamed-warp-"+
+    TempFile temp{std::filesystem::temp_directory_path()/("black-scene-streamed-"+
         std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bsx")};
     std::string error;
     if(!WriteBlackMeshAsset(temp.path.wstring(),source,atlas,error,&layout))return fail(error);
@@ -334,7 +335,7 @@ int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTransp
         if(frameNear!=total)return fail(std::string("CPU/GPU framebuffer mismatch: ")+policy+" "+c.label);
         compared+=total;exact+=frameExact;withinOne+=frameNear;maxDelta=std::max(maxDelta,frameMax);
     }
-    std::cout<<"PASS: verified software WARP Scene animated draws "<<policy<<", lossless "<<full.selectedTriangles
+    std::cout<<"PASS: "<<adapterProof<<" Scene animated draws "<<policy<<", lossless "<<full.selectedTriangles
              <<" triangles, explicit coarse "<<coarse.selectedTriangles
              <<", secondary motion visible, posed outside pages "<<outside.culledPages<<" culled; "
              <<exact<<"/"<<compared<<" exact pixels, "<<withinOne<<" within 1, max delta "<<maxDelta
@@ -344,19 +345,37 @@ int VerifyMode(Renderer& renderer,const char* policy,bool dqs,bool inverseTransp
 }
 
 }
-int main(){
-    // Preserve all per-policy framebuffer evidence in the hosted CTest XML.
+int main(int argc,char** argv){
+    // No-argument CTest remains the strict WARP software gate.
+    const bool software=argc==1;
+    const std::string_view mode=argc==2?argv[1]:"";
+    if(!software&&mode!="--d3d12"&&mode!="--vulkan")
+        return fail("usage: black_mesh_streamed_scene_warp_tests [--d3d12|--vulkan]");
+    const auto api=mode=="--vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D;
+    const char* backend=api==rhi::Api::Vulkan?"Vulkan":"Direct3D 12";
+    const char* adapterProof=software?"verified software WARP":
+        (api==rhi::Api::Vulkan?"verified native NVIDIA Vulkan":"verified native NVIDIA D3D12");
+    // Preserve every per-policy framebuffer comparison in CTest XML.
     std::cout<<"CTEST_FULL_OUTPUT\n";
-    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh streamed skin WARP Scene",
+    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh streamed skin Scene",
         WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
     if(!window.value)return fail("hidden window");
     Renderer renderer;
-    renderer.SetGpuHint("warp");renderer.SetVsync(false);
-    if(!renderer.Initialize(window.value,extent,extent,rhi::Api::Direct3D)||
-       !renderer.IsVerifiedSoftwareAdapterV1())return fail("verified WARP only: "+renderer.LastError());
+    renderer.SetGpuHint(software?"warp":"nvidia");renderer.SetVsync(false);
+    if(!renderer.Initialize(window.value,extent,extent,api))
+        return fail("requested renderer initialization failed: "+renderer.LastError());
+    const auto identity=renderer.Diagnostics();
+    const auto verifiedSoftware=renderer.IsVerifiedSoftwareAdapterV1();
+    if(identity.backendName!=backend||verifiedSoftware!=software||
+       (!software&&identity.adapterName.find(L"NVIDIA")==std::wstring::npos))
+        return fail("requested backend/adapter identity not proven");
+    std::cout<<"Streamed Scene adapter: "
+             <<std::string(identity.adapterName.begin(),identity.adapterName.end())
+             <<" backend="<<identity.backendName<<" software verified="<<(verifiedSoftware?"yes":"no")<<"\n";
     renderer.SetView(math::Identity());renderer.SetProjection(math::Identity());
     renderer.SetVerificationReadbackEnabled(true);
-    if(VerifyMode(renderer,"LBS",false,false)||VerifyMode(renderer,"inverse-transpose",false,true)||
-       VerifyMode(renderer,"DQS",true,false))return 1;
+    if(VerifyMode(renderer,adapterProof,"LBS",false,false)||
+       VerifyMode(renderer,adapterProof,"inverse-transpose",false,true)||
+       VerifyMode(renderer,adapterProof,"DQS",true,false))return 1;
     return 0;
 }

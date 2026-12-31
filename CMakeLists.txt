@@ -1302,6 +1302,17 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(black_mesh_streamed_scene_warp PROPERTIES
         TIMEOUT 90 RUN_SERIAL TRUE LABELS "software-graphics"
         ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
+    option(BLACK_ENGINE_NATIVE_STREAMED_SCENE_TESTS
+        "Opt in to physical NVIDIA D3D12/Vulkan streamed-skin framebuffer tests" OFF)
+    if(BLACK_ENGINE_NATIVE_STREAMED_SCENE_TESTS)
+        add_test(NAME black_mesh_streamed_scene_native_d3d12
+            COMMAND black_mesh_streamed_scene_warp_tests --d3d12)
+        add_test(NAME black_mesh_streamed_scene_native_vulkan
+            COMMAND black_mesh_streamed_scene_warp_tests --vulkan)
+        set_tests_properties(black_mesh_streamed_scene_native_d3d12 black_mesh_streamed_scene_native_vulkan
+            PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "native-graphics"
+            ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
+    endif()
     add_executable(black_mesh_extended_page_warp_tests tests/black_mesh_extended_page_warp_tests.cpp)
     target_link_libraries(black_mesh_extended_page_warp_tests PRIVATE black_mesh_virtual_geometry_runtime black_mesh_gpu_page_cache black_rhi)
     add_test(NAME black_mesh_extended_page_warp COMMAND black_mesh_extended_page_warp_tests)

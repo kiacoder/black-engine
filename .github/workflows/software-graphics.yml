@@ -173,6 +173,18 @@ jobs:
               !$hzbProof.Contains('PASS: HZB query parity 7 exact visibility/mip results')) {
             throw 'Missing explicit WARP HZB adapter, initialization recovery, elongated-strip or CPU parity proof'
           }
+          $streamed = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_streamed_scene_warp' })
+          if ($streamed.Count -ne 1) { throw 'Missing unique WARP streamed-scene receipt' }
+          $streamedProof = [string]$streamed[0].'system-out'
+          if (!$streamedProof.Contains('backend=Direct3D 12 software verified=yes')) {
+            throw 'Missing verified WARP streamed-scene identity'
+          }
+          foreach ($policy in @('LBS','inverse-transpose','DQS')) {
+            if (!$streamedProof.Contains("PASS: verified software WARP Scene animated draws $policy,") -or
+                !$streamedProof.Contains("PASS: MULTI $policy shared BSX owner,")) {
+              throw "Missing WARP streamed-scene policy proof: $policy"
+            }
+          }
           $hierarchy = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_hierarchy_capacity_warp' })
           if ($hierarchy.Count -ne 1) { throw 'Missing unique WARP hierarchy capacity receipt' }
           $hierarchyProof = [string]$hierarchy[0].'system-out'
