@@ -2,11 +2,15 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - Black-Mesh CPU culling result contract
+
+Malformed zero-vertex leaf clusters previously returned error=none while leaving stale output. Flat, hierarchical and single-root culling now return invalidHierarchy transactionally. The new three-case regression fails on the prior implementation and passes after the correction; Windows hierarchy/culling 2/2, strict GCC and ASan/UBSan pass. The culler remains a reference path for immutable builder-validated input; this is not arbitrary hierarchy validation or GPU shader qualification. [Review scope](PUBLIC_ISSUES.md). Hosted qualification pending.
+
 ## 31 December 2026 - transactional refinement prefetch admission
 
 Black-Mesh exact triangle coverage now uses packed word scratch for base and fallback proof (1,000,003 to 125,008 bytes), retaining duplicate/missing-ID rejection. Linear synthetic proof is slower; larger shuffled proof is faster. Windows/GCC, scoped sanitizer, actual Emscripten cooperative reader and verified software WARP pass. [Evidence](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md). Also corrected live documentation routes to Black Forge and Bug Towers, retaining the dated subsystem detail. Hosted qualification pending.
 
-Two legacy axis-aligned physics audit candidates (A9-DEEP-042/043) are reconciled as intentional contracts, not new runtime repairs. Static roots are not counted resting dynamics and successful mutations invalidate contact views; rejected mutations preserve them. Windows standalone 33/33, strict GCC Release and ASan/UBSan 21/21 cases passed locally. Published standalone physics workflow 52885886348 passed; other hosted workflows pending at this checkpoint. [Physics contract](2d/physics2d.md).
+Two legacy axis-aligned physics audit candidates (A9-DEEP-042/043) are reconciled as intentional contracts, not new runtime repairs. Static roots are not counted resting dynamics and successful mutations invalidate contact views; rejected mutations preserve them. Windows standalone 33/33, strict GCC Release and ASan/UBSan 21/21 cases passed locally. Exact 387c33c passed all eight hosted workflows, including standalone physics 52885886348. [Physics contract](2d/physics2d.md).
 
 Explicit prefetch stages valid logical intent batches before bounded I/O admission, with typed reader allocation rollback and retry. Windows/GCC reader and residency, cooperative, scoped sanitizer and actual software WARP asset gate passed. [Evidence and limits](BLACK_ENGINE_CORE_PREFETCH_TRANSACTION_2026-12-31.md); original d6d0f21 8/9 hosted, real WASM test failed because exception catching was disabled. Explicit -fexceptions correction passes actual local Emscripten reader and all three browser previews; corrective a166b67 passed all five triggered hosted workflows (seven browser jobs), with unchanged runtime/test source.
 

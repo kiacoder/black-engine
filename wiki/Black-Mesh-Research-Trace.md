@@ -10,6 +10,10 @@ This article connects Kiacoder's dated design records to public implementation a
 | Resolve mixed-level seams | [Transitions](../engine/black_mesh_lod_transition.cpp) | Coarse and fine shared boundaries agree; a failed stitch must not publish half a frontier. |
 | Reject invisible work | [Culling](../engine/black_mesh_culling.cpp), [GPU-driven culling spike](../research/black-mesh-spike-d-gpu-driven-culling.md) | Compare against a conservative oracle; reject only what is safe to remove. |
 
+## CPU culling result contract (2026-12-31)
+
+Zero-vertex leaves are rejected with a typed failure rather than a success with stale visibility output. [Regression](../tests/black_mesh_culling_tests.cpp) covers flat, hierarchical and single-root paths. Windows hierarchy/culling, strict GCC and ASan/UBSan passed locally; hosted evidence is pending. This reference culler assumes immutable builder-validated input, and the broader GPU hierarchy capacity review remains open. [Current status](../docs/CURRENT_STATUS.md) and [Bug Towers](../docs/PUBLIC_ISSUES.md).
+
 ## Why seams and traversal deserve separate fixtures
 
 The engineering record describes a 2:1 neighbor-level constraint and a seam pass that inserts boundary vertices into affected coarse edges and retriangulates. A good single-object image can hide topology errors; inspect a moving camera that triggers different neighboring LOD decisions, and compare shared edges before submitting. Track selection count, transition count and output validity as separate metrics. The dated reference case reduces 256 source triangles to 144 and then 86; it establishes behavior on that fixture, not a universal simplification ratio.

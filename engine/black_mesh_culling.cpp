@@ -89,8 +89,11 @@ bool ValidateLeaf(const ClusteredMesh& leaves, std::uint32_t index,
         error = ClusterCullError::invalidHierarchy;
         return false;
     }
-    if (cluster.vertexCount == 0 ||
-        !ValidateBounds(cluster.bounds.min, cluster.bounds.max, error))
+    if (cluster.vertexCount == 0) {
+        error = ClusterCullError::invalidHierarchy;
+        return false;
+    }
+    if (!ValidateBounds(cluster.bounds.min, cluster.bounds.max, error))
         return false;
     // Vertex/AABB containment is validated once by BuildClusterHierarchy.
     // Re-scanning every vertex on every cull would turn the flat oracle into a

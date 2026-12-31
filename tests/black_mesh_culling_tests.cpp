@@ -175,6 +175,24 @@ int main() {
     Check(cull.error == ClusterCullError::invalidBounds && output.size()==1 && output[0]==99,
           "non-conservative parent bounds rejected before subtree culling");
 
+    // A zero-vertex leaf must report a real failure, not return error=none
+    // while silently retaining the caller's stale output.
+    const auto allVisible = Box(-1,-1,-1,3000,2,1);
+    auto emptyLeaf = leaves;
+    emptyLeaf.clusters[0].vertexCount = 0;
+    output = {99};
+    cull = CullClustersFlat(emptyLeaf, allVisible, output);
+    Check(cull.error == ClusterCullError::invalidHierarchy && output == std::vector<std::uint32_t>{99},
+          "flat zero-vertex leaf rejected transactionally");
+    cull = CullClustersHierarchy(emptyLeaf, h, allVisible, output);
+    Check(cull.error == ClusterCullError::invalidHierarchy && output == std::vector<std::uint32_t>{99},
+          "hierarchical zero-vertex leaf rejected transactionally");
+    auto emptySingle = single;
+    emptySingle.clusters[0].vertexCount = 0;
+    cull = CullClustersHierarchy(emptySingle, singleHierarchy, allVisible, output);
+    Check(cull.error == ClusterCullError::invalidHierarchy && output == std::vector<std::uint32_t>{99},
+          "single root zero-vertex leaf rejected transactionally");
+
     auto invalidBounds = leaves;
     invalidBounds.clusters[0].bounds.min[0] = std::numeric_limits<float>::infinity();
     cull = CullClustersFlat(invalidBounds, Box(-1,-1,-1,3000,2,1), output);

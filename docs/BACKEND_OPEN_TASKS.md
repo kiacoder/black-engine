@@ -2,6 +2,8 @@
 
 **Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
 
+**31 December CPU hardening:** [packed source-triangle coverage](BLACK_ENGINE_CORE_TRIANGLE_COVERAGE_2026-12-31.md) and the [CPU culling result contract](CURRENT_STATUS.md#31-december-2026---black-mesh-cpu-culling-result-contract) have scoped local acceptance evidence. The live register retains the broader hierarchy/GPU and streamed-PBR qualification gaps.
+
 ## Dated audit boundary (2026-12-25)
 
 This was the separate subsystem backlog. At the 25 December checkpoint, 35 GPU and 44 Core records remained active, with historical BE-001 pending; these are not live counts. For current task priority use [Black Forge](BLACK_FORGE_TASK_ROADMAP.md), [Bug Towers](PUBLIC_ISSUES.md) and [NEXT](NEXT.md); the [24–25 December retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) records that checkpoint. Retained old task lists and approvals below are snapshots, not current instructions or evidence of release readiness.
