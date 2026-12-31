@@ -22,14 +22,14 @@ def receipt(cases, **fields):
 
 class GateTests(unittest.TestCase):
     def test_reviewed_required_coverage(self):
-        for suite, count in (("windows-cpu", 93), ("portable-core", 31),
-                             ("sanitizer-cpu", 23)):
+        for suite, count in (("windows-cpu", 94), ("portable-core", 32),
+                             ("sanitizer-cpu", 24)):
             self.assertEqual(len(gate.names_of(gate.SUITES[suite])), count)
         for name in ("windows-cpu", "portable-core", "sanitizer-cpu"):
             suite = gate.SUITES[name]
             self.assertTrue({"black_echo_wav", "black_mesh_hzb", "frame_arena", "camera", "scene",
                              "material_asset", "black_horizon_rgbe", "black_mesh_simplification",
-                             "black_mesh_page_residency", "black_mesh_page_reader",
+                             "black_mesh_page_residency", "black_mesh_page_reader", "black_mesh_cooperative_reader",
                              "black_mesh_transform", "black_horizon_lighting_cloud_optimization"}.issubset(suite))
         self.assertTrue({"renderer_runtime_capability_cpu", "rhi_capabilities",
                          "material_asset", "black_mesh_page_reader", "scene",
@@ -117,9 +117,20 @@ class GateTests(unittest.TestCase):
         module = (root / "cmake" / "BlackMeshCpuTargets.cmake").read_text(encoding="utf-8")
         for build in (native, portable):
             self.assertIn("include(cmake/BlackMeshCpuTargets.cmake)", build)
-        paths = re.findall(r"engine/black_mesh_[a-z_]+\.cpp", module)
+        # Keep the production CPU graph unique; the cooperative test deliberately
+        # recompiles the reader and streaming consumer with an alternative ABI.
+        production, marker, simulation = module.partition(
+            "add_executable(black_mesh_cooperative_reader_tests")
+        self.assertTrue(marker)
+        paths = re.findall(r"engine/black_mesh_[a-z_]+\.cpp", production)
         self.assertEqual(len(paths), 18)
         self.assertEqual(len(set(paths)), 18)
+        self.assertEqual(re.findall(r"engine/black_mesh_[a-z_]+\.cpp", simulation),
+                         ["engine/black_mesh_page_reader.cpp",
+                          "engine/black_mesh_streaming_runtime.cpp"])
+        self.assertIn("BLACK_PLATFORM_WASM BLACK_PAGE_READER_COOPERATIVE_SIMULATION", simulation)
+        self.assertIn("add_test(NAME black_mesh_cooperative_reader COMMAND black_mesh_cooperative_reader_tests)",
+                      simulation)
         self.assertNotIn("black_mesh_gpu_page_cache.cpp", module)
         self.assertNotIn("black_mesh_hzb_gpu.cpp", module)
         for path in paths:
