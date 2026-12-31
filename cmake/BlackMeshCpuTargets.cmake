@@ -95,3 +95,19 @@ endif()
 if(TARGET Threads::Threads)
     target_link_libraries(black_mesh_page_reader PUBLIC Threads::Threads)
 endif()
+# Exercise the cooperative browser branch with native test threads. The
+# reader and its consumer must be compiled with the same class layout.
+if(BUILD_TESTING AND NOT EMSCRIPTEN)
+    add_executable(black_mesh_cooperative_reader_tests
+        tests/black_mesh_page_reader_tests.cpp
+        engine/black_mesh_page_reader.cpp
+        engine/black_mesh_streaming_runtime.cpp)
+    target_compile_features(black_mesh_cooperative_reader_tests PRIVATE cxx_std_23)
+    target_compile_definitions(black_mesh_cooperative_reader_tests PRIVATE
+        BLACK_PLATFORM_WASM BLACK_PAGE_READER_COOPERATIVE_SIMULATION)
+    target_link_libraries(black_mesh_cooperative_reader_tests PRIVATE
+        black_mesh_gpu_lod black_mesh_page_residency Threads::Threads)
+    set_target_properties(black_mesh_cooperative_reader_tests PROPERTIES CXX_EXTENSIONS OFF)
+    add_test(NAME black_mesh_cooperative_reader COMMAND black_mesh_cooperative_reader_tests)
+    set_tests_properties(black_mesh_cooperative_reader PROPERTIES TIMEOUT 30 LABELS "cpu;portable-mesh-contract")
+endif()

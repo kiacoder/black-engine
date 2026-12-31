@@ -98,7 +98,7 @@ jobs:
           -DBLACK_ENGINE_ENABLE_ALEMBIC=OFF -DBLACK_ENGINE_CHECK_VULKAN_HEADERS=OFF
           -DBLACK_ENGINE_X11_PROBE=OFF -DBLACK_ENGINE_WAYLAND_PROBE=OFF
 
-      # Build the same 31 executables in the exact portable-core gate, plus
+      # Build the same 32 executables in the exact portable-core gate, plus
       # the platform contract. No graphics SDK or optional codec build is required.
       - name: Build portable CPU contract executables
         run: >-
@@ -111,7 +111,7 @@ jobs:
           black_mesh_lod_hierarchy_tests black_mesh_lod_transition_tests black_mesh_recursive_spatial_lod_tests
           black_mesh_spatial_lod_tests black_mesh_lod_runtime_tests black_mesh_gpu_lod_tests
           black_mesh_hierarchy_tests black_mesh_culling_tests black_mesh_page_residency_tests
-          black_mesh_page_reader_tests black_platform_tests
+          black_mesh_page_reader_tests black_mesh_cooperative_reader_tests black_platform_tests
 
       - name: Verify native ELF target
         if: runner.os == 'Linux'

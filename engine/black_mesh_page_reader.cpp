@@ -122,15 +122,28 @@ void BlackMeshPageReader::Cancel() {
 }
 
 bool BlackMeshPageReader::Poll(Completion& out) {
-    std::lock_guard lock(mutex_);
 #if defined(BLACK_PLATFORM_WASM) || defined(__EMSCRIPTEN__)
-    // No browser worker or blocking condition-variable wait. Process exactly
-    // one charged page from the queue, under the owner lock; cancellation,
-    // Stop and Start cannot publish a previous generation.
+    // Still one synchronous page per owner poll. Separate stream lifetime
+    // from admission/state so Request and Cancel can proceed during I/O on
+    // cooperative hosts with more than one caller thread.
+    std::lock_guard ioLock(cooperativeIoMutex_);
+    std::unique_lock lock(mutex_);
     if (!running_ || pending_.empty()) return false;
-    auto& queue = pending_;
-    ReadPage(queue.front(), generation_, ranges_[queue.front().pageId]);
+    inFlight_.splice(inFlight_.end(), pending_, pending_.begin());
+    const auto id = inFlight_.front().pageId;
+    const auto gen = generation_;
+    const auto range = ranges_[id];
+    lock.unlock();
+    ReadPage(inFlight_.front(), gen, range);
+    lock.lock();
+    if (!running_ || generation_ != gen) {
+        if (active_.erase(id)) reservedBytes_ -= Charge(range);
+        inFlight_.clear();
+        return false;
+    }
+    auto& queue = inFlight_;
 #else
+    std::lock_guard lock(mutex_);
     if (completed_.empty()) return false;
     auto& queue = completed_;
 #endif
@@ -144,6 +157,11 @@ bool BlackMeshPageReader::Poll(Completion& out) {
 }
 
 void BlackMeshPageReader::Stop() {
+#if defined(BLACK_PLATFORM_WASM) || defined(__EMSCRIPTEN__)
+    // Keep file_, path_ and layout_ stable throughout the in-flight read;
+    // Start replaces configuration only after this owner lifecycle stop.
+    std::lock_guard ioLock(cooperativeIoMutex_);
+#endif
     {
         std::lock_guard lock(mutex_);
         running_ = false;

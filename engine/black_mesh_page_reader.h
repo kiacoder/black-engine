@@ -67,9 +67,13 @@ private:
     void Run(std::stop_token stop);
     std::condition_variable cv_;
     std::jthread worker_;
+#else
+    // Serializes cooperative I/O and Stop without holding the admission
+    // mutex through a synchronous read. If both are needed, acquire I/O first.
+    std::mutex cooperativeIoMutex_;
 #endif
-    // Used only by the native worker or by cooperative Poll under mutex.
-    // Stop joins the worker before closing; a new generation opens afresh.
+    // Used only by the native worker or by cooperative Poll under its I/O
+    // lock. Stop joins/serializes the reader before closing the stream.
     std::ifstream file_;
     std::atomic<std::uint64_t> fileOpenCount_{0};
     std::wstring path_;

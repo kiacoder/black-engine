@@ -11,7 +11,7 @@
 #include <iostream>
 #include <new>
 #include <cstdlib>
-#if !defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)
+#if (!defined(BLACK_PLATFORM_WASM) && !defined(__EMSCRIPTEN__)) || defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION)
 #include <thread>
 #endif
 
@@ -31,11 +31,24 @@ namespace {
 thread_local int allocationsUntilFailure=-1;
 thread_local bool allocationTestOwner=false;
 std::atomic<bool> failBackgroundAllocations{false};
+#if defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION)
+std::atomic<bool> pauseCooperativeRead{false};
+std::atomic<bool> cooperativeReadPaused{false};
+std::atomic<bool> releaseCooperativeRead{false};
+#endif
 }
 #if defined(__GNUC__) && !defined(__clang__)
 [[gnu::noinline]]
 #endif
 void* operator new(std::size_t size) {
+#if defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION)
+    // The fixture's encoded page is exactly 336 bytes. Pause one background
+    // allocation inside ReadPage, not the admission path or main thread.
+    if(!allocationTestOwner && size==336 && pauseCooperativeRead.exchange(false)) {
+        cooperativeReadPaused.store(true);
+        while(!releaseCooperativeRead.load())std::this_thread::yield();
+    }
+#endif
     if(!allocationTestOwner && failBackgroundAllocations.load(std::memory_order_relaxed)) throw std::bad_alloc{};
     if(allocationsUntilFailure==0){allocationsUntilFailure=-1;throw std::bad_alloc{};}
     if(allocationsUntilFailure>0)--allocationsUntilFailure;
@@ -437,6 +450,76 @@ bool RunExtended() {
     return true;
 }
 
+#if defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION) && !defined(BLACK_PAGE_READER_TSAN)
+bool RunCooperativeAdmissionWhileReading() {
+    static_assert(Reader::kCooperative);
+    BlackMeshPageLayout layout;
+    layout.pages={{0,1,kResident,true},{1,1,kResident,false}};
+    layout.pageClusterIds={0,1};layout.clusterToPage={0,1};
+    layout.clusterPayloadBytes={kResident,kResident};
+    layout.totalPayloadBytes=2*kResident;layout.pinnedPayloadBytes=kResident;
+    std::vector<BlackMeshPageFileRange> ranges{{0,kPageSize,kResident,true},
+                                              {kPageSize,kPageSize,kResident,false}};
+    FixtureFile fixture{std::filesystem::temp_directory_path()/
+        ("black-cooperative-lock-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bin")};
+    {
+        std::ofstream f(fixture.path,std::ios::binary);
+        for(std::uint32_t id=0;id<2;++id) {
+            const auto bytes=Page(id);
+            f.write(reinterpret_cast<const char*>(bytes.data()),bytes.size());
+        }
+        if(!Check(bool(f),"cooperative lock fixtures"))return false;
+    }
+    Reader reader;std::string error;
+    Reader::Limits limits{2,2*(kPageSize+kResident)};
+    if(!Check(reader.Start(fixture.path.wstring(),layout,ranges,limits,error),"cooperative lock start")||
+       !Check(reader.Request(0)==Reader::RequestResult::accepted,"cooperative old request"))return false;
+    const auto previous=reader.Generation();
+    Reader::Completion old;old.pageId=99;
+    bool published=false,controllerOk=false;
+    std::atomic<bool> controllerDone{false};
+    pauseCooperativeRead.store(true);cooperativeReadPaused.store(false);releaseCooperativeRead.store(false);
+    std::thread poller([&]{published=reader.Poll(old);});
+    const auto waitFor=[](const std::atomic<bool>& flag) {
+        const auto until=std::chrono::steady_clock::now()+std::chrono::seconds(3);
+        while(!flag.load()&&std::chrono::steady_clock::now()<until)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return flag.load();
+    };
+    const bool paused=waitFor(cooperativeReadPaused);
+    if(!paused) {
+        pauseCooperativeRead.store(false);releaseCooperativeRead.store(true);poller.join();
+        return Check(false,"cooperative read pause reached");
+    }
+    std::thread controller([&]{
+        allocationTestOwner=true;
+        const bool admitted=reader.Request(1)==Reader::RequestResult::accepted;
+        reader.Cancel();
+        controllerOk=admitted&&reader.Generation()!=previous&&
+            reader.Request(0)==Reader::RequestResult::duplicate&&
+            reader.Request(1)==Reader::RequestResult::accepted;
+        controllerDone.store(true);
+    });
+    // Always release the paused read and join both threads. On the old
+    // implementation the controller waits on the owner mutex, so this
+    // bounded check fails without hanging or racing the backing file.
+    const bool available=waitFor(controllerDone);
+    releaseCooperativeRead.store(true);poller.join();controller.join();
+    if(!Check(available&&controllerOk,"cooperative admission/cancellation remains available during read")||
+       !Check(!published&&old.pageId==99,"cancelled cooperative read is not published"))return false;
+    Reader::Completion fresh;
+    if(!Check(Await(reader,fresh)&&fresh.success&&fresh.pageId==1&&
+              fresh.generation==reader.Generation()&&fresh.payload.clusterIds==std::vector<std::uint32_t>{1},
+              "fresh cooperative request remains exact")||
+       !Check(!reader.Poll(fresh)&&reader.FileOpenCount()==1,"no stale completion; file handle retained")||
+       !Check(reader.Request(0)==Reader::RequestResult::accepted&&Await(reader,fresh)&&fresh.success&&fresh.pageId==0,
+              "cancelled reservation released for retry"))return false;
+    reader.Stop();
+    std::cout<<"PASS: cooperative admission/cancel during paused read; stale completion suppressed and retry exact\n";
+    return true;
+}
+#endif
+
 bool Run() {
     BlackMeshPageLayout layout;
     layout.pages = {{0,1,kResident,true},{1,1,kResident,true}};
@@ -551,6 +634,9 @@ int main() {
     allocationTestOwner=true;
 #endif
     if (!Run() || !RunExtended() || !RunMixedCharge() || !RunAdmissionTransactions()) return 1;
+#if defined(BLACK_PAGE_READER_COOPERATIVE_SIMULATION) && !defined(BLACK_PAGE_READER_TSAN)
+    if(!RunCooperativeAdmissionWhileReading())return 1;
+#endif
     std::cout << "PASS: " << (Reader::kCooperative ? "cooperative" : "native worker")
               << " page reader; exact legacy/extended payload, budgets, cancellation, restart, failure, fallback, eviction/reload\n";
     return 0;

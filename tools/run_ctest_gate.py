@@ -33,7 +33,7 @@ SUITES = {
         "geometry_validation", "horizon_baked_sky_contract", "baked_sky_editor", "camera",
         "mesh_ownership", "black_horizon_atmosphere", "black_horizon_weather_composition", "black_horizon_weather_graph",
         "black_horizon_environment_asset", "material_asset", "black_horizon_rgbe", "black_horizon_normal",
-        "scene", "black_mesh_page_reader", "black_mesh_hzb", "frame_arena",
+        "scene", "black_mesh_page_reader", "black_mesh_cooperative_reader", "black_mesh_hzb", "frame_arena",
         "black_mesh_culling", "black_mesh_shader_parity", "black_mesh_lod_runtime", "rhi_capabilities", "renderer_runtime_capability_cpu",
         "black_horizon_clustered_lighting", "black_horizon_textured_pbr", "black_horizon_gi_scene",
         "black_mesh_geometric_error", "black_mesh_parent_representation", "black_mesh_lod_hierarchy",
@@ -52,7 +52,7 @@ SUITES = {
         "black_mesh_simplification", "black_mesh_geometric_error", "black_mesh_parent_representation",
         "black_mesh_lod_hierarchy", "black_mesh_lod_transition", "black_mesh_recursive_spatial_lod",
         "black_mesh_spatial_lod", "black_mesh_lod_runtime", "black_mesh_gpu_lod",
-        "black_mesh_hierarchy", "black_mesh_culling", "black_mesh_page_residency", "black_mesh_page_reader",
+        "black_mesh_hierarchy", "black_mesh_culling", "black_mesh_page_residency", "black_mesh_page_reader", "black_mesh_cooperative_reader",
         "black_horizon_lighting_cloud_optimization", "black_mesh_transform",
     ),
     "bvg-cpu": (
@@ -73,7 +73,7 @@ SUITES = {
         "fbx_import", "obj_mtl_import", "black_math", "geometry_validation",
         "bsx_asset", "black_mesh_hzb", "frame_arena", "camera",
         "scene", "material_asset", "black_horizon_rgbe",
-        "black_mesh_lod_selection", "black_mesh_simplification", "black_mesh_page_residency", "black_mesh_page_reader",
+        "black_mesh_lod_selection", "black_mesh_simplification", "black_mesh_page_residency", "black_mesh_page_reader", "black_mesh_cooperative_reader",
         "black_horizon_lighting_cloud_optimization", "black_mesh_transform",
     ),
 }
