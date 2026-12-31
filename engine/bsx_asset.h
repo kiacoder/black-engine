@@ -132,6 +132,11 @@ public:
     void Close() noexcept;
 
     bool IsOpen() const noexcept { return view_ != nullptr; }
+    // Logical bytes selected for OS validation hints, not physical I/O or RSS.
+    // The OS can round requests to pages or ignore the advisory operation.
+    std::uint64_t ValidationHintLogicalBytesV1() const noexcept {
+        return validationHintLogicalBytes_;
+    }
     const BsxHeader* Header() const noexcept { return static_cast<const BsxHeader*>(view_); }
     const MeshVertex* Vertices() const noexcept;
     const std::uint32_t* Indices() const noexcept;
@@ -173,6 +178,7 @@ private:
     void* mappingHandle_ = nullptr;
     const void* view_ = nullptr;
     std::uint64_t mappedBytes_ = 0;
+    std::uint64_t validationHintLogicalBytes_ = 0;
 };
 
 } // namespace black

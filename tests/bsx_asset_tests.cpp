@@ -145,7 +145,9 @@ int main() {
           "v1 mapped base positions/indices and bounds");
     check(!mapped.ExtensionDirectory()&&!mapped.Normals()&&!mapped.JointIndices1()&&!mapped.JointWeights1(),
           "v1 exposes no sidecars");
+    check(mapped.ValidationHintLogicalBytesV1()==84u,"v1 hints only validated vertex and index bytes");
     mapped.Close();
+    check(mapped.ValidationHintLogicalBytesV1()==0u,"closed mapping resets validation hint accounting");
     check(MappedBsxAsset::WriteFile(repeatPath.wstring(),plain,error)&&read(plainPath)==read(repeatPath)&&read(plainPath)==LegacyBytes(plain,false),
           "v1 deterministic bytes");
 
@@ -159,6 +161,7 @@ int main() {
           same(mapped.Normals(),rich.normals)&&same(mapped.Tangents(),rich.tangents)&&
           same(mapped.Texcoords0(),rich.texcoords0)&&!mapped.JointIndices1()&&!mapped.JointWeights1(),
           "legacy v2 primary four stream and geometric sidecars exact");
+    check(mapped.ValidationHintLogicalBytesV1()==240u,"v2 hints only scanned base and attribute bytes");
     const auto v2EntryOffset=mapped.ExtensionDirectory()->entriesOffset;
     auto corruptV2=mapped.SectionEntries()[0];
     mapped.Close();
@@ -328,6 +331,38 @@ int main() {
     mapped.Close();
     check(MappedBsxAsset::WriteFile(extendedPath.wstring(),extended,error)&&read(extendedPath)==bytes,
           "after old mapping closes v3 atomic write deterministic");
+
+    // Ordinary large caller-owned extension remains available via a zero-copy
+    // borrow but is not needed by generic base/attribute validation.
+    {
+        const auto hintPath=temp.path/"large-extension.bsx";
+        const std::vector<std::uint8_t> payload(1024u*1024u,0x5au);
+        const BsxWriteSection extra{static_cast<BsxSectionType>(0x9003u),1u,
+                                    payload.data(),static_cast<std::uint32_t>(payload.size()),1u};
+        check(MappedBsxAsset::WriteFileWithSections(hintPath.wstring(),extended,
+                  std::span(&extra,1),error),"large valid extension asset writes");
+        if(!mapped.Open(hintPath.wstring(),error))return EXIT_FAILURE;
+        const auto bytesOnDisk=fs::file_size(hintPath);
+        const auto* entry=mapped.FindSection(extra.type);
+        const auto* custom=static_cast<const std::uint8_t*>(mapped.SectionData(entry));
+        check(allStreams(mapped,extended)&&entry&&entry->sizeBytes==payload.size()&&
+              custom&&custom[0]==0x5au&&custom[payload.size()-1u]==0x5au,
+              "valid extension still available through borrowed mapping");
+        const auto logical=mapped.ValidationHintLogicalBytesV1();
+        check(logical==288u&&bytesOnDisk>payload.size(),
+              "v3 validation hints exclude large unscanned extension");
+        MappedBsxAsset moved(std::move(mapped));
+        check(mapped.ValidationHintLogicalBytesV1()==0u&&
+              moved.ValidationHintLogicalBytesV1()==logical,
+              "validation hint accounting follows mapping move");
+        mapped=std::move(moved);
+        check(moved.ValidationHintLogicalBytesV1()==0u&&
+              mapped.ValidationHintLogicalBytesV1()==logical,
+              "validation hint accounting follows move assignment");
+        mapped.Close();
+        std::cout<<"BSX logical validation hints "<<logical<<"/"<<bytesOnDisk
+                 <<" file bytes (not physical I/O)\n";
+    }
 
     // A Unicode filepath is explicitly supported by the wide-path API, even
     // if Linux's process locale is set to the C locale.

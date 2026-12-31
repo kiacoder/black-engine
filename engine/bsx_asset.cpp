@@ -229,7 +229,8 @@ MappedBsxAsset::MappedBsxAsset(MappedBsxAsset&& other) noexcept
     : fileHandle_(std::exchange(other.fileHandle_, nullptr)),
       mappingHandle_(std::exchange(other.mappingHandle_, nullptr)),
       view_(std::exchange(other.view_, nullptr)),
-      mappedBytes_(std::exchange(other.mappedBytes_, 0)) {}
+      mappedBytes_(std::exchange(other.mappedBytes_, 0)),
+      validationHintLogicalBytes_(std::exchange(other.validationHintLogicalBytes_, 0)) {}
 
 MappedBsxAsset& MappedBsxAsset::operator=(MappedBsxAsset&& other) noexcept {
     if (this != &other) {
@@ -238,6 +239,7 @@ MappedBsxAsset& MappedBsxAsset::operator=(MappedBsxAsset&& other) noexcept {
         mappingHandle_ = std::exchange(other.mappingHandle_, nullptr);
         view_ = std::exchange(other.view_, nullptr);
         mappedBytes_ = std::exchange(other.mappedBytes_, 0);
+        validationHintLogicalBytes_ = std::exchange(other.validationHintLogicalBytes_, 0);
     }
     return *this;
 }
@@ -251,6 +253,7 @@ void MappedBsxAsset::Close() noexcept {
     if(view_)::munmap(const_cast<void*>(view_),static_cast<std::size_t>(mappedBytes_));
 #endif
     view_=nullptr;mappingHandle_=nullptr;fileHandle_=nullptr;mappedBytes_=0;
+    validationHintLogicalBytes_=0;
 }
 
 const MeshVertex* MappedBsxAsset::Vertices() const noexcept {
@@ -469,11 +472,45 @@ bool MappedBsxAsset::Open(const std::wstring& path, std::string& outError) {
     // cheap header, extension directory and known section schemas pass.
     // Accepted assets still receive the same eager content validation.
     const auto validateBaseContent = [&]() {
+        // Hint only the streams this generic validator actually scans.
+        // Unread extension payloads (including virtual page geometry) stay
+        // demand-paged; their owning consumers retain semantic validation.
+        struct HintRange {std::uint64_t offset,bytes;};
+        std::array<HintRange,7> hints{};
+        std::size_t hintCount=0;
+        const auto appendHint=[&](std::uint64_t offset,std::uint64_t bytes) {
+            if(bytes!=0u&&hintCount<hints.size()&&RangeWithin(offset,bytes,mappedBytes_)) {
+                hints[hintCount++]={offset,bytes};
+                validationHintLogicalBytes_+=bytes;
+            }
+        };
+        appendHint(h->vertexOffset,vertexBytes);
+        appendHint(h->indexOffset,indexBytes);
+        for(const auto type:{BsxSectionType::normals,BsxSectionType::tangents,
+                            BsxSectionType::texcoords0,BsxSectionType::jointWeights,
+                            BsxSectionType::jointWeights1}) {
+            if(const auto* entry=FindSection(type))appendHint(entry->offset,entry->sizeBytes);
+        }
 #if defined(_WIN32)
-        WIN32_MEMORY_RANGE_ENTRY range{view, static_cast<SIZE_T>(mappedBytes_)};
-        PrefetchVirtualMemory(GetCurrentProcess(), 1, &range, 0);
+        std::array<WIN32_MEMORY_RANGE_ENTRY,7> ranges{};
+        for(std::size_t i=0;i<hintCount;++i)
+            ranges[i]={static_cast<std::uint8_t*>(view)+hints[i].offset,
+                       static_cast<SIZE_T>(hints[i].bytes)};
+        (void)PrefetchVirtualMemory(GetCurrentProcess(),static_cast<ULONG_PTR>(hintCount),
+                                   ranges.data(),0);
 #else
-        (void)::madvise(view,size,MADV_SEQUENTIAL);
+        // POSIX advice requires a page-aligned starting address. The kernel
+        // rounds the end as needed; the tracked count above stays logical.
+        const auto pageSize=::sysconf(_SC_PAGESIZE);
+        if(pageSize>0) {
+            const auto page=static_cast<std::uint64_t>(pageSize);
+            for(std::size_t i=0;i<hintCount;++i) {
+                const auto start=(hints[i].offset/page)*page;
+                const auto length=hints[i].offset-start+hints[i].bytes;
+                (void)::madvise(static_cast<std::uint8_t*>(view)+start,
+                               static_cast<std::size_t>(length),MADV_SEQUENTIAL);
+            }
+        }
 #endif
         const MeshVertex* vertices = Vertices();
         for (std::uint32_t i = 0; i < h->vertexCount; ++i) {

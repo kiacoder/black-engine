@@ -218,6 +218,18 @@
       "scope": "Deterministic CPU oracle and native RTX 4060/software WARP parity, Dec 31"
     },
     {
+      "label": "Native streamed-skin framebuffer parity",
+      "value": "221,184 / 221,184 per backend",
+      "detail": "Three policies, six single-actor and two multi-actor frames per policy; CPU-reference pixels exact on verified WARP and RTX 4060 D3D12/Vulkan. Flat unmaterialed streamed-skin path, not PBR or FPS.",
+      "scope": "Windows native and explicit software WARP controlled regression, Dec 31"
+    },
+    {
+      "label": "BSX validation logical hint volume",
+      "value": "1,049,360 to 288 bytes (99.97% less)",
+      "detail": "Valid 1 MiB caller-owned extension fixture; generic validation still checks all original base and built-in attribute values. Logical selected ranges only, not measured disk reads, OS page-rounded advice, RSS or latency.",
+      "scope": "Windows and strict GCC/ASan/UBSan BSX regression, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
