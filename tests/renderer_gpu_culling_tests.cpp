@@ -4,6 +4,7 @@
 #include "rhi_test_common.h"
 #include "shaders/black_mesh_topdown_sources.h"
 #include <cstring>
+#include <bit>
 
 #include <windows.h>
 
@@ -72,6 +73,70 @@ bool CaptureClientPixels(HWND hwnd, std::uint32_t width, std::uint32_t height,
     DeleteDC(memory);
     ReleaseDC(nullptr, screen);
     return copied == TRUE;
+}
+
+// Atlas selection is a separate compute kernel using projected error, but
+// must enforce the same destination-capacity contract on valid leaf work.
+bool CheckAtlasCapacity(black::rhi::IDevice& dev, black::rhi::Api api) {
+    using namespace black::rhi;
+    const char* source = api==Api::Vulkan ? black::shaders::kLodSelectGlsl : black::shaders::kLodSelectHlsl;
+    const auto shader=dev.CreateShader(ShaderStage::Compute,source,std::strlen(source),"main",
+        api==Api::Vulkan?"comp":"cs_5_0");
+    const ComputeStorageBindingDesc bindings[]={
+        {0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
+        {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::ReadOnly},
+        {4,StorageBufferAccess::ReadWrite},{5,StorageBufferAccess::ReadWrite},
+        {6,StorageBufferAccess::ReadOnly}};
+    const auto pipe=shader?dev.CreateComputePipeline({shader,bindings,7}):ComputePipelineHandle{};
+    if(!pipe){std::cerr<<dev.LastError()<<'\n';return false;}
+    struct Node {float lo[4],hi[4],misc[4]; std::uint32_t meta[4];};
+    static_assert(sizeof(Node)==64);
+    const Node node{{-1,-1,-1,0},{1,1,1,0},{0,0,10,0},{UINT32_MAX,0,2,0}};
+    const std::uint32_t active[]={1,0},children[]={0,0,1,0},limits[]={0,1,1,0,1,2,2,2};
+    const float params[]={1,std::bit_cast<float>(1u),std::bit_cast<float>(1u),std::bit_cast<float>(2u),
+                          0,0,1,1,0.1f,0,0,0};
+    constexpr std::uint32_t guard=0x12345678u,poison=0x80000000u;
+    const auto ro=std::uint16_t(BufferUsage::StorageReadOnly)|std::uint16_t(BufferUsage::CopyDestination);
+    const auto rw=std::uint16_t(BufferUsage::Storage)|std::uint16_t(BufferUsage::CopySource)|std::uint16_t(BufferUsage::CopyDestination);
+    auto make=[&](std::size_t bytes,std::uint16_t usage,const void* data,
+                  MemoryResidency residency=MemoryResidency::DeviceLocal) {
+        BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;d.initialData=data;d.residency=residency;
+        return dev.CreateBuffer(d);
+    };
+    for(bool full:{false,true,false}){
+        const std::uint32_t next[]={0,guard},selected[]={full?2u:0u,full?0u:guard,full?1u:guard,guard};
+        const std::array<std::size_t,7> sizes{sizeof(active),sizeof(node),sizeof(children),sizeof(params),
+            sizeof(next),sizeof(selected),sizeof(limits)};
+        const std::array<const void*,7> data{active,&node,children,params,next,selected,limits};
+        std::array<BufferHandle,7> buffers{};
+        for(unsigned i=0;i<buffers.size();++i)
+            buffers[i]=make(sizes[i],i==4||i==5?rw:ro,data[i]);
+        const auto read=make(sizeof(next)+sizeof(selected),std::uint16_t(BufferUsage::CopyDestination),
+            nullptr,MemoryResidency::Readback);
+        if(!read||std::any_of(buffers.begin(),buffers.end(),[](auto h){return !h;}))return false;
+        const auto cmd=dev.BeginCommandList();if(!cmd)return false;
+        bool ok=dev.BindComputePipeline(cmd,pipe);
+        for(unsigned i=0;ok&&i<buffers.size();++i)
+            ok=dev.TransitionBuffer(cmd,buffers[i],i==4||i==5?BufferState::StorageReadWrite:BufferState::StorageRead)&&
+                dev.BindStorageBuffer(cmd,i,buffers[i],0,sizes[i]);
+        ok=ok&&dev.Dispatch(cmd,1,1,1)&&dev.TransitionBuffer(cmd,read,BufferState::CopyDestination)&&
+            dev.TransitionBuffer(cmd,buffers[4],BufferState::CopySource)&&
+            dev.CopyBuffer(cmd,buffers[4],0,read,0,sizeof(next))&&
+            dev.TransitionBuffer(cmd,buffers[5],BufferState::CopySource)&&
+            dev.CopyBuffer(cmd,buffers[5],0,read,sizeof(next),sizeof(selected))&&
+            dev.TransitionBuffer(cmd,read,BufferState::HostRead);
+        if(!ok){dev.AbortCommandList(cmd);std::cerr<<dev.LastError()<<'\n';return false;}
+        dev.EndCommandList(cmd);const auto fence=dev.Submit(cmd);
+        std::array<std::uint32_t,6> actual{};
+        if(!fence||!dev.WaitForValue(fence)||!dev.ReadBuffer(read,0,actual.data(),sizeof(actual)))return false;
+        const std::array<std::uint32_t,6> expected{full?poison:0u,guard,full?(poison|2u):2u,0u,1u,guard};
+        if(actual!=expected){std::cerr<<"Atlas exact capacity/guard mismatch, saturated="<<full<<'\n';return false;}
+        for(auto h:buffers)dev.Destroy(h);
+        dev.Destroy(read);
+    }
+    dev.Destroy(pipe);dev.Destroy(shader);
+    std::cout<<"Atlas capacity: exact fill, saturated counter poison, guard words and fresh retry PASS\n";
+    return true;
 }
 
 // A normal two-leaf node fills an empty destination exactly. Replaying that
@@ -159,6 +224,7 @@ bool CheckHierarchyCapacity(black::rhi::Api api, bool software=false) {
         dev->Destroy(read);
     }
     std::cout<<"Hierarchy capacity: exact fill, saturated counter poison, guard words and fresh retry PASS\n";
+    if(!CheckAtlasCapacity(*dev,api))return false;
     return true;
 }
 

@@ -138,6 +138,7 @@ int main() {
     bool ok = true;
     ok &= CheckVulkanBindingOnly("leaf", 5, black::shaders::kLeafCullHlsl, black::shaders::kLeafCullVulkanHlsl);
     ok &= CheckVulkanBindingOnly("hierarchy", 8, black::shaders::kHierarchyCullHlsl, black::shaders::kHierarchyCullVulkanHlsl);
+    ok &= CheckVulkanBindingOnly("LOD", 7, black::shaders::kLodSelectHlsl, black::shaders::kLodSelectVulkanHlsl);
     ok &= CheckPair("hierarchy HLSL", black::shaders::kHierarchyCullHlsl,
                     shaderDir / "black_mesh_hierarchy_cull.hlsl");
     ok &= CheckPair("hierarchy GLSL", black::shaders::kHierarchyCullGlsl,

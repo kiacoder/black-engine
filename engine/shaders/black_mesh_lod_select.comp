@@ -9,16 +9,18 @@ layout(std430, set = 0, binding = 2) readonly buffer ChildRefs { HierarchyChildR
 layout(std430, set = 0, binding = 3) readonly buffer Params { vec4 params[]; };
 layout(std430, set = 0, binding = 4) buffer NextFrontier { uint nextFrontier[]; };
 layout(std430, set = 0, binding = 5) buffer SelectedClusters { uint selectedClusters[]; };
+layout(std430, set = 0, binding = 6) readonly buffer HierarchyLimits { uint hierarchyLimits[]; };
 
 const uint kOverflowBit = 0x80000000u;
 
 void poisonSelected() {
+    atomicOr(nextFrontier[0], kOverflowBit);
     atomicOr(selectedClusters[0], kOverflowBit);
 }
 
 bool tryReserveNext(uint capacity, out uint slot) {
     slot = 0u;
-    uint observed = nextFrontier[0];
+    uint observed = atomicAdd(nextFrontier[0], 0u);
     for (;;) {
         if ((observed & kOverflowBit) != 0u) return false;
         uint count = observed;
@@ -37,7 +39,7 @@ bool tryReserveNext(uint capacity, out uint slot) {
 
 bool tryReserveSelected(uint capacity, out uint slot) {
     slot = 0u;
-    uint observed = selectedClusters[0];
+    uint observed = atomicAdd(selectedClusters[0], 0u);
     for (;;) {
         if ((observed & kOverflowBit) != 0u) return false;
         uint count = observed;
@@ -56,7 +58,10 @@ bool tryReserveSelected(uint capacity, out uint slot) {
 
 void main() {
     uint activeCount = activeFrontier[0];
-    if ((activeCount & kOverflowBit) != 0u) {
+    uint activeFirst = hierarchyLimits[0], activeCapacity = hierarchyLimits[1];
+    uint nextFirst = hierarchyLimits[2], nextCapacity = hierarchyLimits[3];
+    uint childRefCount = hierarchyLimits[5], baseCount = hierarchyLimits[7];
+    if ((activeCount & kOverflowBit) != 0u || activeCount > activeCapacity) {
         poisonSelected();
         return;
     }
@@ -68,12 +73,13 @@ void main() {
     uint viewCount = floatBitsToUint(header.y);
     uint nodeCount = floatBitsToUint(header.z);
     uint selectedCapacity = floatBitsToUint(header.w);
-    if (viewCount == 0u || viewCount > 4u) {
+    if (viewCount == 0u || viewCount > 4u || nodeCount != hierarchyLimits[4] ||
+        selectedCapacity != hierarchyLimits[6] || baseCount > selectedCapacity) {
         poisonSelected();
         return;
     }
     uint nodeId = activeFrontier[slot + 1u];
-    if (nodeId >= nodeCount) {
+    if (nodeId >= nodeCount || nodeId < activeFirst || nodeId - activeFirst >= activeCapacity) {
         poisonSelected();
         return;
     }
@@ -93,25 +99,33 @@ void main() {
     bool descend = maximumPixels > header.x;
     uint firstChild = node.meta.y;
     uint childCount = node.meta.z;
-    uint nextCapacity = node.meta.w;
+    if (node.meta.w != nextCapacity || firstChild > childRefCount ||
+        childCount > childRefCount - firstChild) {
+        poisonSelected(); return;
+    }
 
     for (uint childOffset = 0u; childOffset < childCount; ++childOffset) {
         HierarchyChildRef child = childRefs[firstChild + childOffset];
-        if (child.kind > 2u) {
+        if (child.kind > 2u ||
+            (child.kind == 1u && (child.index >= nodeCount || child.index < nextFirst ||
+                                  child.index - nextFirst >= nextCapacity)) ||
+            (child.kind != 1u && (child.index >= selectedCapacity ||
+                (child.kind == 0u ? child.index >= baseCount : child.index < baseCount)))) {
             poisonSelected();
             return;
         }
 
         uint target;
         if (descend && child.kind == 1u) {
-            if (child.index >= nodeCount || !tryReserveNext(nextCapacity, target)) {
+            if (!tryReserveNext(nextCapacity, target)) {
                 poisonSelected();
                 return;
             }
             nextFrontier[target + 1u] = child.index;
         } else if ((descend && child.kind == 0u) || (!descend && child.kind == 2u)) {
-            if (child.index >= selectedCapacity || !tryReserveSelected(selectedCapacity, target))
-                return;
+            if (!tryReserveSelected(selectedCapacity, target)) {
+                poisonSelected(); return;
+            }
             selectedClusters[target + 1u] = child.index;
         }
     }

@@ -147,7 +147,8 @@ jobs:
           if ($hierarchy.Count -ne 1) { throw 'Missing unique WARP hierarchy capacity receipt' }
           $hierarchyProof = [string]$hierarchy[0].'system-out'
           if (!$hierarchyProof.Contains('verified software=1') -or
-              !$hierarchyProof.Contains('Hierarchy capacity: exact fill, saturated counter poison, guard words and fresh retry PASS')) {
+              !$hierarchyProof.Contains('Hierarchy capacity: exact fill, saturated counter poison, guard words and fresh retry PASS') -or
+              !$hierarchyProof.Contains('Atlas capacity: exact fill, saturated counter poison, guard words and fresh retry PASS')) {
             throw 'Missing explicit software hierarchy capacity and guard proof'
           }
       - name: Retain WARP software receipt

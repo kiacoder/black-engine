@@ -207,6 +207,8 @@ struct Renderer::Impl {
         rhi::BufferHandle vertices{};
         rhi::BufferHandle indices{};
         rhi::BufferHandle childRefBuffer{};
+        // One immutable exact capacity descriptor per depth, shared by instances.
+        std::vector<rhi::BufferHandle> dispatchLimits;
         // Immutable CPU mirrors are shared alongside the immutable GPU payload.
         // Per-instance atlases keep only transformed world records and mutable
         // traversal/output state.
@@ -3193,6 +3195,7 @@ void main() {
                 {3, rhi::StorageBufferAccess::ReadOnly},
                 {4, rhi::StorageBufferAccess::ReadWrite},
                 {5, rhi::StorageBufferAccess::ReadWrite},
+                {6, rhi::StorageBufferAccess::ReadOnly},
             };
             rhi::ComputePipelineDesc lodSelectDesc;
             lodSelectDesc.computeShader = lodSelectComputeShader;
@@ -5429,6 +5432,8 @@ void main() {
                 if (atlas.sharedGeometry->indices) device->Destroy(atlas.sharedGeometry->indices);
                 if (atlas.sharedGeometry->childRefBuffer)
                     device->Destroy(atlas.sharedGeometry->childRefBuffer);
+                for (rhi::BufferHandle limits : atlas.sharedGeometry->dispatchLimits)
+                    if (limits) device->Destroy(limits);
                 if (blackMeshLodSharedGeometryResidentBytes_ >=
                     atlas.sharedGeometry->immutableBytes) {
                     blackMeshLodSharedGeometryResidentBytes_ -=
@@ -6078,6 +6083,8 @@ void main() {
             hierarchy = &builtHierarchy;
         }
         const mesh::GpuLodHierarchy& h = *hierarchy;
+        if (h.nodes.size() >= 0x80000000ull || h.geometry.clusters.size() >= 0x80000000ull)
+            return Fail("Black-Mesh GPU atlas exceeds bounded reference capacity");
         const math::Mat4& world = batch.world;
         const double worldScale = WorldScaleBound(world);
         if (!std::isfinite(worldScale) || worldScale <= 0.0)
@@ -6186,9 +6193,13 @@ void main() {
             localInput.misc[2] = static_cast<float>(node.cumulativeGeometricError);
             const std::uint32_t oldParent = parentOf[oldIndex];
             localInput.meta[0] = oldParent == UINT32_MAX ? UINT32_MAX : nodeRemap[oldParent];
+            const std::uint64_t childCount = static_cast<std::uint64_t>(node.children.size()) +
+                static_cast<std::uint64_t>(node.coarseClusterIds.size());
+            if (childCount >= 0x80000000ull ||
+                static_cast<std::uint64_t>(atlas->childRefs.size()) + childCount >= 0x80000000ull)
+                return failAtlas("Black-Mesh GPU atlas child reference capacity exceeded");
             localInput.meta[1] = static_cast<std::uint32_t>(atlas->childRefs.size());
-            localInput.meta[2] = static_cast<std::uint32_t>(node.children.size() +
-                                                            node.coarseClusterIds.size());
+            localInput.meta[2] = static_cast<std::uint32_t>(childCount);
             const std::uint32_t packedDepth = nodeDepth[packed];
             localInput.meta[3] = packedDepth + 1u < levelRanges.size()
                 ? levelRanges[packedDepth + 1u].count : 0u;
@@ -6371,6 +6382,7 @@ void main() {
                 candidate->childRefCount == atlas->childRefs.size() &&
                 candidate->clusterCount == atlas->clusterCount &&
                 candidate->nodeCount == atlas->nodeCount &&
+                candidate->levelCounts == atlas->levelCounts &&
                 candidate->baseClusterCount == atlas->baseClusterCount &&
                 candidate->sourceTriangleCount == h.sourceTriangleCount &&
                 candidate->refineThresholdPixels == atlas->refineThresholdPixels;
@@ -6435,13 +6447,35 @@ void main() {
                     storageUpload))
                 return failAtlas(device->LastError());
 
+
+            try {
+                atlas->sharedGeometry->dispatchLimits.reserve(levelRanges.size());
+            } catch (const std::bad_alloc&) {
+                return failAtlas("Black-Mesh shared atlas capacity allocation failed");
+            }
+            for (std::size_t level = 0; level < levelRanges.size(); ++level) {
+                const auto& current = levelRanges[level];
+                const bool hasNext = level + 1 < levelRanges.size();
+                const std::array<std::uint32_t, 8> limits{
+                    current.first, current.count,
+                    hasNext ? levelRanges[level + 1].first : atlas->nodeCount,
+                    hasNext ? levelRanges[level + 1].count : 0u,
+                    atlas->nodeCount, static_cast<std::uint32_t>(atlas->childRefs.size()),
+                    atlas->clusterCount, atlas->baseClusterCount};
+                rhi::BufferHandle buffer{};
+                if (!createStorage(buffer, sizeof(limits), limits.data(), storageUpload))
+                    return failAtlas(device->LastError());
+                atlas->sharedGeometry->dispatchLimits.push_back(buffer);
+            }
             atlas->sharedGeometry->rasterGeometryBytes =
                 vertexDesc.sizeBytes + indexDesc.sizeBytes;
             atlas->sharedGeometry->immutableBytes =
                 atlas->sharedGeometry->rasterGeometryBytes +
                 static_cast<std::uint64_t>((std::max)(
                     1u, static_cast<std::uint32_t>(atlas->childRefs.size()))) *
-                    sizeof(GpuHierarchyChildRef);
+                    sizeof(GpuHierarchyChildRef) +
+                static_cast<std::uint64_t>(atlas->sharedGeometry->dispatchLimits.size()) *
+                    8u * sizeof(std::uint32_t);
 
             atlas->sharedGeometry->localNodeInputs = std::move(atlas->localNodeInputs);
             atlas->sharedGeometry->localClusterInputs = std::move(atlas->localClusterInputs);
@@ -10708,6 +10742,7 @@ void main() {
                         (static_cast<std::uint64_t>(nextCapacity) + 1u) * sizeof(std::uint32_t);
                     const rhi::BufferHandle activeFrontier = atlas->frontierBuffers[level];
                     const rhi::BufferHandle nextFrontier = atlas->frontierBuffers[level + 1];
+                    const rhi::BufferHandle limits = atlas->sharedGeometry->dispatchLimits[level];
                     if (indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer) {
                         const rhi::DispatchIndirectArgs dispatchArgsSize{1u, 1u, 1u};
                         if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
@@ -10723,7 +10758,8 @@ void main() {
                             return Fail(device->LastError());
                     }
                     if (!device->TransitionBuffer(commandList, activeFrontier, rhi::BufferState::StorageRead) ||
-                        !device->TransitionBuffer(commandList, nextFrontier, rhi::BufferState::StorageWrite) ||
+                        !device->TransitionBuffer(commandList, nextFrontier, rhi::BufferState::StorageReadWrite) ||
+                        !device->TransitionBuffer(commandList, limits, rhi::BufferState::StorageRead) ||
                         !device->TransitionBuffer(commandList, atlas->selectedClustersBuffer,
                                                   rhi::BufferState::StorageReadWrite) ||
                         !device->BindComputePipeline(commandList, lodSelectComputePipeline) ||
@@ -10734,6 +10770,7 @@ void main() {
                         !device->BindStorageBuffer(commandList, 4, nextFrontier, 0, nextBytes) ||
                         !device->BindStorageBuffer(commandList, 5, atlas->selectedClustersBuffer, 0,
                                                    selectedBytes) ||
+                        !device->BindStorageBuffer(commandList, 6, limits, 0, 8u * sizeof(std::uint32_t)) ||
                         !(indirectDispatchEnabled && dispatchArgsComputePipeline && atlas->dispatchArgsBuffer
                             ? device->DispatchIndirect(commandList, atlas->dispatchArgsBuffer, 0)
                             : device->Dispatch(commandList, (levelCapacity + 63u) / 64u, 1, 1)))
