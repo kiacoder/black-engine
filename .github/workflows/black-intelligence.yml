@@ -31,6 +31,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = if ($IsWindows) { 'build/Release/scene_tests.exe' } else { 'build/scene_tests' }
           "off SHA256=$((Get-FileHash $exe).Hash) bytes=$((Get-Item $exe).Length)"
+          $samples = @()
+          for ($i=0; $i -lt 2; $i++) {
+            & $exe | Out-Null
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          for ($i=0; $i -lt 16; $i++) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            & $exe | Out-Null
+            $watch.Stop()
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $samples += [Math]::Round($watch.Elapsed.TotalMilliseconds,4)
+          }
+          $sorted = @($samples | Sort-Object)
+          [pscustomobject]@{mode='off'; sample_count=$samples.Count; p50_ms=($sorted[7]+$sorted[8])/2; p95_ms=$sorted[15]; samples_ms=$samples} | ConvertTo-Json -Compress
       - name: Enabled offline contract and ordinary consumer
         shell: pwsh
         run: |
@@ -42,6 +56,20 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = if ($IsWindows) { 'build/Release/scene_tests.exe' } else { 'build/scene_tests' }
           "on SHA256=$((Get-FileHash $exe).Hash) bytes=$((Get-Item $exe).Length)"
+          $samples = @()
+          for ($i=0; $i -lt 2; $i++) {
+            & $exe | Out-Null
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          for ($i=0; $i -lt 16; $i++) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            & $exe | Out-Null
+            $watch.Stop()
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $samples += [Math]::Round($watch.Elapsed.TotalMilliseconds,4)
+          }
+          $sorted = @($samples | Sort-Object)
+          [pscustomobject]@{mode='on'; sample_count=$samples.Count; p50_ms=($sorted[7]+$sorted[8])/2; p95_ms=$sorted[15]; samples_ms=$samples} | ConvertTo-Json -Compress
           $snapshot = if ($IsWindows) { 'build/Release/black_intelligence_snapshot.exe' } else { 'build/black_intelligence_snapshot' }
           python tests/black_intelligence_mcp_tests.py $snapshot
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
