@@ -29,8 +29,49 @@ bool SameProposal(const ProposalV1& a,const ProposalV1& b) noexcept {
         a.sceneRevision==b.sceneRevision&&a.target==b.target&&
         a.before.values==b.before.values&&a.after.values==b.after.values&&
         a.kind==b.kind&&a.primitive==b.primitive&&a.color==b.color&&
-        a.sunBefore==b.sunBefore&&a.sunAfter==b.sunAfter;
+        a.sunBefore==b.sunBefore&&a.sunAfter==b.sunAfter&&
+        a.materialBefore==b.materialBefore&&a.materialAfter==b.materialAfter&&a.echoBefore==b.echoBefore&&
+        a.echoGain==b.echoGain&&a.echoMuted==b.echoMuted&&a.echoTransitionMilliseconds==b.echoTransitionMilliseconds;
 }
+}
+namespace {
+MaterialFactorsV1 Factors(const MeshData& m)noexcept{
+    if(m.material)return {true,m.material->metallicFactor,m.material->roughnessFactor,m.material->baseColorFactor};
+    return {false,m.pbrMetallic,m.pbrRoughness,{1.f,1.f,1.f,1.f}};
+}
+bool ValidFactors(const MaterialFactorsV1& f)noexcept{
+    for(float c:f.baseColorFactor)if(!std::isfinite(c)||c<0.f||c>1.f)return false;
+    return std::isfinite(f.metallic)&&f.metallic>=0.f&&f.metallic<=1.f&&
+        std::isfinite(f.roughness)&&f.roughness>=(f.authored?0.f:.045f)&&f.roughness<=1.f&&
+        (f.authored||f.baseColorFactor==std::array<float,4>{1.f,1.f,1.f,1.f});
+}
+bool MaterialEditable(const Scene& scene,EntityHandle target,const MeshData& m)noexcept{
+    // No owner replacement of streamed/skinned or special shader geometry.
+    if(scene.IsBlackMeshLodEnabled(target)||!m.jointIndices.empty()||!m.jointIndices1.empty())return false;
+    std::size_t left=kMaxMaterialCopyBytesV1;
+    const auto count=[&](const auto& v){
+        if(v.size()>left/sizeof(v[0]))return false;
+        left-=v.size()*sizeof(v[0]);return true;
+    };
+    if(!count(m.vertices)||!count(m.indices)||!count(m.normals)||!count(m.tangents)||
+       !count(m.texcoords0)||!count(m.triangleMaterialIds))return false;
+    if(m.material){
+        const auto& a=*m.material;
+        if(a.nativeThinGlassV1||a.nativePackedTerrainDetailV1||a.nativePackedTerrainNormalV1||
+           a.nativePackedTerrainPortableFilterV1||a.nativePackedTerrainAdaptiveFilterV1||
+           !count(a.baseColor.rgba)||!count(a.metallicRoughness.rgba)||!count(a.normalMap.rgba)||!count(a.emissive.rgba))
+            return false;
+    }
+    return true;
+}
+bool EchoReady(const echo::MixerV1& m)noexcept{
+    return m.SampleRate()>=echo::kMinSampleRateV1&&m.SampleRate()<=echo::kMaxSampleRateV1&&
+        m.Capacity()>0&&m.Capacity()<=echo::kMaxVoicesV1;
+}
+EchoControlStateV1 EchoState(const echo::MixerV1& mixer,std::uint64_t binding,std::uint64_t revision)noexcept{
+    return {binding,revision,mixer.SampleRate(),mixer.Capacity(),mixer.TargetOutputGain(),mixer.OutputMuted()};
+}
+bool EchoKind(MutationKindV1 k)noexcept{return k==MutationKindV1::setEchoGain||k==MutationKindV1::setEchoMute;}
 }
 bool SessionV1::OnOwner()const noexcept{return std::this_thread::get_id()==owner_;}
 ErrorV1 SessionV1::Open(const Scene& scene,GrantsV1 grants,std::uint64_t& session)noexcept{
@@ -43,20 +84,20 @@ ErrorV1 SessionV1::Open(const Scene& scene,GrantsV1 grants,std::uint64_t& sessio
 }
 ErrorV1 SessionV1::Revoke()noexcept{
     if(!OnOwner())return ErrorV1::wrongThread;
-    session_=sceneIdentity_=lastSequence_=0;grants_={};pending_={};rendererMetrics_.reset();echoMetrics_.reset();return ErrorV1::ok;
+    session_=sceneIdentity_=lastSequence_=0;grants_={};pending_={};rendererMetrics_.reset();echoMetrics_.reset();echoControl_.reset();echoControlMixer_=nullptr;echoControlSceneRevision_=lastEchoBinding_=lastEchoRevision_=0;return ErrorV1::ok;
 }
 ErrorV1 SessionV1::Capabilities(CapabilitiesV1& output)const noexcept{
     if(!OnOwner())return ErrorV1::wrongThread;
     CapabilitiesV1 next;
-    constexpr auto read=Bit(CapabilityV1::sceneRead)|Bit(CapabilityV1::sceneDiagnostics)|Bit(CapabilityV1::lightingRead);
-    constexpr auto mutate=Bit(CapabilityV1::transformProposal)|Bit(CapabilityV1::primitiveCreationProposal)|Bit(CapabilityV1::sunProposal);
-    next.supported=read|mutate|Bit(CapabilityV1::rendererDiagnostics)|Bit(CapabilityV1::echoDiagnostics);
+    constexpr auto read=Bit(CapabilityV1::sceneRead)|Bit(CapabilityV1::sceneDiagnostics)|Bit(CapabilityV1::lightingRead)|Bit(CapabilityV1::materialRead);
+    constexpr auto mutate=Bit(CapabilityV1::transformProposal)|Bit(CapabilityV1::primitiveCreationProposal)|Bit(CapabilityV1::sunProposal)|Bit(CapabilityV1::materialProposal);
+    next.supported=read|mutate|Bit(CapabilityV1::rendererDiagnostics)|Bit(CapabilityV1::echoDiagnostics)|Bit(CapabilityV1::echoControlProposal);
     if(session_&&grants_.read){
         next.granted|=read;
         if(rendererMetrics_)next.granted|=Bit(CapabilityV1::rendererDiagnostics);
         if(echoMetrics_)next.granted|=Bit(CapabilityV1::echoDiagnostics);
     }
-    if(session_&&grants_.mutate)next.granted|=mutate;
+    if(session_&&grants_.mutate){next.granted|=mutate;if(echoControl_)next.granted|=Bit(CapabilityV1::echoControlProposal);}
     output=next;return ErrorV1::ok;
 }
 ErrorV1 SessionV1::CheckOwnerScene(const Scene& scene)const noexcept{
@@ -206,11 +247,60 @@ ErrorV1 SessionV1::ProposeSun(const RequestV1& r,const Scene& scene,
     next.sunBefore=scene.LightingV1().sun;next.sunAfter=req.sun;
     return Enqueue(next,out);
 }
+ErrorV1 SessionV1::ReadMaterial(const RequestV1& r,const Scene& scene,EntityHandle target,MaterialRecordV1& out)noexcept{
+    auto err=Admit(r,scene,false);if(err!=ErrorV1::ok)return err;
+    const auto mesh=scene.GetMesh(target);if(!mesh)return ErrorV1::invalidTarget;
+    out={target,Factors(*mesh),MaterialEditable(scene,target,*mesh)};return ErrorV1::ok;
+}
+ErrorV1 SessionV1::ProposeMaterial(const RequestV1& r,const Scene& scene,const MaterialRequestV1& req,ProposalTicketV1& out)noexcept{
+    auto err=Admit(r,scene,true);if(err!=ErrorV1::ok)return err;
+    if(req.sceneIdentity!=sceneIdentity_||req.sceneRevision!=scene.Revision())return ErrorV1::stale;
+    const auto mesh=scene.GetMesh(req.target);if(!mesh)return ErrorV1::invalidTarget;
+    if(!MaterialEditable(scene,req.target,*mesh))return ErrorV1::unsupported;
+    const auto current=Factors(*mesh);
+    if(current.authored!=req.factors.authored||!ValidFactors(req.factors))return ErrorV1::invalidArgument;
+    ProposalV1 next;next.session=session_;next.id=r.sequence;next.sceneIdentity=sceneIdentity_;
+    next.sceneRevision=req.sceneRevision;next.kind=MutationKindV1::setMaterial;next.target=req.target;
+    next.materialBefore=current;next.materialAfter=req.factors;
+    return Enqueue(next,out);
+}
+ErrorV1 SessionV1::PublishEchoControl(const Scene& scene,const echo::MixerV1& mixer,
+                                      std::uint64_t binding,std::uint64_t revision)noexcept{
+    auto err=CheckOwnerScene(scene);if(err!=ErrorV1::ok)return err;
+    if(!grants_.mutate)return ErrorV1::denied;
+    if(!binding||!revision||!EchoReady(mixer))return ErrorV1::invalidArgument;
+    // Monotonic binding IDs replace old instances; revisions must advance
+    // even after dispatch invalidates the published observation.
+    if(binding<lastEchoBinding_||(binding==lastEchoBinding_&&revision<=lastEchoRevision_))return ErrorV1::stale;
+    echoControl_=EchoState(mixer,binding,revision);echoControlMixer_=&mixer;echoControlSceneRevision_=scene.Revision();
+    lastEchoBinding_=binding;lastEchoRevision_=revision;
+    for(auto& p:pending_)if(p.used&&EchoKind(p.proposal.kind)&&p.proposal.echoBefore!=*echoControl_)p={};
+    return ErrorV1::ok;
+}
+ErrorV1 SessionV1::ProposeEchoControl(const RequestV1& r,const Scene& scene,
+                                      const EchoControlRequestV1& req,ProposalTicketV1& out)noexcept{
+    auto err=Admit(r,scene,true);if(err!=ErrorV1::ok)return err;
+    if(!echoControl_)return ErrorV1::unsupported;
+    if(req.sceneIdentity!=sceneIdentity_||req.sceneRevision!=scene.Revision()||
+       echoControlSceneRevision_!=req.sceneRevision||req.binding!=echoControl_->binding||
+       req.audioRevision!=echoControl_->revision)return ErrorV1::stale;
+    if(!EchoKind(req.kind))return ErrorV1::unsupported;
+    if(req.transitionMilliseconds>echo::kMaxTransitionMillisecondsV1||
+       (req.kind==MutationKindV1::setEchoGain&&!echo::IsValidOutputGainParamsV1({req.gain,req.transitionMilliseconds})))
+        return ErrorV1::invalidArgument;
+    ProposalV1 next;next.session=session_;next.id=r.sequence;next.sceneIdentity=sceneIdentity_;
+    next.sceneRevision=req.sceneRevision;next.kind=req.kind;next.echoBefore=*echoControl_;
+    next.echoGain=req.kind==MutationKindV1::setEchoGain?req.gain:echoControl_->targetGain;
+    next.echoMuted=req.kind==MutationKindV1::setEchoMute?req.muted:echoControl_->muted;
+    next.echoTransitionMilliseconds=req.transitionMilliseconds;return Enqueue(next,out);
+}
 ErrorV1 SessionV1::InspectProposal(const Scene& scene,ProposalTicketV1 ticket,ProposalV1& out)noexcept{
     auto err=CheckOwnerScene(scene);if(err!=ErrorV1::ok)return err;
     if(!grants_.mutate)return ErrorV1::denied;
     auto* p=Find(ticket.session,ticket.id);if(!p)return ErrorV1::noPending;
     if(scene.Revision()!=p->proposal.sceneRevision){*p={};return ErrorV1::stale;}
+    if(EchoKind(p->proposal.kind)&&(!echoControl_||*echoControl_!=p->proposal.echoBefore||
+                                  echoControlSceneRevision_!=scene.Revision())){*p={};return ErrorV1::stale;}
     out=p->proposal;return ErrorV1::ok;
 }
 ErrorV1 SessionV1::Approve(const Scene& scene,const ProposalV1& proposal)noexcept{
@@ -219,7 +309,10 @@ ErrorV1 SessionV1::Approve(const Scene& scene,const ProposalV1& proposal)noexcep
     auto* p=Find(proposal.session,proposal.id);if(!p)return ErrorV1::noPending;
     if(!SameProposal(p->proposal,proposal))return ErrorV1::invalidArgument;
     if(scene.Revision()!=p->proposal.sceneRevision){*p={};return ErrorV1::stale;}
-    if(p->proposal.kind==MutationKindV1::transform&&!scene.IsAlive(p->proposal.target)){*p={};return ErrorV1::invalidTarget;}
+    if((p->proposal.kind==MutationKindV1::transform||p->proposal.kind==MutationKindV1::setMaterial)&&
+       !scene.IsAlive(p->proposal.target)){*p={};return ErrorV1::invalidTarget;}
+    if(EchoKind(p->proposal.kind)&&(!echoControl_||*echoControl_!=p->proposal.echoBefore||
+                                  echoControlSceneRevision_!=scene.Revision())){*p={};return ErrorV1::stale;}
     if(p->approved)return ErrorV1::replay;
     p->approved=true;return ErrorV1::ok;
 }
@@ -232,6 +325,7 @@ ErrorV1 SessionV1::Dispatch(Scene& scene,std::uint64_t session,std::uint64_t id,
     auto* p=Find(session,id);if(!p)return ErrorV1::noPending;
     if(scene.Revision()!=p->proposal.sceneRevision){*p={};return ErrorV1::stale;}
     if(!p->approved)return ErrorV1::notApproved;
+    if(EchoKind(p->proposal.kind))return ErrorV1::unsupported; // only host mixer dispatch
     const auto command=p->proposal;*p={}; // approval is one-shot even on failure
     try{
         EntityHandle entity{};
@@ -259,9 +353,49 @@ ErrorV1 SessionV1::Dispatch(Scene& scene,std::uint64_t session,std::uint64_t id,
             if(!scene.SetLightingV1(lighting))return ErrorV1::invalidArgument;
             break;
         }
+        case MutationKindV1::setMaterial:{
+            const auto source=scene.GetMesh(command.target);math::Mat4 world;
+            if(!source||!scene.GetTransform(command.target,world))return ErrorV1::invalidTarget;
+            if(!MaterialEditable(scene,command.target,*source)||Factors(*source)!=command.materialBefore)
+                return ErrorV1::stale;
+            auto replacement=std::make_shared<MeshData>(*source);
+            const auto& f=command.materialAfter;
+            if(f.authored){
+                auto material=std::make_shared<horizon::MaterialAssetV1>(*source->material);
+                material->metallicFactor=f.metallic;material->roughnessFactor=f.roughness;
+                material->baseColorFactor=f.baseColorFactor;
+                if(!horizon::ValidateMaterialAssetV1(*material))return ErrorV1::invalidArgument;
+                replacement->material=std::move(material);
+            }else{
+                replacement->pbrMetallic=f.metallic;replacement->pbrRoughness=f.roughness;
+            }
+            MeshInstance instance{replacement};instance.world=world;
+            if(!scene.Update(command.target,std::move(instance)))return ErrorV1::invalidArgument;
+            entity=command.target;break;
+        }
         default:return ErrorV1::unsupported;
         }
         out={command.kind,entity,scene.Revision()};return ErrorV1::ok;
     }catch(const std::bad_alloc&){return ErrorV1::resourceFailure;}
+}
+ErrorV1 SessionV1::DispatchEcho(const Scene& scene,echo::MixerV1& mixer,std::uint64_t binding,
+    std::uint64_t revision,std::uint64_t session,std::uint64_t id,MutationResultV1& out)noexcept{
+    auto err=CheckOwnerScene(scene);if(err!=ErrorV1::ok)return err;
+    if(!grants_.mutate)return ErrorV1::denied;
+    auto* p=Find(session,id);if(!p)return ErrorV1::noPending;
+    if(!EchoKind(p->proposal.kind))return ErrorV1::unsupported;
+    if(!echoControl_||p->proposal.sceneRevision!=scene.Revision()||echoControlSceneRevision_!=scene.Revision()||
+       *echoControl_!=p->proposal.echoBefore||echoControlMixer_!=&mixer||!EchoReady(mixer)||
+       EchoState(mixer,binding,revision)!=p->proposal.echoBefore){
+        *p={};return ErrorV1::stale;
+    }
+    if(!p->approved)return ErrorV1::notApproved;
+    const auto command=p->proposal;*p={};echoControl_.reset();echoControlMixer_=nullptr;echoMetrics_.reset();
+    for(auto& queued:pending_)if(queued.used&&EchoKind(queued.proposal.kind))queued={};
+    const bool applied=command.kind==MutationKindV1::setEchoGain?
+        mixer.SetOutputGain({command.echoGain,command.echoTransitionMilliseconds}):
+        mixer.SetOutputMuted(command.echoMuted,command.echoTransitionMilliseconds);
+    if(!applied)return ErrorV1::invalidArgument;
+    out={command.kind,{},scene.Revision()};return ErrorV1::ok;
 }
 } // namespace black::intelligence

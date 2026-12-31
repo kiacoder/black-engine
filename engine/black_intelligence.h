@@ -12,6 +12,7 @@ namespace black::intelligence {
 inline constexpr std::uint32_t kProtocolV1=1;
 inline constexpr std::size_t kMaxSceneRecordsV1=64;
 inline constexpr std::size_t kMaxPendingV1=16;
+inline constexpr std::size_t kMaxMaterialCopyBytesV1=8u*1024u*1024u;
 
 enum class ErrorV1 : std::uint8_t {
     ok, disabled, wrongThread, wrongSession, unsupportedVersion, replay,
@@ -20,7 +21,8 @@ enum class ErrorV1 : std::uint8_t {
 };
 enum class CapabilityV1 : std::uint32_t {
     sceneRead=1u, sceneDiagnostics=2u, transformProposal=4u,
-    primitiveCreationProposal=8u, sunProposal=16u, lightingRead=32u, rendererDiagnostics=64u, echoDiagnostics=128u
+    primitiveCreationProposal=8u, sunProposal=16u, lightingRead=32u, rendererDiagnostics=64u, echoDiagnostics=128u,
+    materialRead=256u, materialProposal=512u, echoControlProposal=1024u
 };
 struct CapabilitiesV1 {
     std::uint32_t protocol=kProtocolV1;
@@ -84,7 +86,7 @@ struct TransformRequestV1 {
     EntityHandle target{};
     math::Mat4 world{};
 };
-enum class MutationKindV1 : std::uint8_t {transform,createPrimitive,setSun};
+enum class MutationKindV1 : std::uint8_t {transform,createPrimitive,setSun,setMaterial,setEchoGain,setEchoMute};
 enum class PrimitiveV1 : std::uint8_t {triangle,cube};
 struct CreatePrimitiveRequestV1 {
     std::uint64_t sceneIdentity=0,sceneRevision=0;
@@ -95,6 +97,34 @@ struct CreatePrimitiveRequestV1 {
 struct SunRequestV1 {
     std::uint64_t sceneIdentity=0,sceneRevision=0;
     horizon::SunLightV1 sun{};
+};
+struct MaterialFactorsV1 {
+    bool authored=false;
+    float metallic=0.f,roughness=.78f;
+    std::array<float,4> baseColorFactor{1.f,1.f,1.f,1.f};
+    friend bool operator==(const MaterialFactorsV1&,const MaterialFactorsV1&)=default;
+};
+struct MaterialRecordV1 { EntityHandle entity{}; MaterialFactorsV1 factors{}; bool editable=false; };
+struct MaterialRequestV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0;
+    EntityHandle target{};
+    MaterialFactorsV1 factors{};
+};
+// Host-provided audio binding identity/revision are correlation values, not
+// credentials. Host must advance revision on replacement or any control edit.
+struct EchoControlStateV1 {
+    std::uint64_t binding=0,revision=0;
+    std::uint32_t sampleRate=0,capacity=0;
+    float targetGain=1.f;
+    bool muted=false;
+    friend bool operator==(const EchoControlStateV1&,const EchoControlStateV1&)=default;
+};
+struct EchoControlRequestV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0,binding=0,audioRevision=0;
+    MutationKindV1 kind=MutationKindV1::setEchoGain;
+    float gain=1.f;
+    bool muted=false;
+    std::uint32_t transitionMilliseconds=0;
 };
 struct MutationResultV1 {
     MutationKindV1 kind=MutationKindV1::transform;
@@ -110,6 +140,11 @@ struct ProposalV1 {
     PrimitiveV1 primitive=PrimitiveV1::triangle;
     std::array<float,3> color{1.f,1.f,1.f};
     horizon::SunLightV1 sunBefore{},sunAfter{};
+    MaterialFactorsV1 materialBefore{},materialAfter{};
+    EchoControlStateV1 echoBefore{};
+    float echoGain=1.f;
+    bool echoMuted=false;
+    std::uint32_t echoTransitionMilliseconds=0;
 };
 
 // Construct, open, query, propose, approve, dispatch and revoke on one host
@@ -136,12 +171,19 @@ public:
     ErrorV1 ProposeTransform(const RequestV1&,const Scene&,const TransformRequestV1&,ProposalTicketV1&) noexcept;
     ErrorV1 ProposeCreatePrimitive(const RequestV1&,const Scene&,const CreatePrimitiveRequestV1&,ProposalTicketV1&) noexcept;
     ErrorV1 ProposeSun(const RequestV1&,const Scene&,const SunRequestV1&,ProposalTicketV1&) noexcept;
+    ErrorV1 ReadMaterial(const RequestV1&,const Scene&,EntityHandle,MaterialRecordV1&) noexcept;
+    ErrorV1 ProposeMaterial(const RequestV1&,const Scene&,const MaterialRequestV1&,ProposalTicketV1&) noexcept;
+    // Host-only mixer registration/dispatch, on its owner thread between renders.
+    ErrorV1 PublishEchoControl(const Scene&,const echo::MixerV1&,std::uint64_t binding,std::uint64_t revision) noexcept;
+    ErrorV1 ProposeEchoControl(const RequestV1&,const Scene&,const EchoControlRequestV1&,ProposalTicketV1&) noexcept;
     // Host-only calls: a provider may propose but must not be given these
     // methods by an adapter. Approval binds to the exact immutable proposal.
     ErrorV1 InspectProposal(const Scene&,ProposalTicketV1,ProposalV1&) noexcept;
     ErrorV1 Approve(const Scene&,const ProposalV1&) noexcept;
     ErrorV1 Dispatch(Scene&,std::uint64_t session,std::uint64_t proposalId) noexcept;
     ErrorV1 Dispatch(Scene&,std::uint64_t session,std::uint64_t proposalId,MutationResultV1&) noexcept;
+    ErrorV1 DispatchEcho(const Scene&,echo::MixerV1&,std::uint64_t binding,std::uint64_t revision,
+                         std::uint64_t session,std::uint64_t proposalId,MutationResultV1&) noexcept;
 private:
     struct Pending {ProposalV1 proposal{}; bool used=false,approved=false;};
     const std::thread::id owner_=std::this_thread::get_id();
@@ -150,6 +192,12 @@ private:
     std::array<Pending,kMaxPendingV1> pending_{};
     std::optional<RendererMetricsV1> rendererMetrics_;
     std::optional<EchoMetricsV1> echoMetrics_;
+    std::optional<EchoControlStateV1> echoControl_;
+    // Identity comparison only; never dereferenced or exposed to a provider.
+    // The trusted host must revoke/republish before destroying/replacing it.
+    const echo::MixerV1* echoControlMixer_=nullptr;
+    std::uint64_t echoControlSceneRevision_=0;
+    std::uint64_t lastEchoBinding_=0,lastEchoRevision_=0;
     bool OnOwner() const noexcept;
     ErrorV1 CheckOwnerScene(const Scene&) const noexcept;
     ErrorV1 Admit(const RequestV1&,const Scene&,bool mutation) noexcept;

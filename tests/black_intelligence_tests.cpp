@@ -17,12 +17,12 @@ int main(){
     check(bool(actor)&&scene.Size()==71,"disposable scene");
     SessionV1 session;
     CapabilitiesV1 caps;std::uint64_t id=0;ScenePageV1 page;
-    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==0&&caps.supported==255,"disabled capability discovery");
+    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==0&&caps.supported==2047,"disabled capability discovery");
     check(session.ReadScene({},scene,{},1,page)==ErrorV1::disabled,"disabled read");
     check(session.Open(scene,{},id)==ErrorV1::denied&&id==0,"no grant");
     check(session.Open(scene,{true,false},id)==ErrorV1::ok&&id,"explicit read session");
     std::uint64_t seq=0;auto request=[&]{return RequestV1{kProtocolV1,id,++seq};};
-    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==35,"separate grants");
+    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==291,"separate grants");
     check(session.ReadScene(request(),scene,{},65,page)==ErrorV1::invalidArgument,"bounded oversized page refusal");
     check(session.ReadScene(request(),scene,{},64,page)==ErrorV1::ok&&page.count==64&&page.more&&page.records[0].entity==actor,"bounded detached first page");
     const auto first=page;check(session.ReadScene(request(),scene,page.cursor,64,page)==ErrorV1::ok&&page.count==7&&!page.more,"exact continuation");
@@ -148,11 +148,91 @@ int main(){
     check(mixer.Prepare(48000,8)&&session.PublishEchoDiagnostics(scene,mixer)==ErrorV1::ok&&
           session.ReadEchoDiagnostics(request(),scene,audio)==ErrorV1::ok&&audio.sampleRate==48000&&audio.capacity==8&&audio.activeVoices==0,
           "actual prepared Black Echo mixer metrics");
-    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==255,"published diagnostic capability grants");
+    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==1023,"published diagnostic capability grants");
     scene.UpdateTransform(actor,math::Identity());
     check(session.ReadRendererDiagnostics(request(),scene,metrics)==ErrorV1::stale&&
           session.ReadEchoDiagnostics(request(),scene,audio)==ErrorV1::stale,"diagnostics revision binding");
     check(session.Revoke()==ErrorV1::ok&&session.Capabilities(caps)==ErrorV1::ok&&caps.granted==0,"diagnostics revoked");
+    check(session.Open(scene,{true,true},id)==ErrorV1::ok,"open material and Echo controls");seq=0;
+    MaterialRecordV1 record;
+    check(session.ReadMaterial(request(),scene,actor,record)==ErrorV1::ok&&record.editable&&!record.factors.authored,"actual scalar material query");
+    const auto shared=scene.GetMesh(actor);auto sibling=scene.Add(MeshInstance{shared});
+    rev=scene.Revision();
+    MaterialRequestV1 material{scene.IdentityV1(),rev,actor,record.factors};
+    material.factors.metallic=.65f;material.factors.roughness=.3f;
+    check(session.ProposeMaterial(request(),scene,material,ticket)==ErrorV1::ok&&scene.Revision()==rev,"material proposal no mutation");
+    check(session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&proposal.kind==MutationKindV1::setMaterial,"inspect material");
+    altered=proposal;altered.materialAfter.metallic=.9f;
+    check(session.Approve(scene,altered)==ErrorV1::invalidArgument&&session.Dispatch(scene,id,ticket.id,mutation)==ErrorV1::notApproved,"unauthorized material edit refused");
+    check(session.Approve(scene,proposal)==ErrorV1::ok&&session.Dispatch(scene,id,ticket.id,mutation)==ErrorV1::ok,"approved material copy applied");
+    const auto edited=scene.GetMesh(actor);
+    check(edited&&edited!=shared&&scene.GetMesh(sibling)==shared&&shared->pbrMetallic!=edited->pbrMetallic&&
+          edited->pbrMetallic==.65f&&edited->pbrRoughness==.3f&&edited->indices==shared->indices&&
+          edited->vertices.size()==shared->vertices.size(),"copy-on-write leaves shared owner and geometry untouched");
+    material.sceneRevision=scene.Revision();material.factors.roughness=0;
+    check(session.ProposeMaterial(request(),scene,material,ticket)==ErrorV1::invalidArgument,"scalar roughness refused");
+    auto authored=std::make_shared<MeshData>(*shared);auto texture=std::make_shared<horizon::MaterialAssetV1>();
+    texture->baseColor.width=1;texture->baseColor.height=1;texture->baseColor.rgba={255,128,0,255};authored->material=texture;
+    auto textured=scene.Add(MeshInstance{authored});auto texturedSibling=scene.Add(MeshInstance{authored});
+    check(bool(textured)&&bool(texturedSibling),"authored material fixture");
+    check(session.ReadMaterial(request(),scene,textured,record)==ErrorV1::ok&&record.editable&&record.factors.authored,"authored factors query");
+    material={scene.IdentityV1(),scene.Revision(),textured,record.factors};material.factors.baseColorFactor={.5f,.75f,1.f,1.f};
+    check(session.ProposeMaterial(request(),scene,material,ticket)==ErrorV1::ok&&session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&
+          session.Approve(scene,proposal)==ErrorV1::ok&&session.Dispatch(scene,id,ticket.id,mutation)==ErrorV1::ok,"approved authored color");
+    const auto texturedEdit=scene.GetMesh(textured);
+    check(texturedEdit->material!=texture&&texturedEdit->material->baseColorFactor==material.factors.baseColorFactor&&
+          texturedEdit->material->baseColor.rgba==texture->baseColor.rgba&&scene.GetMesh(texturedSibling)==authored,"texture bytes and sibling owner preserved");
+    check(scene.SetBlackMeshLodEnabled(textured,true),"LOD fixture enabled");
+    material.sceneRevision=scene.Revision();
+    check(session.ProposeMaterial(request(),scene,material,ticket)==ErrorV1::unsupported,"LOD owner replacement refused");
+    auto largeMesh=std::make_shared<MeshData>(*authored);auto largeMaterial=std::make_shared<horizon::MaterialAssetV1>(*texture);
+    largeMaterial->baseColor.width=2048;largeMaterial->baseColor.height=1025;
+    largeMaterial->baseColor.rgba.assign(std::size_t(2048)*1025*4,255);largeMesh->material=largeMaterial;
+    const auto large=scene.Add(MeshInstance{largeMesh});
+    check(bool(large)&&session.ReadMaterial(request(),scene,large,record)==ErrorV1::ok&&!record.editable,"over-budget material not editable");
+    material={scene.IdentityV1(),scene.Revision(),large,record.factors};
+    check(session.ProposeMaterial(request(),scene,material,ticket)==ErrorV1::unsupported,"over-budget material copy refused");
+    rev=scene.Revision();
+    EchoControlRequestV1 echoReq{scene.IdentityV1(),rev,1,1,MutationKindV1::setEchoGain,.5f,false,0};
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::unsupported,"mixer not implicitly granted");
+    check(session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::ok,"host binds prepared mixer");
+    check(session.Capabilities(caps)==ErrorV1::ok&&(caps.granted&static_cast<std::uint32_t>(CapabilityV1::echoControlProposal)),"explicit mixer capability");
+    echoReq.gain=2.f;
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::invalidArgument,"invalid gain refused");
+    echoReq.gain=.5f;
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::ok&&mixer.TargetOutputGain()==1.f,"Echo gain proposal detached");
+    check(session.DispatchEcho(scene,mixer,1,1,id,ticket.id,mutation)==ErrorV1::notApproved,"unapproved audio action refused");
+    check(session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok,"host inspects audio");
+    altered=proposal;altered.echoGain=.75f;
+    check(session.Approve(scene,altered)==ErrorV1::invalidArgument,"altered audio approval refused");
+    check(session.Approve(scene,proposal)==ErrorV1::ok&&session.Dispatch(scene,id,ticket.id,mutation)==ErrorV1::unsupported,"scene dispatcher cannot execute mixer control");
+    {
+        echo::MixerV1 decoy;check(decoy.Prepare(48000,8),"identical second mixer prepared");
+        check(session.DispatchEcho(scene,decoy,1,1,id,ticket.id,mutation)==ErrorV1::stale&&
+              decoy.TargetOutputGain()==1.f&&mixer.TargetOutputGain()==1.f,"wrong mixer instance cannot consume approval as a mutation");
+    }
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::ok&&
+          session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,
+          "wrong-instance rejection leaves proper binding reusable");
+    check(session.DispatchEcho(scene,mixer,1,1,id,ticket.id,mutation)==ErrorV1::ok&&mixer.TargetOutputGain()==.5f&&scene.Revision()==rev,"approved gain on actual mixer");
+    check(session.DispatchEcho(scene,mixer,1,1,id,ticket.id,mutation)==ErrorV1::noPending&&
+          session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::stale,"audio ticket and old binding revision rejected");
+    check(session.PublishEchoControl(scene,mixer,1,2)==ErrorV1::ok,"fresh mixer revision");
+    echoReq.audioRevision=2;echoReq.kind=MutationKindV1::setEchoMute;echoReq.muted=true;
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::ok&&
+          session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,"mute approved");
+    std::array<float,32> samples; samples.fill(.25f);
+    echo::VoiceHandleV1 voice;
+    check(mixer.Start({samples,48000,echo::PcmChannelsV1::Mono},{},voice),"actual mixer voice");
+    check(session.DispatchEcho(scene,mixer,1,2,id,ticket.id,mutation)==ErrorV1::ok&&mixer.OutputMuted(),"approved mute on actual mixer");
+    std::array<float,8> pcm;pcm.fill(1.f);
+    check(mixer.Render(pcm)&&std::all_of(pcm.begin(),pcm.end(),[](float v){return v==0.f;}),"muted PCM exact silence");
+    check(session.PublishEchoControl(scene,mixer,1,3)==ErrorV1::ok,"new audio observation");
+    echoReq.audioRevision=3;echoReq.muted=false;
+    check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::ok&&
+          session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,"unmute approval");
+    check(mixer.SetOutputGain({.25f,0})&&session.DispatchEcho(scene,mixer,1,3,id,ticket.id,mutation)==ErrorV1::stale&&mixer.OutputMuted(),"external audio edit invalidates approval");
+    check(session.Revoke()==ErrorV1::ok,"end stage-three session");
     std::cout<<"Black Intelligence offline contract "<<checks-failed<<"/"<<checks<<" checks; owner-thread approved mutation, revoked pending and detached reads\n";
     return failed?1:0;
 }
