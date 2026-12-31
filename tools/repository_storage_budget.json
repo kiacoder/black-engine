@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "1f9153254b305a444faae30af4f982477a1aa2b6",
-      "bytes": 845052,
-      "reason": "Reviewed two atomic draw-count state transitions for Vulkan read/write visibility; no unrelated renderer changes. Storage caps unchanged."
+      "oid": "f5db307e7b7a1b90ac8905bfc1d54cf14e403db6",
+      "bytes": 846231,
+      "reason": "Reviewed scoped static streaming source replacement ownership admission and allocation recovery; all three explicit adapters passed. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
