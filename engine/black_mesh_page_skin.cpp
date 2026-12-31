@@ -23,7 +23,7 @@ struct Temporary {
 
 BlackMeshDeformedResidentBatch::~BlackMeshDeformedResidentBatch() {
     if(device_) {
-        for(auto h:{vertices,normals,tangents,arguments})if(h)device_->Destroy(h);
+        for(auto h:{vertices,normals,tangents,unusedTangentUav,arguments})if(h)device_->Destroy(h);
         if(ownsTexcoords&&texcoords)device_->Destroy(texcoords);
     }
 }
@@ -128,7 +128,7 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         auto next=std::make_unique<BlackMeshDeformedResidentBatch>(device_);
         next->source=batch;
         next->vertexBytes=count*sizeof(MeshVertex);next->normalBytes=count*sizeof(MeshNormal);
-        next->tangentBytes=count*sizeof(MeshTangent);
+        next->tangentBytes=batch.tangents?count*sizeof(MeshTangent):0u;
         for(std::size_t k=0;k<3;++k){next->posedMin[k]=static_cast<float>(prepared.bounds.lo[k]);next->posedMax[k]=static_cast<float>(prepared.bounds.hi[k]);}
         const auto statusBytes=count*4u;
         const std::uint32_t flags=1u|(batch.tangents?2u:0u)|(batch.jointInverseTransposeNormals?8u:0u)|
@@ -158,14 +158,16 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
         }
         next->vertices=Create(device_,next->vertexBytes+statusBytes,write);
         next->normals=Create(device_,next->normalBytes,write);
-        next->tangents=Create(device_,next->tangentBytes,write);
+        if(next->tangentBytes)next->tangents=Create(device_,next->tangentBytes,write);
+        else next->unusedTangentUav=Create(device_,sizeof(MeshTangent),Usage(BufferUsage::Storage));
+        const auto tangentOutput=next->tangents?next->tangents:next->unusedTangentUav;
         next->arguments=Create(device_,batch.arguments.size()*sizeof(DrawIndexedIndirectArgs),
             Usage(BufferUsage::IndirectArgs)|Usage(BufferUsage::CopyDestination),batch.arguments.data());
         if(batch.texcoords0) {
             next->texcoords=Create(device_,batch.streamBytes[4],Usage(BufferUsage::Vertex)|Usage(BufferUsage::CopyDestination));
             next->ownsTexcoords=true;
         } else next->texcoords=batch.texcoords0;
-        if(!m||!packed||!p||!status||!next->vertices||!next->normals||!next->tangents||!next->arguments||
+        if(!m||!packed||!p||!status||!next->vertices||!next->normals||!tangentOutput||!next->arguments||
            (batch.texcoords0&&!next->texcoords))return fail("Page skin buffer allocation failed");
         if(reuse) {
             const IDevice::OrderedBufferUpdateV1 updates[]={
@@ -194,12 +196,12 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
             device_.TransitionBuffer(cmd,p,BufferState::StorageRead)&&
             device_.TransitionBuffer(cmd,next->vertices,BufferState::StorageReadWrite)&&
             device_.TransitionBuffer(cmd,next->normals,BufferState::StorageReadWrite)&&
-            device_.TransitionBuffer(cmd,next->tangents,BufferState::StorageReadWrite)&&
+            device_.TransitionBuffer(cmd,tangentOutput,BufferState::StorageReadWrite)&&
             device_.BindStorageBuffer(cmd,0,packed,0,packedBytes)&&
             device_.BindStorageBuffer(cmd,1,p,0,paletteBytes)&&
             device_.BindStorageBuffer(cmd,2,next->vertices,0,next->vertexBytes+statusBytes)&&
             device_.BindStorageBuffer(cmd,3,next->normals,0,next->normalBytes)&&
-            device_.BindStorageBuffer(cmd,4,next->tangents,0,next->tangentBytes)&&
+            device_.BindStorageBuffer(cmd,4,tangentOutput,0,next->TangentStorageBytes())&&
             device_.Dispatch(cmd,static_cast<std::uint32_t>((count+63)/64),1,1)&&
             device_.TransitionBuffer(cmd,next->vertices,BufferState::CopySource)&&
             device_.TransitionBuffer(cmd,status,BufferState::CopyDestination)&&
@@ -210,7 +212,7 @@ bool BlackMeshPageSkinDeformerV1::Deform(const BlackMeshResidentDrawBatch& batch
             device_.CopyBuffer(cmd,batch.texcoords0,batch.packedBuffer?batch.packedLayoutV2.streams[4].offset:0,next->texcoords,0,batch.streamBytes[4]);
         ok=ok&&device_.TransitionBuffer(cmd,next->vertices,BufferState::VertexRead)&&
             device_.TransitionBuffer(cmd,next->normals,BufferState::VertexRead)&&
-            device_.TransitionBuffer(cmd,next->tangents,BufferState::VertexRead)&&
+            (!next->tangents||device_.TransitionBuffer(cmd,next->tangents,BufferState::VertexRead))&&
             device_.TransitionBuffer(cmd,batch.indices,BufferState::IndexRead)&&
             device_.TransitionBuffer(cmd,next->arguments,BufferState::IndirectArgument);
         if(ok&&next->texcoords)ok=device_.TransitionBuffer(cmd,next->texcoords,BufferState::VertexRead);

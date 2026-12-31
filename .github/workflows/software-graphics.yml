@@ -139,8 +139,9 @@ jobs:
           if ($page.Count -ne 1) { throw 'Missing unique WARP page skin receipt' }
           $pageProof = [string]$page[0].'system-out'
           if ([regex]::Matches($pageProof,'8 vs 16 scratch buffers, retained output PASS').Count -ne 3 -or
-              [regex]::Matches($pageProof,'Page skin scratch rejection retires set and preserves output; fresh retry PASS').Count -ne 3) {
-            throw 'Missing page scratch reuse and rejection proof for all three modes'
+              [regex]::Matches($pageProof,'Page skin scratch rejection retires set and preserves output; fresh retry PASS').Count -ne 3 -or
+              [regex]::Matches($pageProof,'Absent tangent page output: 82 vertices, 1312 -> 80 bytes; CPU parity PASS').Count -ne 2) {
+            throw 'Missing page scratch reuse, rejection or absent-tangent proof'
           }
       - name: Retain WARP software receipt
         if: always()

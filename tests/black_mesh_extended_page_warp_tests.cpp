@@ -170,6 +170,13 @@ bool VerifyPosedBatch(IDevice& device,const BlackMeshDeformedResidentBatch& pose
         bind.indices.push_back(c.vertexOffset+g.indices[c.indexOffset+i]);
     MeshData expected;std::string error;
     if(!DeformSkinMeshWorldV1(bind,palette,expected,error))return false;
+    const bool hasTangents=!expected.tangents.empty();
+    if(bool(posed.tangents)!=hasTangents ||
+       posed.tangentBytes!=expected.tangents.size()*sizeof(MeshTangent) ||
+       bool(posed.unusedTangentUav)==hasTangents ||
+       posed.TangentStorageBytes()!=(hasTangents?posed.tangentBytes:sizeof(MeshTangent))){
+        std::cerr<<"Unexpected tangent output allocation"<<'\n';return false;
+    }
     const std::uint64_t total=posed.vertexBytes+posed.normalBytes+posed.tangentBytes;
     BufferDesc d{};d.sizeBytes=total;d.usage=static_cast<std::uint16_t>(BufferUsage::CopyDestination);
     d.residency=MemoryResidency::Readback;
@@ -180,10 +187,10 @@ bool VerifyPosedBatch(IDevice& device,const BlackMeshDeformedResidentBatch& pose
         device.TransitionBuffer(cmd,posed.vertices,BufferState::CopySource)&&
         device.CopyBuffer(cmd,posed.vertices,0,read,0,posed.vertexBytes)&&
         device.TransitionBuffer(cmd,posed.normals,BufferState::CopySource)&&
-        device.CopyBuffer(cmd,posed.normals,0,read,posed.vertexBytes,posed.normalBytes)&&
-        device.TransitionBuffer(cmd,posed.tangents,BufferState::CopySource)&&
-        device.CopyBuffer(cmd,posed.tangents,0,read,posed.vertexBytes+posed.normalBytes,posed.tangentBytes)&&
-        device.TransitionBuffer(cmd,read,BufferState::HostRead);
+        device.CopyBuffer(cmd,posed.normals,0,read,posed.vertexBytes,posed.normalBytes);
+    if(ok&&hasTangents)ok=device.TransitionBuffer(cmd,posed.tangents,BufferState::CopySource)&&
+        device.CopyBuffer(cmd,posed.tangents,0,read,posed.vertexBytes+posed.normalBytes,posed.tangentBytes);
+    ok=ok&&device.TransitionBuffer(cmd,read,BufferState::HostRead);
     if(!ok){if(cmd)device.AbortCommandList(cmd);device.Destroy(read);return false;}
     device.EndCommandList(cmd);
     const auto fence=device.Submit(cmd);
@@ -195,25 +202,25 @@ bool VerifyPosedBatch(IDevice& device,const BlackMeshDeformedResidentBatch& pose
         MeshVertex v{};MeshNormal n{};MeshTangent t{};
         std::memcpy(&v,actual.data()+i*sizeof(v),sizeof(v));
         std::memcpy(&n,actual.data()+posed.vertexBytes+i*sizeof(n),sizeof(n));
-        std::memcpy(&t,actual.data()+posed.vertexBytes+posed.normalBytes+i*sizeof(t),sizeof(t));
+        if(hasTangents)std::memcpy(&t,actual.data()+posed.vertexBytes+posed.normalBytes+i*sizeof(t),sizeof(t));
         for(std::size_t k=0;k<3;++k) {
             ok=ok&&close(v.position[k],expected.vertices[i].position[k])&&
                 close(v.color[k],expected.vertices[i].color[k])&&close(n[k],expected.normals[i][k])&&
-                close(t[k],expected.tangents[i][k])&&v.position[k]>=posed.posedMin[k]&&v.position[k]<=posed.posedMax[k];
+                (!hasTangents||close(t[k],expected.tangents[i][k]))&&v.position[k]>=posed.posedMin[k]&&v.position[k]<=posed.posedMax[k];
             moved|=std::abs(v.position[k]-bind.vertices[i].position[k])>.01f;
         }
-        ok=ok&&close(t[3],expected.tangents[i][3]);
+        ok=ok&&(!hasTangents||close(t[3],expected.tangents[i][3]));
     }
     device.Destroy(read);return ok&&moved;
 }
 
-bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
+bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose,bool withTangents=true) {
     MeshData source;
     constexpr std::uint32_t width=8,height=8;
     for(std::uint32_t y=0;y<=height;++y)for(std::uint32_t x=0;x<=width;++x) {
         source.vertices.push_back({{float(x),float(y),0.f},{.3f,.6f,.9f}});
         source.normals.push_back({0.f,.6f,.8f});
-        source.tangents.push_back({1.f,0.f,0.f,1.f});
+        if(withTangents)source.tangents.push_back({1.f,0.f,0.f,1.f});
         source.texcoords0.push_back({float(x)/width,float(y)/height});
         source.jointIndices.push_back({0,1,2,3});
         source.jointWeights.push_back({.125f,.125f,.125f,.125f});
@@ -329,9 +336,15 @@ bool RunResidentBatches(IDevice& device,bool dqs,bool inverseTranspose) {
         posedVertices+=page.geometry.vertices.size();
     }
     if(posedVertices!=vertices || posed.size()!=plan.size())return false;
+    if(!withTangents) {
+        std::uint64_t storage=0;
+        for(const auto& batch:posed)storage+=batch->TangentStorageBytes();
+        std::cout<<"Absent tangent page output: "<<posedVertices<<" vertices, "
+                 <<posedVertices*sizeof(MeshTangent)<<" -> "<<storage<<" bytes; CPU parity PASS\n";
+    }
     // Isolated same-page cache test: keep the first result alive and verify
     // both poses, then force an exact-size change and reuse the new set.
-    {
+    if(withTangents) {
         BlackMeshPageSkinDeformerV1 scratchDeformer(device);
         BlackMeshPagePayload page;
         const auto& sourceBatch=plan.front();
@@ -445,6 +458,8 @@ int main(int argc,char** argv) {
     Check(RunResidentBatches(*device,true,false),"actual paged BSX to animated packed DQS plan");
     Check(RunResidentBatches(*device,false,true),"actual paged BSX to animated separate LBS inverse-transpose plan");
     Check(RunResidentBatches(*device,false,false),"actual paged BSX to animated separate LBS plan");
+    Check(RunResidentBatches(*device,true,false,false),"actual paged BSX to animated packed DQS plan without tangents");
+    Check(RunResidentBatches(*device,false,false,false),"actual paged BSX to animated separate LBS plan without tangents");
     if(failures)return 1;
     std::cout<<"PASS: "<<mode<<" eight-influence page upload, 10 streams; separate "<<gpuBytes
              <<" bytes, packed "<<packedBytes<<" bytes; fence, evict/reload, exact readback\n";

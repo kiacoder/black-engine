@@ -41,11 +41,14 @@ void main() {
     uint v=4u+i*29u,o=i*6u,nout=i*3u,tout=i*4u,status=count*6u+i;
     vec3 p=input3(v),localN=input3(v+3u),localT=input3(v+6u);
     writeVertex(status,0u);
-    // Always initialize all outputs even for invalid GPU-side pose. No stale
+    // Initialize every present output even for invalid GPU-side pose. No stale
     // vertex data can be consumed; magenta marks an invalid bind fallback.
     vertex3(o,p);vertex3(o+3u,vec3(1,0,1));
-    normal3(nout,localN);tangent3(tout,localT);
-    writeTangent(tout+3u,inputWord(v+9u));
+    normal3(nout,localN);
+    if((flags&2u)!=0u) {
+        tangent3(tout,localT);
+        writeTangent(tout+3u,inputWord(v+9u));
+    }
     for(uint target=0u;target<targets;++target) {
         uint d=4u+count*29u+(target*count+i)*9u;
         float w=F(jointWord(joints*12u+target));
@@ -133,8 +136,11 @@ void main() {
         if(!finite3(tangent)||!unitize(tangent))return;
     }
     vertex3(o,p);vertex3(o+3u,input3(v+26u));
-    normal3(nout,n);tangent3(tout,tangent);
-    writeTangent(tout+3u,U(winding*F(inputWord(v+9u))));
+    normal3(nout,n);
+    if((flags&2u)!=0u) {
+        tangent3(tout,tangent);
+        writeTangent(tout+3u,U(winding*F(inputWord(v+9u))));
+    }
     writeVertex(status,0x534b494eu);
 }
 )SCENE";
@@ -178,11 +184,14 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
     uint v=4u+i*29u,o=i*6u,nout=i*3u,tout=i*4u,status=count*6u+i;
     float3 p=input3(v),localN=input3(v+3u),localT=input3(v+6u);
     writeVertex(status,0u);
-    // Always initialize all outputs even for invalid GPU-side pose. No stale
+    // Initialize every present output even for invalid GPU-side pose. No stale
     // vertex data can be consumed; magenta marks an invalid bind fallback.
     vertex3(o,p);vertex3(o+3u,float3(1,0,1));
-    normal3(nout,localN);tangent3(tout,localT);
-    writeTangent(tout+3u,inputWord(v+9u));
+    normal3(nout,localN);
+    if((flags&2u)!=0u) {
+        tangent3(tout,localT);
+        writeTangent(tout+3u,inputWord(v+9u));
+    }
     for(uint target=0u;target<targets;++target) {
         uint d=4u+count*29u+(target*count+i)*9u;
         float w=F(jointWord(joints*12u+target));
@@ -270,8 +279,11 @@ void main(uint3 dispatchId:SV_DispatchThreadID) {
         if(!finite3(tangent)||!unitize(tangent))return;
     }
     vertex3(o,p);vertex3(o+3u,input3(v+26u));
-    normal3(nout,n);tangent3(tout,tangent);
-    writeTangent(tout+3u,U(winding*F(inputWord(v+9u))));
+    normal3(nout,n);
+    if((flags&2u)!=0u) {
+        tangent3(tout,tangent);
+        writeTangent(tout+3u,U(winding*F(inputWord(v+9u))));
+    }
     writeVertex(status,0x534b494eu);
 }
 )SCENE";

@@ -290,6 +290,7 @@ int main(int argc,char** argv){
     const std::array<SkinGpuMorphTargetViewV1,1> views={SkinGpuMorphTargetViewV1{t.position,t.normal,t.tangent}};
     if(renderer.BindGpuSkinMeshV1(scene,entity,7,views))return fail("Accepted out-of-palette second influence");
     if(!renderer.BindGpuSkinMeshV1(scene,entity,8,views))return fail("GPU PBR bind");
+    const auto presentTangentBytes=renderer.GpuSkinResidentBytesV1();
     if(renderer.BindGpuSkinMeshV1(scene,entity,8,views))return fail("Accepted duplicate GPU binding");
     if(renderer.Render(scene))return fail("Ordinary render accepted active GPU animation");
     const auto revision=scene.MeshRevision();
@@ -322,6 +323,46 @@ int main(int argc,char** argv){
     if(renderer.GpuSkinBindingCountV1()!=0||renderer.GpuSkinResidentBytesV1()!=0||
        !renderer.Render(scene)||renderer.Diagnostics().gpuSkinSceneMeshesV1!=0)
         return fail("GPU binding retirement/static fallback");
+
+    // A material without a normal map needs no tangent stream. Exercise the
+    // real PBR binding, its memory accounting, and both animated image oracles.
+    {
+        auto noTangent=actor;
+        noTangent.bindMesh.tangents.clear();
+        noTangent.morphTargets[0].tangent.clear();
+        auto mat=std::make_shared<horizon::MaterialAssetV1>(*noTangent.bindMesh.material);
+        mat->normalMap={};noTangent.bindMesh.material=mat;
+        const auto plainOwner=std::make_shared<const MeshData>(noTangent.bindMesh);
+        const auto& target=noTangent.morphTargets[0];
+        const std::array<SkinGpuMorphTargetViewV1,1> plainViews={SkinGpuMorphTargetViewV1{target.position,target.normal,target.tangent}};
+        std::array<std::vector<std::uint8_t>,2> plainCpu,plainGpu;
+        for(unsigned i=0;i<times.size();++i) {
+            const auto p=Palette(times[i]);const std::array<float,1> w={times[i]*.5f};
+            MeshData morphed,deformed;
+            if(!MorphBindMeshV1(noTangent,w,morphed,error)||!DeformSkinMeshWorldV1(morphed,p,deformed,error)||
+               !deformed.tangents.empty()||!scene.Update(entity,{std::make_shared<const MeshData>(std::move(deformed)),math::Identity()})||
+               !renderer.Render(scene)||!renderer.LastVerificationFramePixels(plainCpu[i]))
+                return fail("No-tangent CPU PBR reference");
+        }
+        if(!scene.Update(entity,{plainOwner,math::Identity()})||!renderer.BindGpuSkinMeshV1(scene,entity,8,plainViews))
+            return fail("No-tangent PBR bind");
+        const auto absentTangentBytes=renderer.GpuSkinResidentBytesV1();
+        if(presentTangentBytes!=absentTangentBytes+3u*sizeof(MeshTangent))
+            return fail("No-tangent PBR resident allocation");
+        for(unsigned i=0;i<times.size();++i) {
+            const auto p=Palette(times[i]);const std::array<float,1> w={times[i]*.5f};
+            const std::array<SceneGpuSkinPoseV1,1> poses={SceneGpuSkinPoseV1{entity,p,w}};
+            if(!renderer.RenderGpuSkinV1(scene,poses,true)||!renderer.Diagnostics().gpuSkinSceneStatusVerifiedV1||
+               !renderer.LastVerificationFramePixels(plainGpu[i])||!Compare(plainCpu[i],plainGpu[i]))
+                return fail("No-tangent PBR image parity");
+        }
+        if(plainCpu[0]==plainCpu[1]||plainGpu[0]==plainGpu[1])return fail("No-tangent animation unchanged");
+        renderer.ClearGpuSkinBindingsV1();
+        if(!scene.Update(entity,{owner,math::Identity()})||renderer.GpuSkinResidentBytesV1()!=0)
+            return fail("No-tangent PBR retirement");
+        if(!BoundFaultProbe(mode=="vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,noTangent,plainOwner,plainViews))return fail("No-tangent GPU bound recovery");
+        std::cout<<"Absent tangent PBR allocation: "<<presentTangentBytes<<" -> "<<absentTangentBytes<<" bytes; CPU images PASS\n";
+    }
 
     // Explicit advanced-mode and material rejection occurs at bind time,
     // before allocating resources or mutating valid Scene state.

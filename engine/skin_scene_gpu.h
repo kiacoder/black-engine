@@ -143,10 +143,13 @@ struct Binding {
     Bounds base;
     std::vector<Bounds> deltas;
     Prepared pending;
-    BufferHandle input{},palette{},vertices{},normals{},tangents{},statusReadback{};
+    BufferHandle input{},palette{},vertices{},normals{},tangents{},statusReadback{},unusedTangentUav{};
+    std::size_t TangentStorageBytes() const noexcept {
+        return tangentBytes?tangentBytes:(unusedTangentUav?sizeof(MeshTangent):0u);
+    }
     explicit Binding(IDevice& ownerDevice):dev(ownerDevice){}
     ~Binding(){
-        for(auto h:{input,palette,vertices,normals,tangents,statusReadback})if(h)dev.Destroy(h);
+        for(auto h:{input,palette,vertices,normals,tangents,statusReadback,unusedTangentUav})if(h)dev.Destroy(h);
     }
     BufferHandle Buffer(std::size_t bytes,std::uint16_t flags,const void* initial=nullptr,
                         MemoryResidency memory=MemoryResidency::DeviceLocal) {
@@ -216,16 +219,18 @@ struct Binding {
         }
         bindBytes=words.size()*4u;paletteBytes=(joints*12u+targets+6u+(m.dualQuaternionSkinning?joints*((joints+31u)/32u):0u))*4u; // matrix/weight/dynamic AABB
         vertexBytes=count*sizeof(MeshVertex);statusBytes=count*4u;
-        normalBytes=count*sizeof(MeshNormal);tangentBytes=count*sizeof(MeshTangent);
+        normalBytes=count*sizeof(MeshNormal);tangentBytes=m.tangents.empty()?0u:count*sizeof(MeshTangent);
         const auto read=std::uint16_t(usage(BufferUsage::StorageReadOnly)|usage(BufferUsage::CopyDestination));
         const auto write=std::uint16_t(usage(BufferUsage::Storage)|usage(BufferUsage::Vertex)|usage(BufferUsage::CopySource));
         input=Buffer(bindBytes,read,words.data());palette=Buffer(paletteBytes,read);
-        vertices=Buffer(vertexBytes+statusBytes,write);normals=Buffer(normalBytes,write);tangents=Buffer(tangentBytes,write);
-        if(!input||!palette||!vertices||!normals||!tangents){error="GPU PBR buffer allocation: "+dev.LastError();return false;}
+        vertices=Buffer(vertexBytes+statusBytes,write);normals=Buffer(normalBytes,write);
+        if(tangentBytes)tangents=Buffer(tangentBytes,write);
+        else unusedTangentUav=Buffer(sizeof(MeshTangent),usage(BufferUsage::Storage));
+        if(!input||!palette||!vertices||!normals||(!tangents&&!unusedTangentUav)){error="GPU PBR buffer allocation: "+dev.LastError();return false;}
         return true;
     }
     std::size_t ResidentBytes() const noexcept {
-        return bindBytes+paletteBytes+vertexBytes+statusBytes+normalBytes+tangentBytes+
+        return bindBytes+paletteBytes+vertexBytes+statusBytes+normalBytes+TangentStorageBytes()+
                (statusReadback?statusBytes:0u);
     }
     bool Prepare(std::span<const math::Mat4> matrices,std::span<const float> weights,
@@ -238,20 +243,21 @@ struct Binding {
         return true;
     }
     bool Record(CommandListHandle cmd,ComputePipelineHandle pipe,bool verify,std::string& error) {
+        const auto tangentOutput=tangents?tangents:unusedTangentUav;
         bool ok=dev.BindComputePipeline(cmd,pipe)&&
             dev.TransitionBuffer(cmd,input,BufferState::StorageRead)&&dev.TransitionBuffer(cmd,palette,BufferState::StorageRead)&&
             dev.TransitionBuffer(cmd,vertices,BufferState::StorageReadWrite)&&
-            dev.TransitionBuffer(cmd,normals,BufferState::StorageReadWrite)&&dev.TransitionBuffer(cmd,tangents,BufferState::StorageReadWrite)&&
+            dev.TransitionBuffer(cmd,normals,BufferState::StorageReadWrite)&&dev.TransitionBuffer(cmd,tangentOutput,BufferState::StorageReadWrite)&&
             dev.BindStorageBuffer(cmd,0,input,0,bindBytes)&&dev.BindStorageBuffer(cmd,1,palette,0,paletteBytes)&&
             dev.BindStorageBuffer(cmd,2,vertices,0,vertexBytes+statusBytes)&&dev.BindStorageBuffer(cmd,3,normals,0,normalBytes)&&
-            dev.BindStorageBuffer(cmd,4,tangents,0,tangentBytes)&&dev.Dispatch(cmd,static_cast<std::uint32_t>((count+63)/64),1,1)&&
+            dev.BindStorageBuffer(cmd,4,tangentOutput,0,TangentStorageBytes())&&dev.Dispatch(cmd,static_cast<std::uint32_t>((count+63)/64),1,1)&&
             dev.TransitionBuffer(cmd,palette,BufferState::Undefined);
         if(ok&&verify)ok=dev.TransitionBuffer(cmd,vertices,BufferState::CopySource)&&
             dev.TransitionBuffer(cmd,statusReadback,BufferState::CopyDestination)&&
             dev.CopyBuffer(cmd,vertices,vertexBytes,statusReadback,0,statusBytes)&&
             dev.TransitionBuffer(cmd,statusReadback,BufferState::HostRead);
         ok=ok&&dev.TransitionBuffer(cmd,vertices,BufferState::VertexRead)&&
-            dev.TransitionBuffer(cmd,normals,BufferState::VertexRead)&&dev.TransitionBuffer(cmd,tangents,BufferState::VertexRead);
+            dev.TransitionBuffer(cmd,normals,BufferState::VertexRead)&&(!tangents||dev.TransitionBuffer(cmd,tangents,BufferState::VertexRead));
         if(!ok)error="GPU PBR dispatch recording: "+dev.LastError();
         return ok;
     }

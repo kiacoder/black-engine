@@ -16,7 +16,13 @@ public:
     BlackMeshResidentDrawBatch source;
     rhi::BufferHandle vertices{},normals{},tangents{},texcoords{},arguments{};
     std::array<float,3> posedMin{},posedMax{};
+    // Absent tangents bind a distinct, minimal storage-only UAV. It is
+    // never written by the shader or exposed as a drawable tangent stream.
+    rhi::BufferHandle unusedTangentUav{};
     std::uint64_t vertexBytes=0,normalBytes=0,tangentBytes=0;
+    std::uint64_t TangentStorageBytes() const noexcept {
+        return tangentBytes?tangentBytes:(unusedTangentUav?sizeof(MeshTangent):0u);
+    }
     bool ownsTexcoords=false;
     // The renderer sets its material/pipeline/constants and calls this inside
     // the render pass. Deformed positions, original R32 indices and the

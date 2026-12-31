@@ -71,9 +71,9 @@
     },
     {
       "path": "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
-      "oid": "fb8acbfcba7ab84086ddad3e4c98b05339f9e866",
-      "bytes": 708004,
-      "reason": "Reviewed exact 128-snapshot DXBC archive: one new final SDR display adjustment shader, 127 prior source-matched entries reused; deterministic two-member SHA-256 extraction verified. Storage caps unchanged."
+      "oid": "fa53f647c55962a3652153fc7c20255d7457b20b",
+      "bytes": 708014,
+      "reason": "Reviewed exact 128-snapshot DXBC archive: only Scene skin tangent-present output guard recompiled, 127 byte-identical prior source-matched entries retained; repeated compiler bytes and two-member SHA-256 extraction verified. Storage caps unchanged."
     },
     {
       "path": "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz",
@@ -444,7 +444,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": ["8903c47076992adf98fdd5bb979fe07a272cbf6a", 7269],
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["fb8acbfcba7ab84086ddad3e4c98b05339f9e866", 708004],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["fa53f647c55962a3652153fc7c20255d7457b20b", 708014],
     "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
     "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],
@@ -522,7 +522,7 @@
     "engine/shaders/generated/demo_vert.h": ["7151c14194330f9c1764445957c2ff86fa825282", 8338],
     "engine/shaders/generated/horizon_baked_sky.h": ["594e0491905cc17b2221682fe5b5874a39dd4a6d", 24532],
     "engine/shaders/generated/skin_gpu_comp.h": ["ba898efc1bd77b5a05e322fd83cc2bd092bbad35", 78797],
-    "engine/shaders/generated/skin_scene_gpu_comp.h": ["c88b031d32e1bb3b274e08b5b6366325b1837357", 78130],
+    "engine/shaders/generated/skin_scene_gpu_comp.h": ["c53a37d0e631993f7c26d16f148b89261146fc3b", 79032],
     "engine/shaders/generated/stayborough_horizon_sky.h": ["368c9daa0f84b260e056f65a36d152916a72b80e", 25097],
     "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz": ["4f725cf6357a0b3466d4887578e689c2c03e07f5", 2559172],
     "research/pdfs/gigavoxels-dp-2024.pdf": ["b00a42adf898d9a2d4b791e86a644bafd2bf6cfe", 19917306],

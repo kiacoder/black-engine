@@ -182,6 +182,12 @@
       "scope": "Verified software WARP and native RTX 4060 D3D12/Vulkan, Dec 31"
     },
     {
+      "label": "Absent tangent page output capacity",
+      "value": "1,312 to 80 bytes",
+      "detail": "Each 82-vertex, five-page streamed BSX fixture (packed DQS and separate LBS). 16-byte unused binding per page replaces the full missing tangent stream, with CPU oracle parity; actual 4-vertex Scene/PBR binding total 1260 to 1212 bytes. Requested buffer bytes only, not physical VRAM or FPS.",
+      "scope": "Verified WARP and RTX 4060 native D3D12/Vulkan, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

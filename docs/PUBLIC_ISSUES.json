@@ -1430,7 +1430,7 @@
       "area": "GPU",
       "severity": "low",
       "title": "A full tangent output buffer is allocated even when tangents are absent",
-      "status": "open",
+      "status": "local-verified",
       "kind": "enhancement"
     },
     {
