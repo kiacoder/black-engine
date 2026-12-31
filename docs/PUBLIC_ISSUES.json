@@ -1446,7 +1446,7 @@
       "area": "GPU",
       "severity": "low",
       "title": "SkinGpuDeformerV1 State holds a raw IDevice reference without a lifetime guard",
-      "status": "open",
+      "status": "historical",
       "kind": "bug"
     },
     {

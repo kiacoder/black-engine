@@ -6,9 +6,10 @@ namespace black::rhi { class IDevice; enum class Api : std::uint8_t; }
 namespace black {
 inline constexpr std::size_t kSkinGpuMaxVerticesV1=65'536;
 inline constexpr std::size_t kSkinGpuMaxJointsV1=8'192;
-// Reusable synchronous diagnostic deformer. The initialized device must outlive
-// the deformer; calls are serialized on the owning device thread. Same-sized
-// dispatches reuse shader, pipeline, and buffers on ordered-update backends.
+// Reusable synchronous diagnostic deformer. The initialized device is borrowed;
+// its owner destroys the deformer before resetting or destroying the device.
+// Construction, dispatch and destruction are serialized on the owning device
+// thread. Same-sized dispatches reuse shader, pipeline and ordered-update buffers.
 struct SkinGpuMorphTargetViewV1;
 class SkinGpuDeformerV1 {
 public:

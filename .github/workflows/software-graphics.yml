@@ -130,8 +130,10 @@ jobs:
           $case = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'skin_gpu_warp' })
           if ($case.Count -ne 1) { throw 'Missing unique WARP skin test receipt' }
           $proof = [string]$case[0].'system-out'
-          if (!$proof.Contains('GPU skin WARP verified software adapter') -or !$proof.Contains('Ordered GPU skin refresh rollback and retry PASS')) {
-            throw 'Missing explicit WARP identity or recovery proof'
+          if (!$proof.Contains('GPU skin WARP verified software adapter') -or
+              !$proof.Contains('Ordered GPU skin refresh rollback and retry PASS') -or
+              !$proof.Contains('GPU skin scoped context teardown and device reuse PASS')) {
+            throw 'Missing explicit WARP identity, recovery or scoped teardown proof'
           }
           $page = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_extended_page_warp' })
           if ($page.Count -ne 1) { throw 'Missing unique WARP page skin receipt' }

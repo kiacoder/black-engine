@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string_view>
+#include <type_traits>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -18,6 +19,10 @@
 namespace {
 using namespace black;
 constexpr float kTolerance=5e-5f;
+static_assert(!std::is_copy_constructible_v<SkinGpuDeformerV1>);
+static_assert(!std::is_copy_assignable_v<SkinGpuDeformerV1>);
+static_assert(!std::is_move_constructible_v<SkinGpuDeformerV1>);
+static_assert(!std::is_move_assignable_v<SkinGpuDeformerV1>);
 
 MeshData fixture(bool directions=true) {
     MeshData mesh;
@@ -132,6 +137,26 @@ int main(int argc,char** argv) {
     if(!fp.empty()) std::cout<<" "<<fp;
     std::cout<<'\n';
     float maxAbs=0;
+    // The borrowed device outlives every scoped context. Exercise both
+    // an unused context and repeated resource-owning contexts, then prove
+    // the same device still supports the one-shot and reusable paths.
+    { SkinGpuDeformerV1 unused(*gpu); }
+    for(float time:{.15f,.45f,.9f}) {
+        const auto mesh=fixture();
+        const auto palette=transforms(time);
+        MeshData expected,actual;
+        if(!DeformSkinMeshWorldV1(mesh,palette,expected,error))return 1;
+        {
+            SkinGpuDeformerV1 scoped(*gpu);
+            if(!scoped.Deform(mesh,palette,actual,error)||!match(expected,actual,maxAbs)) {
+                std::cerr<<"Scoped GPU skin context failed: "<<error<<'\n';return 1;
+            }
+        }
+        if(!DeformSkinMeshGpuWorldV1(*gpu,mesh,palette,actual,error)||!match(expected,actual,maxAbs)) {
+            std::cerr<<"GPU skin device reuse after context destruction failed: "<<error<<'\n';return 1;
+        }
+    }
+    std::cout<<"GPU skin scoped context teardown and device reuse PASS\n";
     SkinGpuDeformerV1 deformer(*gpu);
     for(const auto time:{0.f,.55f,1.1f}) {
         const auto mesh=fixture(time!=1.1f);
