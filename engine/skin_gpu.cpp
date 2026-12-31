@@ -190,7 +190,10 @@ bool SkinGpuDeformerV1::Deform(const MeshData& bindMesh,
                 {res.input,0,vertexWords.data(),vertexBytes},
                 {res.palette,0,jointWords.data(),jointBytes}};
             if(!device.QueueOrderedBufferUpdatesV1(updates,2)) {
-                res.unusable=true;
+                // Native D3D12/Vulkan roll back a rejected ordered batch
+                // before any dispatch recording. Retain the idle resources
+                // so the next call can retry. Later encoder/submit failures
+                // remain sticky because completion/state is uncertain.
                 return fail("GPU skin buffer refresh failed",true);
             }
         } else {

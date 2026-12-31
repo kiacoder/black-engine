@@ -1262,7 +1262,7 @@
       "area": "GPU",
       "severity": "medium",
       "title": "SkinGpuDeformerV1 permanently disables itself after one ordered-update failure",
-      "status": "open",
+      "status": "local-verified",
       "kind": "bug"
     },
     {

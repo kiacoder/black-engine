@@ -231,7 +231,8 @@ if(BUILD_TESTING)
     target_link_libraries(skin_gpu_tests PRIVATE black_skin_gpu black_math user32 gdi32)
     add_test(NAME skin_gpu_d3d12 COMMAND skin_gpu_tests d3d12)
     add_test(NAME skin_gpu_vulkan COMMAND skin_gpu_tests vulkan)
-    set_tests_properties(skin_gpu_d3d12 skin_gpu_vulkan PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
+    add_test(NAME skin_gpu_warp COMMAND skin_gpu_tests d3d12 warp)
+    set_tests_properties(skin_gpu_d3d12 skin_gpu_vulkan skin_gpu_warp PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 90 RUN_SERIAL TRUE)
 endif()
 
 

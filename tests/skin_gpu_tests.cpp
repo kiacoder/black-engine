@@ -121,6 +121,12 @@ int main(int argc,char** argv) {
         std::cerr<<mode<<" compute unavailable: "<<(gpu?gpu->LastError():error)<<'\n';
         return 77; // CTest caller should mark this return code as skipped.
     }
+    if(std::string_view(desc.gpuHint)=="warp") {
+        if(mode!="d3d12"||!gpu->IsVerifiedSoftwareAdapterV1()) {
+            std::cerr<<"Explicit WARP software adapter identity not verified\n";return 1;
+        }
+        std::cout<<"GPU skin WARP verified software adapter\n";
+    }
     std::cout<<"backend="<<mode<<" adapter="<<gpu->AdapterName()<<" hint="<<desc.gpuHint;
     const auto fp=gpu->FloatingPointDiagnosticsV1();
     if(!fp.empty()) std::cout<<" "<<fp;
@@ -139,6 +145,32 @@ int main(int argc,char** argv) {
         }
         if(!match(cpu,out,maxAbs)){std::cerr<<"parity mismatch "<<maxAbs<<'\n';return 1;}
     }
+#ifdef _WIN32
+    // Both native ordered-upload backends roll back the complete batch when
+    // staging fails. The same synchronous deformer must remain reusable.
+    {
+        const auto mesh=fixture();
+        const auto first=transforms(.25f), next=transforms(.75f);
+        MeshData warm, expected, sentinel;
+        sentinel.vertices.push_back({{42,0,0},{1,1,1}});
+        if(!deformer.Deform(mesh,first,warm,error)||
+           !DeformSkinMeshWorldV1(mesh,next,expected,error))return 1;
+        for(unsigned attempt=0;attempt<2;++attempt) {
+            if(!SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL","1"))return 1;
+            const bool accepted=deformer.Deform(mesh,next,sentinel,error);
+            const bool restored=SetEnvironmentVariableA("BLACK_ENGINE_TEST_ORDERED_UPLOAD_FAIL",nullptr)!=0;
+            if(!restored||accepted||sentinel.vertices.size()!=1||
+               sentinel.vertices[0].position[0]!=42.f||
+               error.find("GPU skin buffer refresh failed")==std::string::npos) {
+                std::cerr<<"Ordered skin refresh failure not transactional: "<<error<<'\n';return 1;
+            }
+        }
+        if(!deformer.Deform(mesh,next,sentinel,error)||!match(expected,sentinel,maxAbs)) {
+            std::cerr<<"Same deformer did not recover from rolled-back ordered refresh: "<<error<<'\n';return 1;
+        }
+        std::cout<<"Ordered GPU skin refresh rollback and retry PASS\n";
+    }
+#endif
     // Genuine eight positive weights, including four distinct added joints.
     // The second set changes every output; merely accepting the stream fails.
     auto eightMesh=fixture();
