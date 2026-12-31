@@ -427,6 +427,7 @@ struct Renderer::Impl {
     bool nativeHorizonProfile_=false;
     std::uint64_t nativeBlackMeshSourceTriangleBudget_=0;
     bool nativeBlackMeshClusterRaster_=false;
+    bool nativeBlackMeshStreamedBaseRasterV1_=false;
     float nativeShadowReceiverBiasV1_=.0001f;
     bool nativeShadowReceiverBypassV1_=false;
     std::uint32_t pointShadowLightIndex_=UINT32_MAX,pointShadowLightCount_=1;
@@ -900,6 +901,13 @@ struct Renderer::Impl {
         std::uint64_t lastFeedbackSerial = 0;
         std::uint64_t rendererFailureCount = 0;
         bool pageRequestDispatchedThisFrame = false;
+        // Native opaque base frontier is independent of the flat GPU atlas.
+        bool nativeBaseRaster=false;
+        bool nativeBaseReady=false;
+        std::vector<std::uint32_t> nativeBasePages;
+        std::vector<mesh::BlackMeshResidentDrawBatch> nativeBasePlan;
+        std::vector<rhi::DrawIndexedIndirectArgs> nativeBaseArguments;
+        rhi::BufferHandle nativeBaseArgs{};
     };
     using StreamingBindingMap = std::map<
         std::shared_ptr<const MeshData>, StreamingBinding,
@@ -2486,6 +2494,9 @@ void main() {
     bool Init(HWND hwnd, std::uint32_t w, std::uint32_t h, rhi::Api api,
               const RendererOptionsV1& options={}) {
         if(!streamedSkins_.empty())return Fail("Retire streamed skin registrations before renderer reinitialization");
+        if(std::any_of(streamingBindings_.begin(),streamingBindings_.end(),
+                       [](const auto& entry){return entry.second.nativeBaseRaster;}))
+            return Fail("Clear native streamed base sources before renderer reinitialization");
         // Reject bad input before profile mutation or native device/allocation calls.
         if (!render::IsValidExtent({w,h})) {
             lastError = "Renderer extent outside supported nonzero surface range";
@@ -2625,6 +2636,9 @@ void main() {
         nativeBlackMeshSourceTriangleBudget_=options.nativeBlackMeshSourceTriangleBudget;
         if(options.nativeBlackMeshClusterRaster&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native cluster raster requires native source budget");
         nativeBlackMeshClusterRaster_=options.nativeBlackMeshClusterRaster;
+        if(options.nativeBlackMeshStreamedBaseRasterV1&&(!native||!nativeBlackMeshSourceTriangleBudget_||
+           nativeBlackMeshClusterRaster_))return Fail("Native streamed base raster requires native profile and source fallback budget, without cluster raster");
+        nativeBlackMeshStreamedBaseRasterV1_=options.nativeBlackMeshStreamedBaseRasterV1;
         if(options.nativeBlackMeshShadowSourceRanges&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native shadow source ranges require native source budget");
         nativeBlackMeshShadowSourceRanges_=options.nativeBlackMeshShadowSourceRanges;
         if(options.nativeOrdinaryShadowRangesV1&&!native)return Fail("Ordinary shadow ranges require native profile");
@@ -6711,6 +6725,11 @@ void main() {
     void DestroyStreamingPageRequestResources(
         StreamingBinding& binding) noexcept {
         if (!device) return;
+        if(binding.nativeBaseArgs)device->Destroy(binding.nativeBaseArgs);
+        binding.nativeBaseArgs={};
+        binding.nativeBaseReady=false;
+        binding.nativeBasePlan.clear();
+        binding.nativeBaseArguments.clear();
         if (binding.clusterToPageBuffer)
             device->Destroy(binding.clusterToPageBuffer);
         if (binding.pageFlagsBuffer)
@@ -7029,11 +7048,27 @@ void main() {
         if(!streamedSkins_.empty())return Fail("Unbind animated streamed Scene before static streaming registration");
         if (!initialized || !device)
             return Fail("Black-Mesh streaming source requires an initialized renderer");
-        if(nativeHorizonProfile_)return Fail("Native Horizon does not yet support streamed Black Mesh geometry");
+        const bool nativeBase=nativeHorizonProfile_&&nativeBlackMeshStreamedBaseRasterV1_;
+        if(nativeHorizonProfile_&&!nativeBase)return Fail("Native Horizon streaming requires explicit base-raster opt-in");
+        if(nativeBase&&!gpuSkinBindings_.empty())return Fail("Unbind native GPU skin before static streamed base registration");
+        if(nativeBase&&(!device->SupportsIndirectDraw()||!device->SupportsVertexIndexBufferRangesV1()||
+                         !device->SupportsMaterialVertexBufferRangesV1()))
+            return Fail("Native streamed base raster requires indirect and material range bindings");
         if (!meshOwner || !Scene::ValidateMeshData(*meshOwner) ||
             !pageLayout || bsxPath.empty() || ranges.empty() ||
             cpuBudgetBytes == 0u || gpuBudgetBytes == 0u)
             return Fail("Black-Mesh streaming source configuration is invalid");
+        if(nativeBase){
+            const auto& m=meshOwner->material;
+            if(!m||m->alphaMode!=horizon::AlphaModeV1::Opaque||!m->baseColor.width||
+               m->nativeThinGlassV1||m->nativePackedTerrainDetailV1||m->bakedVertexOcclusionV1||
+               m->emissive.width||m->emissiveFactor!=std::array<float,3>{0,0,0}||
+               meshOwner->normals.empty()||meshOwner->texcoords0.empty()||
+               (m->normalMap.width&&meshOwner->tangents.empty())||
+               !meshOwner->jointIndices.empty()||!meshOwner->jointWeights.empty()||
+               !meshOwner->triangleMaterialIds.empty()||pageLayout->extendedSkinning)
+                return Fail("Native streamed base raster requires ordinary opaque single-material static PBR");
+        }
 
         const auto hierarchyIt = preprocessedHierarchies_.find(meshOwner);
         if (hierarchyIt == preprocessedHierarchies_.end() ||
@@ -7088,11 +7123,39 @@ void main() {
                     : error);
 
             next.sourceMesh = meshOwner;
+            if(nativeBase){
+                next.nativeBaseRaster=true;
+                const auto baseCount=hierarchyIt->second->baseClusterCount;
+                if(!baseCount||baseCount>pageLayout->clusterToPage.size()){
+                    next.runtime->Stop();return Fail("Native streamed base frontier is invalid");
+                }
+                next.demandClusters.reserve(baseCount);
+                next.nativeBasePages.reserve(baseCount);
+                for(std::uint32_t cluster=0;cluster<baseCount;++cluster){
+                    next.demandClusters.push_back(cluster);
+                    next.nativeBasePages.push_back(pageLayout->clusterToPage[cluster]);
+                }
+                std::sort(next.nativeBasePages.begin(),next.nativeBasePages.end());
+                next.nativeBasePages.erase(std::unique(next.nativeBasePages.begin(),next.nativeBasePages.end()),next.nativeBasePages.end());
+                // Validate the entire leaf working set plus pinned fallback.
+                // The runtime retains the fallback and may still decline a
+                // packed upload on actual alignment/budget overhead.
+                std::uint64_t logical=0;
+                for(std::size_t page=0;page<pageLayout->pages.size();++page){
+                    if(!pageLayout->pages[page].pinned&&
+                       !std::binary_search(next.nativeBasePages.begin(),next.nativeBasePages.end(),static_cast<std::uint32_t>(page)))continue;
+                    const auto bytes=pageLayout->pages[page].payloadBytes;
+                    if(bytes>cpuBudgetBytes-logical||bytes>gpuBudgetBytes-logical){
+                        next.runtime->Stop();return Fail("Native streamed base leaf working set exceeds logical budget");
+                    }
+                    logical+=bytes;
+                }
+            }
             next.pinnedFallbackClusters =
                 std::move(pinnedFallbackClusters);
             next.refinementPrefetchMap =
                 std::move(refinementPrefetchMap);
-            if (!InitializeStreamingPageRequestResources(
+            if (!nativeBase&&!InitializeStreamingPageRequestResources(
                     next, *pageLayout)) {
                 if (next.runtime) next.runtime->Stop();
                 DestroyStreamingPageRequestResources(next);
@@ -7119,7 +7182,7 @@ void main() {
             try { return Fail("Black-Mesh streaming source allocation failed"); }
             catch (const std::bad_alloc&) { return false; }
         }
-        blackMeshVisibilityFeedbackEnabled = true;
+        if(!nativeBase)blackMeshVisibilityFeedbackEnabled = true;
         return true;
     }
 
@@ -7140,6 +7203,105 @@ void main() {
         if (it->second.runtime) it->second.runtime->Stop();
         DestroyStreamingPageRequestResources(it->second);
         streamingBindings_.erase(it);
+        return true;
+    }
+
+    // Native first milestone: all lossless base clusters or the unchanged
+    // ordinary source. No GPU hierarchy selection, partial draws or shadow
+    // residency dependency. Page demand is protected for the full lifetime.
+    void PrepareNativeBaseRaster(const Scene& scene,std::uint64_t frameSerial){
+        if(!nativeBlackMeshStreamedBaseRasterV1_)return;
+        for(auto& [owner,binding]:streamingBindings_){
+            if(!binding.nativeBaseRaster||!binding.runtime)continue;
+            binding.nativeBaseReady=false;
+            const bool active=std::any_of(geometryBatches.begin(),geometryBatches.end(),[&](const auto& batch){
+                return batch.sourceMesh==owner&&scene.IsBlackMeshLodEnabled(batch.entity)&&
+                       batch.activeCpuMesh==batch.sourceMesh&&batch.activeMesh.vertices==batch.mesh.vertices;
+            });
+            if(!active)continue;
+            try{
+                if(!binding.runtime->SetActivePages(binding.nativeBasePages,frameSerial)){
+                    ++binding.rendererFailureCount;continue;
+                }
+                for(auto page:binding.nativeBasePages)if(!binding.runtime->IsPageReady(page))
+                    (void)binding.runtime->RequestPage(page,frameSerial,false);
+                binding.runtime->Pump(frameSerial);
+                // Reacquire the resident handles from the current frame; do
+                // not keep a cached handle valid merely because a page ID is
+                // ready. Only the exact immutable indirect arguments persist.
+                std::vector<mesh::BlackMeshResidentDrawBatch> plan;
+                if(binding.runtime->BuildResidentDrawPlan(binding.demandClusters,frameSerial,plan)!=
+                   mesh::BlackMeshDrawPlanResult::ready)continue;
+                // Validate all page sidecars before any draw can be recorded.
+                std::vector<rhi::DrawIndexedIndirectArgs> args;
+                args.reserve(binding.demandClusters.size());
+                const bool normalMapped=owner->material->normalMap.width!=0;
+                for(const auto& page:plan){
+                    if(!page.packedBuffer||!page.normals||!page.texcoords0||
+                       (normalMapped&&!page.tangents)||page.arguments.empty()){
+                        args.clear();break;
+                    }
+                    const auto& streams=page.packedLayout.streams;
+                    if(!streams[0].bytes||!streams[1].bytes||!streams[2].bytes||
+                       !streams[4].bytes||(normalMapped&&!streams[3].bytes)){
+                        args.clear();break;
+                    }
+                    args.insert(args.end(),page.arguments.begin(),page.arguments.end());
+                }
+                if(args.size()!=binding.demandClusters.size())continue;
+                if(binding.nativeBaseArgs){
+                    if(args.size()!=binding.nativeBaseArguments.size()||
+                       std::memcmp(args.data(),binding.nativeBaseArguments.data(),args.size()*sizeof(args[0]))!=0){
+                        ++binding.rendererFailureCount;continue;
+                    }
+                }else{
+                    rhi::BufferDesc desc;
+                    desc.sizeBytes=std::uint64_t(args.size())*sizeof(args[0]);
+                    desc.usage=static_cast<std::uint16_t>(rhi::BufferUsage::IndirectArgs)|
+                               static_cast<std::uint16_t>(rhi::BufferUsage::CopyDestination);
+                    desc.residency=rhi::MemoryResidency::DeviceLocal;
+                    desc.debugName=L"BlackMeshNativeBaseIndirect";
+                    const auto buffer=device->CreateBuffer(desc);
+                    if(!buffer){++binding.rendererFailureCount;continue;}
+                    if(!device->UpdateBuffer(buffer,0,args.data(),desc.sizeBytes)){
+                        device->Destroy(buffer);++binding.rendererFailureCount;continue;
+                    }
+                    binding.nativeBaseArgs=buffer;
+                    binding.nativeBaseArguments=std::move(args);
+                }
+                binding.nativeBasePlan=std::move(plan);
+                binding.nativeBaseReady=true;
+            }catch(const std::bad_alloc&){++binding.rendererFailureCount;}
+        }
+    }
+
+    // The existing ordinary PBR material pipeline and per-entity constants
+    // are already bound. Override ONLY the complete page geometry streams.
+    bool DrawNativeBaseRaster(rhi::CommandListHandle commandList,const GeometryBatch& batch,const Scene& scene,
+        bool normalMapped,bool& used,std::uint32_t& pages,std::uint32_t& clusters){
+        used=false;
+        if(!nativeBlackMeshStreamedBaseRasterV1_||!scene.IsBlackMeshLodEnabled(batch.entity)||
+           batch.activeCpuMesh!=batch.sourceMesh||batch.activeMesh.vertices!=batch.mesh.vertices)return true;
+        const auto found=streamingBindings_.find(batch.sourceMesh);
+        if(found==streamingBindings_.end())return true;
+        const auto& binding=found->second;
+        if(!binding.nativeBaseRaster||!binding.nativeBaseReady||!binding.nativeBaseArgs)return true;
+        if(!device->TransitionBuffer(commandList,binding.nativeBaseArgs,rhi::BufferState::IndirectArgument))return false;
+        std::uint64_t offset=0;
+        for(const auto& page:binding.nativeBasePlan){
+            const auto& stream=page.packedLayout.streams;
+            if(!device->BindVertexBufferRangeV1(commandList,page.packedBuffer,stream[0].offset,stream[0].bytes,sizeof(MeshVertex))||
+               !device->BindIndexBufferRangeV1(commandList,page.packedBuffer,stream[1].offset,stream[1].bytes)||
+               !device->BindNormalBufferRangeV1(commandList,page.packedBuffer,stream[2].offset,stream[2].bytes,sizeof(MeshNormal))||
+               !device->BindTexcoordBufferRangeV1(commandList,page.packedBuffer,stream[4].offset,stream[4].bytes,sizeof(MeshTexcoord))||
+               (normalMapped&&!device->BindTangentBufferRangeV1(commandList,page.packedBuffer,stream[3].offset,stream[3].bytes,sizeof(MeshTangent)))||
+               !device->DrawIndexedIndirect(commandList,binding.nativeBaseArgs,offset,static_cast<std::uint32_t>(page.arguments.size()),
+                                            sizeof(rhi::DrawIndexedIndirectArgs)))return false;
+            offset+=std::uint64_t(page.arguments.size())*sizeof(rhi::DrawIndexedIndirectArgs);
+            ++pages;clusters+=static_cast<std::uint32_t>(page.arguments.size());
+            ++gpuIndirectDrawCalls_;instancesSubmitted_+=static_cast<std::uint32_t>(page.arguments.size());
+        }
+        used=true;
         return true;
     }
 
@@ -9541,6 +9703,7 @@ void main() {
         if(!ApplyGpuSkinBuffers())return false;
         cpuSceneSyncNs = cpuProfileNsSince(cpuSceneSyncStart);
         if(editorViewportMode_!=EditorViewportModeV1::Rendered)return RenderEditorVertexColors();
+        PrepareNativeBaseRaster(scene,frameSerial_+1u);
         // The full-screen weather pass consumes opaque depth, not the depth
         // of blended fragments. Refuse unsupported native composition rather
         // than fog translucent foreground radiance at the background distance.
@@ -11208,6 +11371,7 @@ void main() {
                 : device->UpdateBuffer(buffer,offset,data,bytes);
         };
 
+        std::uint32_t nativeBaseDrawEntities=0,nativeBaseDrawPages=0,nativeBaseDrawClusters=0;
         const auto drawAtlasOrStreamed =
             [&](BatchLodAtlas* atlas) -> bool {
                 device->BindInstanceBuffer(commandList, {}, 0);
@@ -11622,6 +11786,7 @@ void main() {
                 const bool translucent=horizon::MaterialCoverageV1(batch.materialAlphaMode)==horizon::SceneCoverageV1::Translucent;
                 if(translucent&&!texturedDraw)
                     return Fail("Blended material has no valid textured draw or transform");
+                bool nativeBaseMaterialBound=false;
                 if (emissiveNormalMappedDraw) {
                     horizon::GpuTangentFrameV1 gpuFrame{};
                     if (horizon::PackTangentFrameV1(batch.world,gpuFrame)) {
@@ -11747,6 +11912,7 @@ void main() {
                             return Fail(
                                 "Black-Horizon normal-mapped draw binding: " +
                                 device->LastError());
+                        nativeBaseMaterialBound=true;
                     } else {
                         if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList,pipeline);
@@ -11785,6 +11951,7 @@ void main() {
                             (pointShadowLightIndex_!=UINT32_MAX&&(!device->BindGraphicsTexture2DV1(commandList,14,pointShadowDepth_)||!device->BindGraphicsStorageBufferV1(commandList,15,pointShadowUniform_))))
                             return Fail("Black-Horizon textured draw binding: " +
                                         device->LastError());
+                        nativeBaseMaterialBound=true;
                     } else {
                         if(translucent)return Fail("Blended material transform cannot be packed");
                         device->SetPipeline(commandList, pipeline);
@@ -11848,6 +12015,16 @@ void main() {
                     device->SetPipeline(commandList, pipeline);
                     device->SetPushConstants(
                         commandList, worldViewProjection.values.data(), 64);
+                }
+                if(nativeBaseMaterialBound){
+                    bool used=false;
+                    if(!DrawNativeBaseRaster(commandList,batch,scene,normalMappedDraw,used,nativeBaseDrawPages,nativeBaseDrawClusters))
+                        return Fail("Native streamed base material draw: "+device->LastError());
+                    if(used){
+                        ++nativeBaseDrawEntities;
+                        lastVertexBuffer={};lastIndexBuffer={};lastVertexStride=0;
+                        continue;
+                    }
                 }
                 if (batch.activeMesh.vertices != lastVertexBuffer
                     || sizeof(MeshVertex) != lastVertexStride) {
@@ -12911,9 +13088,9 @@ void main() {
         frameDiagnostics_.blackMeshStreamingReadyDemandClusters = 0u;
         frameDiagnostics_.blackMeshStreamingGpuResidentBytes = 0u;
         frameDiagnostics_.blackMeshStreamingFailureCount = 0u;
-        frameDiagnostics_.blackMeshStreamingDrawEntities = 0u;
-        frameDiagnostics_.blackMeshStreamingDrawPageBatches = 0u;
-        frameDiagnostics_.blackMeshStreamingDrawClusters = 0u;
+        frameDiagnostics_.blackMeshStreamingDrawEntities = nativeBaseDrawEntities;
+        frameDiagnostics_.blackMeshStreamingDrawPageBatches = nativeBaseDrawPages;
+        frameDiagnostics_.blackMeshStreamingDrawClusters = nativeBaseDrawClusters;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities = 0u;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawClusters = 0u;
         frameDiagnostics_.blackMeshStreamingAtlasFallbackEntities = 0u;

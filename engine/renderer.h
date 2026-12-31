@@ -458,6 +458,9 @@ struct RendererOptionsV1 {
     bool nativeOrdinaryShadowEnvelopeV1=false;
     bool nativeOrdinaryShadowEndpointV1=false;
     bool nativeOrdinaryShadowPreparedV1=false;
+    // Explicit, lossless base-page PBR raster preview. The full source remains
+    // resident for shadows and complete fallback; no adaptive LOD claim.
+    bool nativeBlackMeshStreamedBaseRasterV1=false;
 };
 // World-space skin palettes; each bound Scene entity retains immutable
 // topology, UV/material ownership and its own GPU deformation buffers.
@@ -718,6 +721,8 @@ public:
     // Registers an out-of-core BSX page source on the renderer's existing RHI
     // device. GPU-selected logical clusters drive page demand asynchronously;
     // the monolithic atlas remains the fallback draw source until pages arrive.
+    // Opt-in NativeHorizonV1 base raster instead requests the complete lossless
+    // frontier on CPU; its ordinary material/shadow source remains available.
     bool SetBlackMeshStreamingSource(
         const std::shared_ptr<const MeshData>& meshOwner,
         std::wstring bsxPath,

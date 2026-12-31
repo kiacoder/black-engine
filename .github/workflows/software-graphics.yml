@@ -132,7 +132,7 @@ jobs:
       - name: Require verified WARP adapter, exact buffers, teardown and rendered cloud edits
         # The test explicitly selects the software adapter. Missing support
         # appears as NOT RUN / skipped and the strict gate rejects it.
-        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|rhi_d3d12_warp_compute|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_hzb_query_warp|black_mesh_streamed_scene_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|renderer_opaque_depth_order_warp|renderer_stream_registration_recovery_warp|black_mesh_pbr_sidecar_ranges_warp|black_mesh_pbr_resident_pages_warp|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
+        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|rhi_d3d12_warp_compute|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_hzb_query_warp|black_mesh_streamed_scene_warp|black_mesh_native_base_pbr_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|renderer_opaque_depth_order_warp|renderer_stream_registration_recovery_warp|black_mesh_pbr_sidecar_ranges_warp|black_mesh_pbr_resident_pages_warp|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
       - name: Verify WARP skin retry evidence
         shell: pwsh
         run: |
@@ -191,6 +191,17 @@ jobs:
                 !$streamedProof.Contains("PASS: MULTI $policy shared BSX owner,")) {
               throw "Missing WARP streamed-scene policy proof: $policy"
             }
+          }
+          $nativeBase = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_native_base_pbr_warp' })
+          if ($nativeBase.Count -ne 1) { throw 'Missing unique native base PBR WARP receipt' }
+          $nativeBaseProof = [string]$nativeBase[0].'system-out'
+          foreach ($kind in @('textured','normal-mapped')) {
+            if (!$nativeBaseProof.Contains("NATIVE BASE PBR $kind pages=8 clusters=8 exact 9216 HDR pixels, fallback, rejected replacement, opt-out/re-enable and clear exact")) {
+              throw "Missing exact native base PBR proof: $kind"
+            }
+          }
+          if (!$nativeBaseProof.Contains('PASS native base PBR verified WARP backend=Direct3D 12')) {
+            throw 'Missing verified software native base PBR adapter'
           }
           $opaque = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'renderer_opaque_depth_order_warp' })
           if ($opaque.Count -ne 1) { throw 'Missing unique WARP opaque depth ordering receipt' }

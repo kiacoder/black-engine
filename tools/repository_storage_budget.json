@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "c3ba4d1954de807f14d63bd89f65cb3f83d97ffd",
-      "bytes": 846141,
-      "reason": "Reviewed static streaming registration supplies immutable expected atlas for exact decoded-page validation; Windows CPU and software WARP passed. Storage caps unchanged."
+      "oid": "7106ad029a2b8d9970f089c5c3b01179690b9ceb",
+      "bytes": 858083,
+      "reason": "Reviewed opt-in native lossless base-page PBR raster; complete source fallback retained, exact WARP HDR and existing renderer regressions passed. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

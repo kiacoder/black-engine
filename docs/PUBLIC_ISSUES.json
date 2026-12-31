@@ -1365,7 +1365,7 @@
       "id": "BE-046",
       "area": "GPU",
       "severity": "medium",
-      "title": "Incomplete native PBR streamed LOD — S38 is full-source, not streamed",
+      "title": "Native PBR base-page raster is opt-in; adaptive streamed LOD remains unqualified",
       "status": "open",
       "kind": "enhancement"
     },

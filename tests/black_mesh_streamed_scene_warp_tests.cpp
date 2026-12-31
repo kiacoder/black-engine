@@ -345,10 +345,138 @@ int VerifyMode(Renderer& renderer,const char* adapterProof,const char* policy,bo
 }
 
 }
+namespace {
+int VerifyNativeBasePbr(bool software,rhi::Api api){
+    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh native base PBR",
+        WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
+    if(!window.value)return fail("native base hidden window");
+    Renderer renderer;renderer.SetGpuHint(software?"warp":"nvidia");renderer.SetVsync(false);
+    renderer.SetVerificationReadbackEnabled(true);
+    RendererOptionsV1 options{RendererProfileV1::NativeHorizonV1,true,true};
+    options.nativeBlackMeshSourceTriangleBudget=1024;
+    options.nativeBlackMeshStreamedBaseRasterV1=true;
+    if(!renderer.Initialize(window.value,extent,extent,api,options))
+        return fail("native base renderer: "+renderer.LastError());
+    const auto identity=renderer.Diagnostics();
+    const auto backend=api==rhi::Api::Vulkan?"Vulkan":"Direct3D 12";
+    if(identity.backendName!=backend||renderer.IsVerifiedSoftwareAdapterV1()!=software||
+       (!software&&identity.adapterName.find(L"NVIDIA")==std::wstring::npos))
+        return fail("native base adapter identity");
+    renderer.SetView(math::LookAtRH({0,0,3},{0,0,0},{0,1,0}));
+    renderer.SetProjection(math::PerspectiveFovRH(.8f,1.f,.1f,100.f));
+    auto source=MakeGrid(false,false);
+    source.jointIndices.clear();source.jointWeights.clear();
+    source.jointIndices1.clear();source.jointWeights1.clear();
+    RecursiveSpatialLodOptions prep;
+    prep.maximumLevels=2;prep.minimumTriangles=8;
+    prep.mergedClustering.maxTrianglesPerCluster=16;
+    prep.spatial.maximumTrianglesPerGroup=32;prep.spatial.targetTriangleRatio=.6;
+    prep.spatial.parent.parentClustering.maxTrianglesPerCluster=16;
+    prep.spatial.parent.geometricError.subdivisionDepth=2;
+    RecursiveSpatialLodHierarchy recursive;
+    std::vector<RecursiveSpatialLodGroupLink> links;
+    GpuLodHierarchy atlas;BlackMeshPageLayout layout;
+    BlackMeshPageLayoutOptions pages;pages.targetPageBytes=2048;
+    if(!BuildRecursiveSpatialLodHierarchy(source,recursive,prep)||
+       !BuildRecursiveSpatialLodGroupLinks(recursive,links)||
+       !BuildGpuLodHierarchy(recursive,links,atlas)||
+       !BuildBlackMeshPageLayout(atlas,layout,pages))return fail("native base hierarchy");
+    TempFile temp{std::filesystem::temp_directory_path()/("black-native-base-pbr-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bsx")};
+    std::string error;MappedBsxAsset mapped;BlackMeshRuntimeAsset loaded;
+    if(!WriteBlackMeshAsset(temp.path.wstring(),source,atlas,error,&layout)||
+       !mapped.Open(temp.path.wstring(),error)||!LoadBlackMeshRuntimeAsset(mapped,loaded,error)||
+       !loaded.pageLayout)return fail("native base BSX "+error);
+    std::vector<BlackMeshPageFileRange> ranges;
+    for(std::uint32_t id=0;id<loaded.pageLayout->pages.size();++id){
+        BlackMeshPageFileRange range;
+        if(!GetBlackMeshPagePayloadFileRange(mapped,*loaded.pageLayout,id,range,error))
+            return fail("native base BSX range "+error);
+        ranges.push_back(range);
+    }
+    mapped.Close();
+    std::vector<std::uint8_t> texturedReference;
+    for(bool normalMapped:{false,true}){
+        auto owner=std::make_shared<MeshData>(source);
+        auto material=std::make_shared<horizon::MaterialAssetV1>();
+        material->baseColor={2,2,horizon::ColorEncodingV1::SRGB,{180,70,30,255,90,170,70,255,70,90,200,255,210,190,60,255}};
+        material->metallicRoughness={1,1,horizon::ColorEncodingV1::Linear,{0,180,35,255}};
+        material->doubleSided=true;
+        if(normalMapped)material->normalMap={1,1,horizon::ColorEncodingV1::Linear,{210,128,220,255}};
+        owner->material=material;
+        Scene scene;auto lighting=scene.LightingV1();lighting.sun.enabled=true;
+        lighting.sun.directional.directionToLight={.8f,0,.6f};lighting.sun.directional.illuminanceLux=9;
+        if(!scene.SetLightingV1(lighting))return fail("native base lighting");
+        const auto actor=scene.Add({owner,math::Identity()});
+        if(!actor||!scene.SetBlackMeshLodEnabled(actor,true)||
+           !renderer.SetBlackMeshPreprocessedHierarchy(owner,loaded.hierarchy))return fail("native base owner");
+        using Pixels=std::vector<std::uint8_t>;
+        auto capture=[&](Pixels& image){
+            return renderer.Render(scene)&&renderer.LastVerificationLinearHdrV1(image)&&image.size()==extent*extent*8u;
+        };
+        Pixels reference,frame;
+        if(!capture(reference)||!renderer.Diagnostics().blackHorizonLitDrawCalls||
+           renderer.Diagnostics().blackMeshStreamingDrawEntities)return fail("native base ordinary oracle "+renderer.LastError());
+        // Require actual nonuniform material radiance, not a blank frame.
+        std::set<std::array<std::uint8_t,8>> colors;
+        for(std::size_t i=0;i<reference.size();i+=8){
+            std::array<std::uint8_t,8> pixel{};std::copy_n(reference.begin()+i,8,pixel.begin());colors.insert(pixel);
+        }
+        if(colors.size()<16)return fail("native base ordinary radiance empty");
+        if(normalMapped&&reference==texturedReference)return fail("normal-map oracle unchanged");
+        if(!normalMapped)texturedReference=reference;
+        constexpr auto budget=2u*1024u*1024u;
+        if(!renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget))
+            return fail("native base registration "+renderer.LastError());
+        bool waiting=false,resident=false;std::uint32_t actualPages=0,actualClusters=0;
+        for(unsigned tries=0;tries<160;++tries){
+            if(!capture(frame))return fail("native base frame "+renderer.LastError());
+            const auto d=renderer.Diagnostics();
+            if(frame!=reference)return fail("native base framebuffer differs from full source");
+            if(d.blackMeshStreamingDrawEntities==0){
+                waiting=true;
+            }else{
+                actualPages=d.blackMeshStreamingDrawPageBatches;
+                actualClusters=d.blackMeshStreamingDrawClusters;
+                if(d.blackMeshStreamingDrawEntities!=1||actualPages<2||actualClusters!=atlas.baseClusterCount||
+                   !d.gpuIndirectDrawCalls||!d.blackHorizonLitDrawCalls||d.blackMeshLodAtlasClusters)
+                    return fail("native base actual resident draw diagnostics");
+                resident=true;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        if(!waiting||!resident)return fail("native base fallback or resident branch not observed");
+        if(!capture(frame)||frame!=reference||!renderer.Diagnostics().blackMeshStreamingDrawEntities)
+            return fail("native base steady residency");
+        // A rejected replacement cannot discard the already qualified stream.
+        if(renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,1,1)||
+           !capture(frame)||frame!=reference||!renderer.Diagnostics().blackMeshStreamingDrawEntities)
+            return fail("native base rejected replacement preserves resident draw");
+        if(!scene.SetBlackMeshLodEnabled(actor,false)||!capture(frame)||frame!=reference||
+           renderer.Diagnostics().blackMeshStreamingDrawEntities)
+            return fail("native base LOD opt-out draws ordinary source");
+        if(!scene.SetBlackMeshLodEnabled(actor,true)||!capture(frame)||frame!=reference||
+           !renderer.Diagnostics().blackMeshStreamingDrawEntities)
+            return fail("native base re-enable restores stream");
+        renderer.ClearBlackMeshStreamingSource(owner);
+        if(!capture(frame)||frame!=reference||renderer.Diagnostics().blackMeshStreamingDrawEntities||
+           renderer.Diagnostics().blackMeshStreamingEnabled)return fail("native base clear fallback");
+        std::cout<<"NATIVE BASE PBR "<<(normalMapped?"normal-mapped":"textured")
+                 <<" pages="<<actualPages<<" clusters="<<actualClusters<<" exact "<<extent*extent
+                 <<" HDR pixels, fallback, rejected replacement, opt-out/re-enable and clear exact\n";
+    }
+    std::cout<<"PASS native base PBR "<<(software?"verified WARP":"verified NVIDIA")
+             <<" backend="<<backend<<" separate full-source shadows retained\n";
+    return 0;
+}
+}
 int main(int argc,char** argv){
     // No-argument CTest remains the strict WARP software gate.
     const bool software=argc==1;
     const std::string_view mode=argc==2?argv[1]:"";
+    if(mode=="--pbr-warp"||mode=="--pbr-d3d12"||mode=="--pbr-vulkan")
+        return VerifyNativeBasePbr(mode=="--pbr-warp",mode=="--pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(!software&&mode!="--d3d12"&&mode!="--vulkan")
         return fail("usage: black_mesh_streamed_scene_warp_tests [--d3d12|--vulkan]");
     const auto api=mode=="--vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D;
