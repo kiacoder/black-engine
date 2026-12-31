@@ -89,6 +89,8 @@ def render(result):
            "| Name | Contract / scope | Source references |","| --- | --- | --- |"]
     for name,refs in sorted(result.items()):
         note=PUBLIC.get(name,"0 or 1; validated at app startup" if name in BOOL_PUBLIC else "Implementation/research setting; consult referenced source; not a supported public option by default")
+        if name=="BLACK_ENGINE_INTELLIGENCE_EDITOR":
+            note="Compile-time definition set by the optional CMake target; not a runtime environment option"
         lines.append(f"| `{name}` | {note} | "+", ".join(f"`{p}`" for p in sorted(refs))+" |")
     return "\n".join(lines)+"\n"
 

@@ -134,6 +134,115 @@ public:
             return MessageBoxW(dialog_,text.c_str(),L"Review Black Intelligence transform",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2);
         });
     }
+    // One user-granted exchange with the process that launched this editor
+    // using inherited anonymous stdio pipes. No listening socket, path,
+    // serialized entity handle or provider-controlled approval is involved.
+    bool ExternalIntelligenceAvailable()const noexcept{
+        return !externalIntelligenceUsed_&&IntelligenceReviewAvailable();
+    }
+    bool ExternalIntelligenceActive()const noexcept{return externalIntelligence_.has_value();}
+    bool BeginExternalIntelligence(HANDLE input,HANDLE output){
+        if(!ExternalIntelligenceAvailable()||!outliner_.Sync(scene_))return false;
+        DWORD outbound=0,available=0;
+        if(!input||!output||input==output||GetFileType(input)!=FILE_TYPE_PIPE||
+           GetFileType(output)!=FILE_TYPE_PIPE||
+           !GetNamedPipeInfo(output,nullptr,&outbound,nullptr,nullptr)||outbound<2048||
+           !PeekNamedPipe(input,nullptr,0,nullptr,&available,nullptr)||available!=0){
+            Status(L"Start the editor through a supported local client; input must be empty.");
+            return false;
+        }
+        const auto target=selected_->handle;
+        const auto observed=ObserveCommand(target);
+        math::Mat4 world;
+        if(!AcceptCommand(observed,target)||!scene_.GetTransform(target,world))return false;
+        try{
+            std::ostringstream frame;frame.imbue(std::locale::classic());
+            frame<<"{\"kind\":\"grant\",\"object\":\"selection\",\"world\":["
+                 <<std::setprecision(std::numeric_limits<float>::max_digits10);
+            for(std::size_t i=0;i<world.values.size();++i){
+                if(!std::isfinite(world.values[i]))return false;
+                if(i)frame<<',';
+                frame<<world.values[i];
+            }
+            frame<<"]}\n";
+            externalIntelligenceUsed_=true; // One grant per process/window.
+            if(!WriteExternalIntelligence(output,frame.str()))return false;
+            externalIntelligence_.emplace(ExternalGrant{input,output,target,observed,GetTickCount64()+120000});
+            if(!SetTimer(dialog_,kExternalIntelligenceTimer,250,nullptr)){CancelExternalIntelligence();return false;}
+            Status(L"Selected transform shared. Submit one local proposal, then choose Review external proposal.");
+            return true;
+        }catch(const std::bad_alloc&){return false;}
+    }
+    void CancelExternalIntelligence(bool announce=true){
+        if(!externalIntelligence_)return;
+        const auto grant=*externalIntelligence_;
+        externalIntelligence_.reset();
+        if(dialog_)KillTimer(dialog_,kExternalIntelligenceTimer);
+        (void)WriteExternalIntelligence(grant.output,"{\"kind\":\"receipt\",\"status\":\"refused\"}\n");
+        if(announce)Status(L"External grant cancelled. No scene edit.");
+    }
+    void PollExternalIntelligence(){
+        if(!externalIntelligence_)return;
+        const auto& grant=*externalIntelligence_;
+        DWORD available=0;
+        if(GetTickCount64()>=grant.deadline||!IntelligenceReviewAvailable()||
+           selected_->handle!=grant.target||!AcceptCommand(grant.observed,grant.target)||
+           !PeekNamedPipe(grant.input,nullptr,0,nullptr,&available,nullptr))
+            CancelExternalIntelligence();
+    }
+    template<class Prompt> bool ReviewExternalIntelligenceWith(Prompt prompt){
+        if(!externalIntelligence_)return false;
+        const auto grant=*externalIntelligence_;
+        auto refuse=[&]{
+            if(externalIntelligence_)CancelExternalIntelligence();
+            else (void)WriteExternalIntelligence(grant.output,"{\"kind\":\"receipt\",\"status\":\"refused\"}\n");
+            Status(L"External proposal expired or refused. No scene edit.");
+            return false;
+        };
+        DWORD available=0;
+        if(GetTickCount64()>=grant.deadline||!IntelligenceReviewAvailable()||
+           selected_->handle!=grant.target||!AcceptCommand(grant.observed,grant.target)||
+           !PeekNamedPipe(grant.input,nullptr,0,nullptr,&available,nullptr))return refuse();
+        constexpr std::string_view plus="BE2 PROPOSE +X\n",minus="BE2 PROPOSE -X\n";
+        if(available<plus.size()){Status(L"No complete external proposal yet.");return false;}
+        if(available!=plus.size())return refuse();
+        std::array<char,32> frame{};DWORD received=0;
+        if(!ReadFile(grant.input,frame.data(),available,&received,nullptr)||received!=available)return refuse();
+        const std::string_view line(frame.data(),received);
+        if(line!=plus&&line!=minus)return refuse();
+        auto connected=[&]{
+            DWORD extra=0;
+            return GetTickCount64()<grant.deadline&&
+                PeekNamedPipe(grant.input,nullptr,0,nullptr,&extra,nullptr)&&extra==0;
+        };
+        if(!connected())return refuse();
+        externalIntelligence_.reset(); // consumed before any modal interaction
+        KillTimer(dialog_,kExternalIntelligenceTimer);
+        using namespace intelligence;
+        SessionV1 session;std::uint64_t id=0;
+        math::Mat4 world;
+        if(!scene_.GetTransform(grant.target,world)||session.Open(scene_,{true,true},id)!=ErrorV1::ok)return refuse();
+        ProviderEndpointV1 endpoint(session,scene_);
+        world.at(3,0)+=line==plus?.1f:-.1f;
+        ProposalTicketV1 ticket;
+        if(endpoint.ProposeTransform({kProtocolV1,id,1},{scene_.IdentityV1(),scene_.Revision(),grant.target,world},ticket)!=ErrorV1::ok){
+            (void)session.Revoke();return refuse();
+        }
+        const bool applied=ReviewIntelligenceTransformWith(session,ticket,[&](const std::wstring& text){
+            if(!connected())return IDNO;
+            const auto response=prompt(text);
+            return connected()?response:IDNO;
+        });
+        (void)WriteExternalIntelligence(grant.output,applied
+            ?"{\"kind\":\"receipt\",\"status\":\"applied\"}\n"
+            :"{\"kind\":\"receipt\",\"status\":\"refused\"}\n");
+        return applied;
+    }
+    bool ReviewExternalIntelligence(){
+        return ReviewExternalIntelligenceWith([&](const std::wstring& text){
+            return MessageBoxW(dialog_,text.c_str(),L"Review external Black Intelligence proposal",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2);
+        });
+    }
     // Explicit user-invoked offline UI demonstration, no external listener.
     bool ReviewLocalIntelligenceTransform(){
         if(!IntelligenceReviewAvailable())return false;
@@ -1116,6 +1225,22 @@ private:
     EditorCommandOwnerV1 commandOwner_;
 #ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
     bool intelligenceReviewActive_=false;
+    struct ExternalGrant{
+        HANDLE input=nullptr,output=nullptr;
+        EntityHandle target{};
+        EditorCommandObservationV1 observed{};
+        ULONGLONG deadline=0;
+    };
+    static constexpr UINT_PTR kExternalIntelligenceTimer=7024;
+    bool externalIntelligenceUsed_=false;
+    std::optional<ExternalGrant> externalIntelligence_;
+    // Exactly one small grant and one small receipt; the inherited pipe must
+    // have at least 2048 bytes of outbound capacity, and no other UI writes.
+    static bool WriteExternalIntelligence(HANDLE pipe,std::string_view frame)noexcept{
+        if(frame.empty()||frame.size()>512)return false;
+        DWORD sent=0;
+        return WriteFile(pipe,frame.data(),static_cast<DWORD>(frame.size()),&sent,nullptr)&&sent==frame.size();
+    }
 #endif
     EditorCommandRevisionsV1 CurrentCommandRevisions(EntityHandle target)const noexcept{
         // Selection/tool changes invalidate entity-specific commands. Scene-wide
@@ -2224,7 +2349,11 @@ private:
         }
         if(!self)return FALSE;
         switch(msg){
-        case WM_TIMER:if(wp==kLoadTimer){self->PollLoadJob();return TRUE;}if(wp==kSaveTimer){self->PollSaveJob();return TRUE;}if(wp==kRecoveryTimer){self->RecoveryTimer();return TRUE;}break;
+        case WM_TIMER:
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+            if(wp==kExternalIntelligenceTimer){self->PollExternalIntelligence();return TRUE;}
+#endif
+            if(wp==kLoadTimer){self->PollLoadJob();return TRUE;}if(wp==kSaveTimer){self->PollSaveJob();return TRUE;}if(wp==kRecoveryTimer){self->RecoveryTimer();return TRUE;}break;
         case WM_DPICHANGED_AFTERPARENT:
             if(self->dockParent_){self->SetDockDpi(GetDpiForWindow(hwnd));self->ReflowDock();return TRUE;}
             break;
@@ -2276,7 +2405,11 @@ private:
             }
             break;
         case WM_CLOSE:if(!self->dockParent_)self->Close();return TRUE;
-        case WM_DESTROY:KillTimer(hwnd,kLoadTimer);KillTimer(hwnd,kSaveTimer);if(self->recoveryTimer_){KillTimer(hwnd,kRecoveryTimer);self->recoveryTimer_=false;}self->ClearAnnotations();if(IsWindow(self->dockTip_))DestroyWindow(self->dockTip_);self->dockTip_=nullptr;break;
+        case WM_DESTROY:
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+            self->CancelExternalIntelligence(false);
+#endif
+            KillTimer(hwnd,kLoadTimer);KillTimer(hwnd,kSaveTimer);if(self->recoveryTimer_){KillTimer(hwnd,kRecoveryTimer);self->recoveryTimer_=false;}self->ClearAnnotations();if(IsWindow(self->dockTip_))DestroyWindow(self->dockTip_);self->dockTip_=nullptr;break;
         case WM_NCDESTROY:++self->documentCommandRevision_;self->dialog_=nullptr;SetWindowLongPtrW(hwnd,DWLP_USER,0);break;
         }
         return FALSE;

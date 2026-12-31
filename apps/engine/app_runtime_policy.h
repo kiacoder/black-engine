@@ -99,6 +99,7 @@ struct Arguments {
     bool verifyInput=false;
     bool editor=false;
     bool verifyEditor=false;
+    bool intelligenceStdio=false;
     bool editorAudit=false;
     bool verifyEditorRender=false;
     bool valid=true;
@@ -117,6 +118,7 @@ inline Arguments ParseArguments(std::wstring_view raw) {
         else if(token==L"--verify-input")result.verifyInput=true;
         else if(token==L"--editor")result.editor=true;
         else if(token==L"--verify-editor")result.verifyEditor=true;
+        else if(token==L"--intelligence-stdio")result.intelligenceStdio=true;
         else if(token==L"--editor-audit")result.editorAudit=true;
         else if(token==L"--verify-editor-render")result.verifyEditorRender=true;
         else result.valid=false;

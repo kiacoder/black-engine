@@ -891,7 +891,8 @@ constexpr int kMenuFile=40020,kMenuEdit=40021,kMenuWindow=40022,kMenuTools=40023
 constexpr int kChromeMin=40025,kChromeMax=40026,kChromeClose=40027,kSceneTab=40028;
 constexpr int kPreferences=40200,kCloseWorkspace=40201,kMenuXray=40202,kMenuHelpControls=40203,kIconCredits=40204,kProjectAssetBrowser=40205,kProjectManager=40206,kCurrentProjectAssets=40207,kRecoveryNow=40208,kRecoveryManager=40209,kSaveSemanticProject=40210;
 #ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
-constexpr int kReviewIntelligenceTransform=40211;
+constexpr int kReviewIntelligenceTransform=40211,kGrantExternalIntelligence=40212,kReviewExternalIntelligence=40213,kCancelExternalIntelligence=40214;
+bool gIntelligenceStdio=false;
 #endif
 struct ChromeTool{int id;const wchar_t* caption;int width;};
 constexpr ChromeTool kMenus[]={{kMenuFile,L"&File",43},{kMenuEdit,L"&Edit",43},{kMenuWindow,L"&Window",66},
@@ -944,6 +945,11 @@ HMENU BuildWorkspaceMenu(int menu){
         separator();item(kProjectManager,L"Manage Project Scenes...");item(kCurrentProjectAssets,L"Browse Current Project Assets...");item(kProjectAssetBrowser,L"Browse Portable Project Assets...");
 #ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
         separator();item(kReviewIntelligenceTransform,L"Black Intelligence: Review local +0.1 m X proposal...",gEditor&&gEditor->IntelligenceReviewAvailable());
+        if(gIntelligenceStdio){
+            item(kGrantExternalIntelligence,L"Black Intelligence: Share selected transform with local client...",gEditor&&gEditor->ExternalIntelligenceAvailable());
+            item(kReviewExternalIntelligence,L"Black Intelligence: Review external proposal...",gEditor&&gEditor->ExternalIntelligenceActive());
+            item(kCancelExternalIntelligence,L"Black Intelligence: Cancel local client grant",gEditor&&gEditor->ExternalIntelligenceActive());
+        }
 #endif
     }else if(menu==kMenuHelp){item(kMenuHelpControls,L"Editor controls");item(kIconCredits,L"Icon license notices");}
     return result;
@@ -1370,6 +1376,9 @@ LRESULT CALLBACK WorkspaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(command==kSaveSemanticProject){if(gEditor&&!gEditor->Dragging())gEditor->SaveSemanticProjectAs();return 0;}
 #ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
             if(command==kReviewIntelligenceTransform){if(gEditor)gEditor->ReviewLocalIntelligenceTransform();return 0;}
+            if(command==kGrantExternalIntelligence){if(gEditor&&gIntelligenceStdio)gEditor->BeginExternalIntelligence(GetStdHandle(STD_INPUT_HANDLE),GetStdHandle(STD_OUTPUT_HANDLE));return 0;}
+            if(command==kReviewExternalIntelligence){if(gEditor&&gIntelligenceStdio)gEditor->ReviewExternalIntelligence();return 0;}
+            if(command==kCancelExternalIntelligence){if(gEditor&&gIntelligenceStdio)gEditor->CancelExternalIntelligence();return 0;}
 #endif
             if(command==kRecoveryNow){if(gEditor&&!gEditor->Dragging())gEditor->QueueRecoverySnapshot();return 0;}
             if(command==kRecoveryManager){if(gEditor&&!gEditor->Dragging())black::app::OpenRecoveryManager(hwnd,*gEditor);return 0;}
@@ -1550,6 +1559,62 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
         if(!actual.GetTransform(a,applied)||applied.values!=target.values)return 186;
         log<<"EDITOR_INTELLIGENCE_UI_PROBE PASS native review text, decline, stale selection, close guard, host approval, dirty state, actual Ctrl-Z/Y history handlers\n"<<std::flush;
     }
+    // Actual native-window grant revocation: stale selection, user decline
+    // and explicit cancellation, with private pipe pairs and no project data.
+    for(int scenario=0;scenario<3;++scenario){
+        struct Pipes{
+            HANDLE input=nullptr,writer=nullptr,reader=nullptr,output=nullptr;
+            ~Pipes(){for(auto h:{input,writer,reader,output})if(h)CloseHandle(h);}
+        } pipes;
+        if(!CreatePipe(&pipes.input,&pipes.writer,nullptr,4096)||!CreatePipe(&pipes.reader,&pipes.output,nullptr,4096))return 190;
+        Scene actual;EntityHandle a,b;
+        if(!MakeEditorFixture(actual,a,b))return 190;
+        bool dirty=false;app::SceneEditorWindow native(instance,nullptr,actual,dirty);
+        if(!native.Open(false))return 190;
+        native.Select(0);dirty=false;const auto revision=actual.Revision();
+        if(!native.BeginExternalIntelligence(pipes.input,pipes.output)||native.ExternalIntelligenceAvailable())return 190;
+        constexpr std::string_view proposal="BE2 PROPOSE +X\n";DWORD sent=0;
+        if(!WriteFile(pipes.writer,proposal.data(),static_cast<DWORD>(proposal.size()),&sent,nullptr)||sent!=proposal.size())return 190;
+        bool presented=false;
+        if(scenario==0)native.Select(1);
+        if(scenario==2)native.CancelExternalIntelligence();
+        if(native.ReviewExternalIntelligenceWith([&](const std::wstring&){presented=true;return IDNO;})||
+           native.ExternalIntelligenceActive()||presented!=(scenario==1)||actual.Revision()!=revision||
+           native.HasUnsavedEdits()||native.HistoryAvailable(true))return 190;
+        DWORD bytes=0;
+        if(!PeekNamedPipe(pipes.reader,nullptr,0,nullptr,&bytes,nullptr)||bytes==0||bytes>1024)return 190;
+        std::array<char,1024> receipt{};
+        if(!ReadFile(pipes.reader,receipt.data(),bytes,&sent,nullptr)||sent!=bytes||
+           std::string_view(receipt.data(),sent).find("\"status\":\"refused\"")==std::string_view::npos)return 190;
+    }
+    log<<"EDITOR_INTELLIGENCE_EXTERNAL_REVOCATION PASS stale selection, host decline, explicit cancellation\n"<<std::flush;
+    if(gIntelligenceStdio){
+        // External process qualification on a disposable actual native window.
+        // The confirmation seam only exists in --verify-editor, never --editor.
+        Scene actual;EntityHandle a,b;
+        if(!MakeEditorFixture(actual,a,b))return 180;
+        bool dirty=false;app::SceneEditorWindow native(instance,nullptr,actual,dirty);
+        if(!native.Open(false))return 180;
+        native.Select(0);dirty=false;
+        const auto revision=actual.Revision();
+        if(!native.BeginExternalIntelligence(GetStdHandle(STD_INPUT_HANDLE),GetStdHandle(STD_OUTPUT_HANDLE)))return 187;
+        bool applied=false;const auto deadline=GetTickCount64()+5000;
+        while(native.ExternalIntelligenceActive()&&GetTickCount64()<deadline){
+            const auto result=native.ReviewExternalIntelligenceWith([](const std::wstring&){return IDYES;});
+            applied=applied||result;
+            if(native.ExternalIntelligenceActive())Sleep(20);
+        }
+        if(native.ExternalIntelligenceActive())return 188;
+        math::Mat4 world,neighbor;
+        if(!actual.GetTransform(a,world)||!actual.GetTransform(b,neighbor)||neighbor.at(3,0)!=1.f)return 189;
+        if(applied){
+            if((world.at(3,0)!=.1f&&world.at(3,0)!=-.1f)||!native.HasUnsavedEdits()||!native.HistoryAvailable(true))return 189;
+            SendMessageW(native.Handle(),WM_COMMAND,MAKEWPARAM(IDC_EDITOR_UNDO_ENTITY,BN_CLICKED),0);
+            if(!actual.GetTransform(a,world)||world.at(3,0)!=0.f||!native.HistoryAvailable(false))return 189;
+        }else if(actual.Revision()!=revision||world.at(3,0)!=0.f||native.HistoryAvailable(true))return 189;
+        log<<"EDITOR_INTELLIGENCE_EXTERNAL_PROBE PASS "<<(applied?"approved and undone":"refused, scene unchanged")<<"\n"<<std::flush;
+    }
+
 #endif
     {
         Scene numbers;EntityHandle a,b;
@@ -2545,6 +2610,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
     const auto horizonRoot=HorizonRoot(packagedHorizon);
     const bool horizonRemaster=!packagedHorizon && black::EnvFlag("BLACK_HORIZON_PLAYABLE_REMASTER");
     const auto args=black::app::ParseArguments(command?command:L"");
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+    gIntelligenceStdio=args.intelligenceStdio;
+    if(args.intelligenceStdio&&(!args.valid||(!args.editor&&!args.verifyEditor)))return 2;
+#else
+    if(args.intelligenceStdio)return 2;
+#endif
+
     if(args.valid&&args.verifyHorizon&&!args.verifyRenderRetry&&!args.verifyInput&&!args.verifyEditor&&!args.editorAudit&&!args.verifyEditorRender&&!args.editor) {
         return !horizonRoot.empty() && black::horizon_assets::Verify(horizonRoot,horizonRemaster)?0:2;
     }

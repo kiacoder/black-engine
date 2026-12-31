@@ -6,7 +6,7 @@ Public app booleans accept 0 or 1; unset preserves the default. Unknown/invalid 
 
 Use the portable launcher to list or dry-run profiles, and this tool with --check to detect drift. No command here installs dependencies or launches a renderer.
 
-**125 referenced variable names.**
+**126 referenced variable names.**
 
 | Name | Contract / scope | Source references |
 | --- | --- | --- |
@@ -91,6 +91,7 @@ Use the portable launcher to list or dry-run profiles, and this tool with --chec
 | `BLACK_ENGINE_HZB_WAIT_BEFORE_BUILD` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_INCREMENTAL_GEOMETRY_REFIT` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE` | test-only completed-fence error seam; not a production feature | `apps/engine/main.cpp`, `engine/rhi/rhi_d3d12.cpp`, `engine/rhi/rhi_vulkan.cpp` |
+| `BLACK_ENGINE_INTELLIGENCE_EDITOR` | Compile-time definition set by the optional CMake target; not a runtime environment option | `apps/engine/main.cpp`, `apps/engine/scene_editor_win.h` |
 | `BLACK_ENGINE_KEYS` | semicolon-separated action=key remaps; invalid or conflicting bindings rejected | `apps/engine/main.cpp` |
 | `BLACK_ENGINE_LOCAL_LIGHTS` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |
 | `BLACK_ENGINE_LOCAL_LIGHT_GPU_TRANSFORM` | Implementation/research setting; consult referenced source; not a supported public option by default | `engine/renderer.cpp` |

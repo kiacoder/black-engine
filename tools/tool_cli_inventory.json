@@ -246,6 +246,12 @@
       "reason": "Opt-in disposable local MCP process bridge, typed read/propose only; host-only fixture policy and protocol stdout.",
       "role": "verification-fixture"
     },
+    "black_intelligence_mcp_live.py": {
+      "current_references": ["docs/BLACK_INTELLIGENCE.md", "tests/black_intelligence_native_client_tests.py"],
+      "entrypoint": "argparse",
+      "reason": "Opt-in native editor preview protocol; one host-granted transform, bounded proposal, no approval tools, protocol-only stdout.",
+      "role": "verification-fixture"
+    },
     "black_intelligence_mcp.py": {
       "current_references": ["docs/BLACK_INTELLIGENCE.md", "tests/black_intelligence_mcp_tests.py"],
       "entrypoint": "argparse",

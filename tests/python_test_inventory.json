@@ -262,6 +262,11 @@
       "workflow": ".github/workflows/black-intelligence.yml",
       "reason": "Explicit opt-in modern stdio protocol and actual disposable engine snapshot on Windows and Linux."
     },
+    "tests/black_intelligence_native_client_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/black-intelligence.yml",
+      "reason": "Independent Windows process and MCP client connect to disposable native editor, host-only review and ordinary undo with revocation checks."
+    },
     "tests/blender_asset_bridge_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/scene-interchange.yml",

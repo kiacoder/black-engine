@@ -2,9 +2,9 @@ name: Optional Black Intelligence contract
 on:
   push:
     branches: [main]
-    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'tools/black_intelligence_mcp_live.py', 'apps/engine/app_runtime_policy.h', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
   pull_request:
-    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'tools/black_intelligence_mcp_live.py', 'apps/engine/app_runtime_policy.h', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -84,4 +84,9 @@ jobs:
           $log = Join-Path $env:LOCALAPPDATA "Black Engine/Logs/project_horizon_boot-$($process.Id).log"
           $proof = Get-Content -Raw -LiteralPath $log
           $proof
-          if ($process.ExitCode -ne 0 -or !$proof.Contains('EDITOR_INTELLIGENCE_UI_PROBE PASS')) { throw 'Native editor approval proof failed' }
+          if ($process.ExitCode -ne 0 -or !$proof.Contains('EDITOR_INTELLIGENCE_UI_PROBE PASS') -or !$proof.Contains('EDITOR_INTELLIGENCE_EXTERNAL_REVOCATION PASS')) { throw 'Native editor approval proof failed' }
+      - name: Verify the independent MCP client against actual native editor controls
+        shell: pwsh
+        run: |
+          python tests/black_intelligence_native_client_tests.py build-native/Release/black_engine.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
