@@ -164,6 +164,12 @@
       "scope": "Local GCC 15.2 CPU policy benchmark, Dec 31"
     },
     {
+      "label": "Borrowed synchronous scene traversal",
+      "value": "59.10 to 8.11 ms",
+      "detail": "4096 entities x 2000 traversals, owning snapshot vs borrowed visitor; 16 x 40000 2.60 to 0.50 ms. Seven alternating pairs, exact handles/owners/matrices and checksums. Minimal consumer, not editor latency or FPS.",
+      "scope": "Local GCC 15.2 CPU traversal benchmark, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

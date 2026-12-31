@@ -4100,9 +4100,11 @@ void main() {
                     return Fail("Dynamic world GI structure or mesh changes require a regional rebake");
             }else if(giLiveGeometry_){
                 if(!giFloorKeyValid_){
-                    for(const auto& e:scene.Enumerate())
-                        if(std::find(giSurfaceGroups_.begin(),giSurfaceGroups_.end(),e.instance.mesh->material)!=giSurfaceGroups_.end())
-                            giChartTransforms_.emplace_back(e.handle,e.instance.world);
+                    if(!scene.VisitEntitiesV1([&](EntityHandle handle,const auto& mesh,const auto& world){
+                        if(std::find(giSurfaceGroups_.begin(),giSurfaceGroups_.end(),mesh->material)!=giSurfaceGroups_.end())
+                            giChartTransforms_.emplace_back(handle,world);
+                        return true;
+                    }))return Fail("Dynamic GI scene traversal changed");
                     if(giChartTransforms_.empty())return Fail("Dynamic GI requires fixed chart receivers");
                 }else if(key!=giFloorKey_){
                     if(key[0]!=giFloorKey_[0]||key[1]!=giFloorKey_[1]||key[2]!=giFloorKey_[2])return Fail("Dynamic GI structure or mesh change unsupported");

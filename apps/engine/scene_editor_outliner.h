@@ -17,14 +17,14 @@ public:
     static constexpr std::size_t kMaxNodes=4096;
     bool Sync(const Scene& scene) {
         try {
-            const auto entities=scene.Enumerate();
-            std::vector<Node> next;next.reserve((std::min)(entities.size(),kMaxNodes));
-            for(const auto& e:entities){
-                if(next.size()==kMaxNodes)break;
-                const auto* old=identity_==scene.IdentityV1()?Find(e.handle):nullptr;
+            std::vector<Node> next;next.reserve((std::min)(scene.Size(),kMaxNodes));
+            const bool completed=scene.VisitEntitiesV1([&](EntityHandle handle,const auto&,const auto&){
+                const auto* old=identity_==scene.IdentityV1()?Find(handle):nullptr;
                 if(old)next.push_back(*old);
-                else next.push_back({e.handle,{},L"Entity "+std::to_wstring(e.handle.index),true});
-            }
+                else next.push_back({handle,{},L"Entity "+std::to_wstring(handle.index),true});
+                return next.size()<kMaxNodes;
+            });
+            if(!completed&&next.size()!=kMaxNodes)return false;
             std::unordered_map<std::uint32_t,std::size_t> index;index.reserve(next.size());
             for(std::size_t i=0;i<next.size();++i)index.emplace(next[i].handle.index,i);
             for(auto& n:next)if(n.parent){

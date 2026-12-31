@@ -76,6 +76,49 @@ int main() {
         std::all_of(handles.begin(),handles.end(),[&](auto h){return candidate.IsAlive(h);}),
         "batch reservation retry succeeds");
  }
+ // The borrowed visitor must match snapshot order without allocating or
+ // incrementing mesh owners, even after holes and reused generations.
+ {
+    black::Scene visit;
+    int emptyCalls=0;
+    check(visit.VisitEntitiesV1([&](auto,const auto&,const auto&){++emptyCalls;return true;})&&emptyCalls==0,
+          "empty scene visitor completes");
+    std::array<black::EntityHandle,5> ids{};
+    for(std::uint32_t i=0;i<ids.size();++i){
+        auto instance=black::MeshInstance{mesh};instance.world.at(3,0)=float(i);
+        ids[i]=visit.Add(instance);
+    }
+    check(visit.Remove(ids[1])&&visit.Remove(ids[3]),"visitor holes");
+    auto replacement=black::MeshInstance{mesh};replacement.world.at(3,1)=11.f;
+    const auto reused=visit.Add(replacement);
+    check(reused&&reused!=ids[3],"visitor recycled generation");
+    const auto snapshot=visit.Enumerate();
+    const auto owners=mesh.use_count();
+    const auto revision=visit.Revision();
+    std::size_t visited=0;bool exact=true,completed=false;
+    allocationsUntilFailure=0;
+    try{
+        completed=visit.VisitEntitiesV1([&](black::EntityHandle h,const auto& owner,const auto& world){
+            if(visited>=snapshot.size())return false;
+            const auto& expected=snapshot[visited++];
+            exact=exact&&h==expected.handle&&owner==expected.instance.mesh&&
+                world.values==expected.instance.world.values&&mesh.use_count()==owners;
+            return true;
+        });
+    }catch(const std::bad_alloc&){exact=false;}
+    allocationsUntilFailure=-1;
+    check(completed&&exact&&visited==snapshot.size()&&visit.Revision()==revision,
+          "borrowed traversal exact snapshot parity without allocation or owner copy");
+    visited=0;
+    check(!visit.VisitEntitiesV1([&](auto,const auto&,const auto&){return ++visited<2;})&&visited==2,
+          "visitor stops exactly at caller boundary");
+    visited=0;
+    check(!visit.VisitEntitiesV1([&](auto h,const auto&,const auto&){
+        ++visited;return visit.UpdateTransform(h,black::math::Identity());
+    })&&visited==1,"visitor stops after mutation through alias");
+    check(snapshot.size()==4&&snapshot.back().instance.mesh==mesh,
+          "owning snapshot remains usable after later mutation");
+ }
  // Distinct subobjects can share a control block. Mesh revision must still
  // invalidate renderer geometry when the selected alias changes.
  {

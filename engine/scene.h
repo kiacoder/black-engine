@@ -89,7 +89,27 @@ public:
     bool GetTransform(EntityHandle handle, math::Mat4& outWorld) const noexcept;
     std::shared_ptr<const MeshData> GetMesh(EntityHandle handle) const noexcept;
     bool IsAlive(EntityHandle handle) const noexcept;
+    // Owning snapshot: retain this for async work and callers that need to
+    // mutate the scene while consuming the snapshot.
     std::vector<SceneEntity> Enumerate() const;
+
+    // Synchronous read-only traversal in the same stable slot order as
+    // Enumerate. No ownership/transform copies or traversal allocation.
+    // Visitor(handle, const mesh owner&, const world&) returns true to
+    // continue; false stops. Borrowed references must not escape the callback
+    // and the scene must not be mutated or accessed concurrently during it.
+    // Detect a mutation via another alias before visiting any further slots.
+    template<class Visitor>
+    bool VisitEntitiesV1(Visitor&& visitor) const {
+        const auto identity=IdentityV1(),revision=Revision();
+        for(std::uint32_t i=0;i<generations_.size();++i){
+            if(!occupied_[i])continue;
+            if(!visitor(EntityHandle{i,generations_[i]},meshes_[i],worlds_[i]))
+                return false;
+            if(IdentityV1()!=identity||Revision()!=revision)return false;
+        }
+        return true;
+    }
 
     // Copies the deduplicated list of entity indices whose transforms changed
     // since the last ConsumeDirtyTransforms call (O(dirty) fast path §4.16).

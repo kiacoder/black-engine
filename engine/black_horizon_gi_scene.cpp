@@ -20,9 +20,8 @@ V sample(const MaterialImageRgba8V1& image,TextureAddressV1 u,TextureAddressV1 v
     return out;
 }
 V sub(V a,V b){return {a[0]-b[0],a[1]-b[1],a[2]-b[2]};}
-bool ExtractEntity(const SceneEntity& entity,const GiSceneExtractDescV1& d,GiSceneExtractV1& next){
+bool ExtractEntity(const MeshData& m,const math::Mat4& w,const GiSceneExtractDescV1& d,GiSceneExtractV1& next){
             ++next.stats.entities;
-            const auto& m=*entity.instance.mesh;const auto& w=entity.instance.world;
             const auto count=m.indices.size()/3;
             if(count>d.maxSourceTriangles-next.stats.sourceTriangles)return false;
             next.stats.sourceTriangles+=count;
@@ -79,7 +78,7 @@ bool ExtractGiSceneV1(const Scene& scene,const GiSceneExtractDescV1& d,GiSceneEx
     try{
         GiSceneExtractV1 next;
         next.key={scene.IdentityV1(),scene.StructureRevision(),scene.MeshRevision(),scene.TransformRevision(),scene.LocalLightsRevisionV1()};
-        for(const auto& entity:scene.Enumerate())if(!ExtractEntity(entity,d,next))return false;
+        if(!scene.VisitEntitiesV1([&](EntityHandle,const auto& owner,const auto& world){return ExtractEntity(*owner,world,d,next);}))return false;
         next.stats.retained=next.triangles.size();
         for(const auto& l:scene.LocalLightsV1()){
             if(l.spot){++next.stats.spotLightsOmitted;continue;}
@@ -165,7 +164,7 @@ bool GiGeometryCacheV1::UpdateSnapshot(std::span<const SceneEntity> entities,
                 entry.data=entries_[i].data;++reused;
             }else{
                 auto data=std::make_shared<GiSceneExtractV1>();
-                if(!ExtractEntity(e,region,*data))return false;
+                if(!ExtractEntity(*e.instance.mesh,e.instance.world,region,*data))return false;
                 entry.data=std::move(data);++changed;
                 if(match){include(*entries_[i].data);include(*entry.data);}
                 else deltaKnown=false;

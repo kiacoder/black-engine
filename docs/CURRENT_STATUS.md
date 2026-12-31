@@ -2,6 +2,10 @@
 
 Use [feature scope](#feature-scope) for supported paths, [known failures](KNOWN_FAILURES.md) for limitations and [next work](NEXT.md) for priorities. Test results below belong to their dated revisions. A local candidate can differ from both the public source and the downloadable package.
 
+## 31 December 2026 - synchronous scene traversal
+
+Borrowed slot traversal avoids allocating snapshots and copying shared owners/transforms in synchronous outliner and GI paths; async and other owning snapshots retained. Windows/GCC scene and GI passed, direct GCC editor 110 and 18,131 checks, scoped ASan/UBSan and portable renderer syntax passed. 4096 entities x 2000 traversals 59.1014 to 8.10836 ms. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); hosted qualification pending.
+
 ## 31 December 2026 - CPU page residency indexes
 
 Unpinned indexed LRU heap and dense pending list retain exact tie, state and budget rules with a fixed 24-byte/page logical memory tradeoff on 64-bit. Windows/GCC residency and reader CTests, strict GCC and scoped ASan/UBSan passed. Isolated 8192-page trim 53.5721 to 0.276639 ms; [evidence and limits](BLACK_ENGINE_CORE_PAGE_RESIDENCY_INDEX_2026-12-31.md); hosted qualification pending.

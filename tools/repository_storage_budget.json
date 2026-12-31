@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "cff25e1b214bc4dd3e37dad27fafb687d69ea5ae",
-      "bytes": 839681,
-      "reason": "Reviewed renderer blob: opt-in post-tone-map SDR display adjustment and direct SDR alternative, explicit frame graph transitions, transactional setting changes and neutral bypass. Storage caps unchanged."
+      "oid": "09645144da374161fc28a304be043eab6965ba91",
+      "bytes": 839818,
+      "reason": "Reviewed renderer blob: prior SDR adjustment retained; synchronous GI chart receiver traversal uses borrowed scene visitor instead of owning snapshot (137-byte source delta). Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",
