@@ -212,6 +212,12 @@
       "scope": "Local MSVC Release RTX 4060 native Vulkan, Dec 31"
     },
     {
+      "label": "Conservative thin HZB query coverage",
+      "value": "12 to 1,474 correct culls",
+      "detail": "20,000 adversarial alternating-strip queries, 3,182 truly occluded; zero false occlusions or lost prior culls, at most 16 covering cells. Native D3D12/Vulkan and verified WARP match CPU verdicts/mips on seven actual raster queries each. Synthetic quality, not FPS or a general scene claim.",
+      "scope": "Deterministic CPU oracle and native RTX 4060/software WARP parity, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

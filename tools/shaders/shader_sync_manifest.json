@@ -247,7 +247,7 @@
       "source": "engine/shaders/black_mesh_topdown_sources.h"
     },
     "engine/shaders/generated/black_mesh_hzb_query_comp.h": {
-      "binarySha256": "9fe5f2b830625be6c30da681a3a7b39986315ce57e2328730ea49fc3a3be9227",
+      "binarySha256": "529ee7b57bb9083fb98fa2c2176e9aba040ff55491685d3be6a6c452ab668b75",
       "flags": [
         "--target-env=vulkan1.0",
         "-fshader-stage=comp"
@@ -733,8 +733,8 @@
     "engine/shaders/black_mesh_cull.hlsl": "5c9b1992bfec04ed52262ac23360f061c83067cb9c9c0777c576403f3605d605",
     "engine/shaders/black_mesh_hierarchy_cull.comp": "f8fc8cbde3408c74fca4986b233491f8ed7d2c58b4c716dc238dc3f08444dae7",
     "engine/shaders/black_mesh_hierarchy_cull.hlsl": "b8b38566680247a59be872e057c8e2d030c1fad1ad8817b5e21aae2713a1b261",
-    "engine/shaders/black_mesh_hzb_query.comp": "93fd5f9b8c0f45fecaaeb6d5fdf652bf4f36236de0bf5abe3f0058d047a6ae01",
-    "engine/shaders/black_mesh_hzb_query.hlsl": "3bf95f92e804b3c0dd83735507808cfaa4934844344b746f5dd986c67819edd0",
+    "engine/shaders/black_mesh_hzb_query.comp": "b858398fc303d6f02780c0bae8599378c03cd174ad65ced59f59755e84a9336b",
+    "engine/shaders/black_mesh_hzb_query.hlsl": "b17ec2270e71e3f0f223c397959daaf7ba55741628a3ebea3c6ac71485730eaa",
     "engine/shaders/black_mesh_hzb_reduce.comp": "b821814dd3ea5a940034854931008890a63c0055f4c267a47311eae71be59fdb",
     "engine/shaders/black_mesh_hzb_reduce.hlsl": "174bced9bfe31d35b346892ea395c1c3d361c7ee4ad60aed3b70ad4cb9287dc6",
     "engine/shaders/black_mesh_leaf_cull.comp": "91c1513de4b347ea38d030d536c9bbd8d9ab03afe591516d3d242bea4487e6dc",
@@ -745,7 +745,7 @@
     "engine/shaders/black_mesh_page_requests.comp": "ffb340baea89ca049b7582ac8f6e54be20bc9b72a08091a834d6ba0cfe9d2ddf",
     "engine/shaders/black_mesh_page_requests.hlsl": "719513635af62e3ad3761a01a360c6f9b6f6cede1ebe03254c91d8726ed3b447",
     "engine/shaders/black_mesh_page_skin_pack_sources.h": "856c41908d9cc4620b48f94ccd66b930a8b039ff11de5f33d91faf025e4cee7a",
-    "engine/shaders/black_mesh_topdown_sources.h": "7190504f5f7998b40cc96a0b4c0900a30ad5480944b8f7d08c1b42863ac4684a",
+    "engine/shaders/black_mesh_topdown_sources.h": "8ba0b711ae0e9a07d16ae5f6384d6e65d195e2f82daf9cc8759a3a22136bcc3e",
     "engine/shaders/black_scene_deferred_resolve.frag": "06d95e898c8a9bbb0e8f0b9b8119747593ec8a5873d9f36214d5d345a7aa8d2b",
     "engine/shaders/black_scene_deferred_resolve_frag.spv": "78ba99afdc8174c43ee6dd76cf22646d6e7be67abe7b83078c7651fc1c602a80",
     "engine/shaders/black_scene_emissive_raster.frag": "571d17da8a5e4d76069c75fcba3d7ca170ef535deeaec5cc76d39552b8b937b9",
@@ -882,7 +882,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": "a3bc7305caacfe857c33ed8e2351d49b199f27a5f9d22d26f6796d4f75813c45",
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": "329de7f1656827dd31c7d76eef4ad734bd7b52ea22a10b86a0504b6d91fecb2c",
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": "92417f4a0d4a7f10c13fa163367a442de172d58ca26ed809f905249f17b7541c",
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "c7066c7cec280a85ba87d15314335bb8ebf07f07f8657701bc55aa75ad4e55e4",
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "c3ae33bcb7438c85d6a815a6490204b118a967b679bb1bf21713b0f930a40455",
     "engine/shaders/generated/black_geometry_buffer_source.h": "bd40333369c4e1cbf8fdbb847da45403c04c5676773e6bc620f4495a2499d3f3",
     "engine/shaders/generated/black_geometry_resolve_source.h": "10c6afc3a174b96c5bf5fac4e21f0a4677a4bf415906e52b3e728ea5d763ba0e",
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": "118d462bc4264ad8fd5e0c7bac3ca8d6284234e677821d67607fdaed555d82f2",
@@ -892,7 +892,7 @@
     "engine/shaders/generated/black_mesh_cull_comp.h": "eb3557d1fd8aa60babc49a3a657f5692b9969c14617ce512c3860b552a255c26",
     "engine/shaders/generated/black_mesh_hierarchy_cull_comp.h": "3ffdae03af0fb983e7c63bcde5f89834f2363543b47b5e348969aaab5bbcd6c9",
     "engine/shaders/generated/black_mesh_hierarchy_cull_vulkan_hlsl_spv.h": "60623255f48cb135089c81cfe1f1e3a95f045a9bc80d4220237eef9043954428",
-    "engine/shaders/generated/black_mesh_hzb_query_comp.h": "a9039547329976721891f139c14a7599a2346eb06cf8793518cd80ab55d7fb8f",
+    "engine/shaders/generated/black_mesh_hzb_query_comp.h": "7361ed58e209dcab2519c3aa319027737f1e128b3f2971f987457a81bdd9dfa9",
     "engine/shaders/generated/black_mesh_hzb_reduce_comp.h": "33f9f622dbdecb08d7aecf89a9b6b3023b79ddd73be274635ea1bf679a36687f",
     "engine/shaders/generated/black_mesh_leaf_cull_comp.h": "24632845071e9ea183b49bf4cb9d2afb0397dd9e992209582df476f8b187e53b",
     "engine/shaders/generated/black_mesh_leaf_cull_vulkan_hlsl_spv.h": "1eb695acdcd71241dee5cd43967ca17d9251703468b41a2a8559eb0252b732b3",
@@ -4985,7 +4985,7 @@
       "symbol": "kHierarchyCullVulkanHlsl"
     },
     "engine/shaders/generated/black_mesh_hzb_query_comp.h": {
-      "fnv64": "f76161247fd218ee",
+      "fnv64": "03d53cb7617a86d7",
       "source": "engine/shaders/black_mesh_hzb_query.comp",
       "symbol": null
     },

@@ -129,6 +129,33 @@ bool CheckPair(const char* name, std::string_view embedded,
     return false;
 }
 
+// The older HZB embedded strings differ from the standalone source only
+// in formatting (blank lines and GLSL storage block line wrapping).
+std::string CompactWhitespace(std::string_view text) {
+    std::string result;
+    result.reserve(text.size());
+    for(char c:text)if(c!=' '&&c!='\t'&&c!='\r'&&c!='\n')result.push_back(c);
+    return result;
+}
+std::string HzbPolicy(std::string_view text) {
+    const auto begin=text.find("uint spanX = maxX - minX;");
+    const auto end=text.find("results[resultBase + 1u] = level;",begin);
+    if(begin==std::string_view::npos||end==std::string_view::npos)return {};
+    return CompactWhitespace(text.substr(begin,end-begin));
+}
+bool CheckHzbQueryParity(const std::filesystem::path& shaderDir) {
+    const auto hlsl=ReadText(shaderDir/"black_mesh_hzb_query.hlsl");
+    const auto glsl=ReadText(shaderDir/"black_mesh_hzb_query.comp");
+    const auto policy=HzbPolicy(hlsl);
+    const bool equal=!hlsl.empty()&&!glsl.empty()&&!policy.empty()&&
+        CompactWhitespace(hlsl)==CompactWhitespace(black::shaders::kHzbQueryHlsl)&&
+        CompactWhitespace(glsl)==CompactWhitespace(black::shaders::kHzbQueryGlsl)&&
+        policy==HzbPolicy(glsl);
+    if(!equal)std::cerr<<"FAIL: HZB canonical/embedded source or cross-dialect mip policy drift"<<std::endl;
+    else std::cout<<"PASS: HZB canonical/embedded source and cross-dialect mip policy parity"<<std::endl;
+    return equal;
+}
+
 } // namespace
 
 int main() {
@@ -158,8 +185,13 @@ int main() {
     ok &= CheckPair("page-request GLSL", black::shaders::kPageRequestsGlsl,
                     shaderDir / "black_mesh_page_requests.comp");
 
+    ok &= CheckHzbQueryParity(shaderDir);
+
     const auto generatedDir = shaderDir / "generated";
     const std::string flatCullGlsl = ReadText(shaderDir / "black_mesh_cull.comp");
+    ok &= CheckGeneratedProvenance(
+        "HZB query GLSL", ReadText(shaderDir / "black_mesh_hzb_query.comp"),
+        generatedDir / "black_mesh_hzb_query_comp.h");
     ok &= CheckGeneratedProvenance(
         "flat cull GLSL", flatCullGlsl,
         generatedDir / "black_mesh_cull_comp.h");

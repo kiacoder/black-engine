@@ -11,6 +11,7 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace black::rhi;
@@ -119,6 +120,13 @@ int main(int argc, char** argv) {
         if (hwnd) DestroyWindow(hwnd);
         return 77;
     }
+    const auto adapter=device->AdapterName();
+    const bool verifiedSoftware=device->IsVerifiedSoftwareAdapterV1();
+    std::cout<<"HZB adapter: "<<adapter<<" (software verified="<<(verifiedSoftware?"yes":"no")<<")"<<std::endl;
+    if(deviceDesc.gpuHint&&std::string_view(deviceDesc.gpuHint)=="nvidia")
+        check(!verifiedSoftware&&adapter.find("NVIDIA")!=std::string::npos,"requested native NVIDIA adapter verified");
+    if(deviceDesc.gpuHint&&std::string_view(deviceDesc.gpuHint)=="warp")
+        check(verifiedSoftware,"requested WARP software adapter verified");
     check(device->CapabilityTier() >= Tier::Modern,
           "GPU HZB backend exposes compute/storage tier");
 
@@ -448,6 +456,44 @@ int main(int argc, char** argv) {
             0u, 0u, width + 1u, height,
             0.8f, 0.0f});
 
+        // Select actual raster-covered elongated rectangles for which the
+        // old enclosing square mip inherited a clear texel. Require useful
+        // refinement in both orientations, then verify GPU verdict and mip.
+        if(width>=64u && height>=64u) {
+            for(bool vertical:{false,true}) {
+                bool found=false;
+                for(std::uint32_t length:{64u,32u,16u,8u}) {
+                    const auto rw=vertical?1u:length,rh=vertical?length:1u;
+                    if(rw>width||rh>height)continue;
+                    for(std::uint32_t y=0;!found&&y<=height-rh;y+=(std::max)(1u,height/32u))
+                        for(std::uint32_t x=0;!found&&x<=width-rw;x+=(std::max)(1u,width/32u)) {
+                            const black::mesh::BlackMeshHzbRect strip{x,y,x+rw,y+rh,0.95f,1.0e-5f};
+                            std::uint32_t chosen=0,legacy=0,footprint=length;
+                            while(footprint>1u&&legacy+1u<cpuReference.levels.size()) {
+                                footprint=(footprint+1u)/2u;++legacy;
+                            }
+                            if(black::mesh::TestBlackMeshHzbOcclusion(cpuReference,strip,&chosen)!=
+                               black::mesh::BlackMeshHzbVisibility::occluded||chosen>=legacy)continue;
+                            const auto& mip=cpuReference.levels[legacy];
+                            float coarseMax=0.0f;
+                            for(auto sy=y>>legacy;sy<=((strip.maxY-1u)>>legacy);++sy)
+                                for(auto sx=x>>legacy;sx<=((strip.maxX-1u)>>legacy);++sx)
+                                    coarseMax=(std::max)(coarseMax,cpuReference.depths[
+                                        static_cast<std::size_t>(mip.offset+std::uint64_t(sy)*mip.width+sx)]);
+                            if(coarseMax+strip.depthBias>=strip.nearestDepth) {
+                                queries.push_back(strip);found=true;
+                                std::cout<<"Refined "<<(vertical?"vertical":"horizontal")
+                                         <<" raster strip "<<length<<"x1: legacy mip "<<legacy
+                                         <<", bounded mip "<<chosen<<std::endl;
+                            }
+                        }
+                    if(found)break;
+                }
+                check(found,vertical?"refined vertical raster strip eliminates coarse false-visible":
+                                     "refined horizontal raster strip eliminates coarse false-visible");
+            }
+        }
+
         std::vector<black::mesh::BlackMeshGpuHzbQueryResult>
             expected(queries.size());
         std::uint32_t expectedOccluded = 0u;
@@ -501,6 +547,8 @@ int main(int argc, char** argv) {
         }
         check(queryParity,
               "GPU HZB visibility verdicts and mip choices exactly match BM-85 CPU oracle");
+        if(queryParity)std::cout<<"PASS: HZB query parity "<<actual.size()
+                                <<" exact visibility/mip results"<<std::endl;
     }
 
     std::cout

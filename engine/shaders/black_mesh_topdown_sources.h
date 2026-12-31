@@ -1156,6 +1156,17 @@ void main(uint3 dispatchId : SV_DispatchThreadID) {
         footprint = (footprint + 1u) / 2u;
         ++level;
     }
+    // Match the CPU reference: refine elongated rectangles within a bounded
+    // conservative covering-cell budget, not only their center or corners.
+    if (max(spanX, spanY) / min(spanX, spanY) >= 4u) {
+        while (level > 0u) {
+            uint fine = level - 1u;
+            uint columns = ((maxX - 1u) >> fine) - (minX >> fine) + 1u;
+            uint rows = ((maxY - 1u) >> fine) - (minY >> fine) + 1u;
+            if (columns > 16u / rows) break;
+            level = fine;
+        }
+    }
     results[resultBase + 1u] = level;
     uint m = 4u + level * 3u;
     uint levelWidth = metadata[m + 0u];
@@ -1213,6 +1224,17 @@ void main() {
     while (footprint > 1u && level + 1u < levelCount) {
         footprint = (footprint + 1u) / 2u;
         ++level;
+    }
+    // Match the CPU reference: refine elongated rectangles within a bounded
+    // conservative covering-cell budget, not only their center or corners.
+    if (max(spanX, spanY) / min(spanX, spanY) >= 4u) {
+        while (level > 0u) {
+            uint fine = level - 1u;
+            uint columns = ((maxX - 1u) >> fine) - (minX >> fine) + 1u;
+            uint rows = ((maxY - 1u) >> fine) - (minY >> fine) + 1u;
+            if (columns > 16u / rows) break;
+            level = fine;
+        }
     }
     results[resultBase + 1u] = level;
     uint m = 4u + level * 3u;

@@ -94,6 +94,31 @@ int main() {
           selectedLevel == 1u,
           "clear texel outside query footprint does not prevent valid occlusion");
 
+    bool thinOcclusion=true, thinFailOpen=true;
+    for (bool vertical:{false,true}) {
+        const std::uint32_t w=vertical?16u:64u, h=vertical?64u:16u;
+        std::vector<float> strip(static_cast<std::size_t>(w)*h,1.0f);
+        for(std::uint32_t y=0;y<h;++y)
+            for(std::uint32_t x=0;x<w;++x)
+                if((vertical?x:y)<4u)strip[static_cast<std::size_t>(y)*w+x]=0.2f;
+        BlackMeshHzbPyramid narrow;
+        const BlackMeshHzbRect rect{0u,0u,vertical?1u:64u,vertical?64u:1u,0.8f,0.0f};
+        if(!BuildBlackMeshHzbPyramid(strip,w,h,narrow,error)) {
+            thinOcclusion=false;thinFailOpen=false;continue;
+        }
+        std::uint32_t narrowLevel=UINT32_MAX;
+        thinOcclusion &= TestBlackMeshHzbOcclusion(narrow,rect,&narrowLevel)==
+            BlackMeshHzbVisibility::occluded && narrowLevel==2u;
+        const auto cols=((rect.maxX-1u)>>narrowLevel)-(rect.minX>>narrowLevel)+1u;
+        const auto rows=((rect.maxY-1u)>>narrowLevel)-(rect.minY>>narrowLevel)+1u;
+        thinOcclusion &= cols<=16u/rows;
+        strip[0]=1.0f;
+        if(!BuildBlackMeshHzbPyramid(strip,w,h,narrow,error)) {thinFailOpen=false;continue;}
+        thinFailOpen &= TestBlackMeshHzbOcclusion(narrow,rect)==BlackMeshHzbVisibility::visible;
+    }
+    Check(thinOcclusion,"thin horizontal and vertical covered strips refine to 16 conservative mip cells");
+    Check(thinFailOpen,"clear source pixel in either thin strip still fails open");
+
     std::vector<float> oddDepth(15u, 0.1f);
     oddDepth.back() = 0.9f;
     BlackMeshHzbPyramid odd;
@@ -212,7 +237,15 @@ int main() {
                     for (auto x = rect.minX; x < rect.maxX; ++x)
                         farthest = (std::max)(farthest, input[static_cast<std::size_t>(OraclePixelOffset(y, w, x))]);
                 ++queries;
-                if (TestBlackMeshHzbOcclusion(candidate, rect) == BlackMeshHzbVisibility::occluded) {
+                std::uint32_t chosen=0;
+                const auto verdict=TestBlackMeshHzbOcclusion(candidate,rect,&chosen);
+                const auto sx=rect.maxX-rect.minX,sy=rect.maxY-rect.minY;
+                if((std::max)(sx,sy)/(std::min)(sx,sy)>=4u) {
+                    const auto columns=((rect.maxX-1u)>>chosen)-(rect.minX>>chosen)+1u;
+                    const auto rows=((rect.maxY-1u)>>chosen)-(rect.minY>>chosen)+1u;
+                    if(columns>16u/rows)queryOracle=false;
+                }
+                if (verdict == BlackMeshHzbVisibility::occluded) {
                     ++occluded;
                     if (!(farthest + rect.depthBias < rect.nearestDepth)) queryOracle = false;
                 }
@@ -222,6 +255,61 @@ int main() {
     Check(mipOracle, "110 odd-sized pyramids match independent source-pixel max oracle");
     Check(queryOracle && queries == 7040u && occluded > 0u,
           "7040 bounded queries never falsely occlude versus full-resolution oracle");
+
+    // Adversarial alternating 4-pixel occluder strips and 12-pixel clear
+    // gaps, tested in both orientations. Compare the previous square-mip
+    // policy to the new bounded cover and independent full-resolution truth.
+    std::uint32_t stripSeed=0x92be643du;
+    const auto stripRandom=[&]() {
+        stripSeed=stripSeed*1664525u+1013904223u;return stripSeed>>8u;
+    };
+    unsigned stripQueries=0,truth=0,legacyHits=0,refinedHits=0;
+    unsigned falseOcclusions=0,oldHitsLost=0,maxCells=0;
+    for(bool vertical:{false,true}) {
+        constexpr std::uint32_t w=128u,h=128u;
+        std::vector<float> strip(static_cast<std::size_t>(w)*h,1.0f);
+        for(std::uint32_t y=0;y<h;++y)
+            for(std::uint32_t x=0;x<w;++x)
+                if((vertical?x:y)%16u<4u)strip[static_cast<std::size_t>(OraclePixelOffset(y,w,x))]=0.2f;
+        BlackMeshHzbPyramid stripes;
+        if(!BuildBlackMeshHzbPyramid(strip,w,h,stripes,error))continue;
+        for(unsigned i=0;i<10000;++i) {
+            const auto thin=1u+stripRandom()%4u;
+            const auto longside=4u*thin+stripRandom()%(129u-4u*thin);
+            const auto rw=vertical?thin:longside,rh=vertical?longside:thin;
+            const auto x=stripRandom()%(w-rw+1u),y=stripRandom()%(h-rh+1u);
+            const BlackMeshHzbRect r{x,y,x+rw,y+rh,0.8f,0.0f};
+            float fullMax=0.0f;
+            for(auto yy=y;yy<r.maxY;++yy)
+                for(auto xx=x;xx<r.maxX;++xx)
+                    fullMax=(std::max)(fullMax,strip[static_cast<std::size_t>(OraclePixelOffset(yy,w,xx))]);
+            const bool exact=fullMax<r.nearestDepth;
+            std::uint32_t legacy=0u,footprint=longside;
+            while(footprint>1u&&legacy+1u<stripes.levels.size()) {
+                footprint=(footprint+1u)/2u;++legacy;
+            }
+            const auto& mip=stripes.levels[legacy];
+            float coarseMax=0.0f;
+            for(auto yy=y>>legacy;yy<=((r.maxY-1u)>>legacy);++yy)
+                for(auto xx=x>>legacy;xx<=((r.maxX-1u)>>legacy);++xx)
+                    coarseMax=(std::max)(coarseMax,stripes.depths[
+                        static_cast<std::size_t>(mip.offset+OraclePixelOffset(yy,mip.width,xx))]);
+            const bool old=coarseMax<r.nearestDepth;
+            std::uint32_t refinedLevel=0;
+            const bool refined=TestBlackMeshHzbOcclusion(stripes,r,&refinedLevel)==BlackMeshHzbVisibility::occluded;
+            const auto cells=(((r.maxX-1u)>>refinedLevel)-(x>>refinedLevel)+1u)*
+                             (((r.maxY-1u)>>refinedLevel)-(y>>refinedLevel)+1u);
+            ++stripQueries;truth+=exact;legacyHits+=old;refinedHits+=refined;
+            falseOcclusions+=refined&&!exact;oldHitsLost+=old&&!refined;maxCells=(std::max)(maxCells,cells);
+        }
+    }
+    std::cout<<"HZB elongated-strip oracle: "<<stripQueries<<" queries, "<<truth<<" truly covered, "
+             <<legacyHits<<" legacy occluded, "<<refinedHits<<" refined occluded, "
+             <<falseOcclusions<<" false occlusions, "<<oldHitsLost<<" previous hits lost, "
+             <<maxCells<<" max cells"<<std::endl;
+    Check(stripQueries==20000u&&truth==3182u&&legacyHits==12u&&refinedHits>=1474u&&
+          falseOcclusions==0u&&oldHitsLost==0u&&maxCells<=16u,
+          "bounded refinement improves deterministic elongated-strip occlusion without unsafe culling");
 
     std::cout << (failures
         ? "Black-Mesh HZB tests FAILED\n"

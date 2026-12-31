@@ -78,6 +78,11 @@ class GateTests(unittest.TestCase):
         self.assertIn("rhi_d3d12_cache_lifetime_tests --warp-ordered-teardown-only",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("renderer_h36b_cloud_edit_warp", workflow)
+        self.assertIn("black_mesh_hzb_query_warp", workflow)
+        self.assertIn("PASS: HZB query parity 7 exact visibility/mip results", workflow)
+        self.assertIn("Page skin batch submission: 5 pages, 2 fences", workflow)
+        self.assertIn("add_test(NAME black_mesh_hzb_query_warp COMMAND black_mesh_hzb_gpu_tests d3d12)",
+                      (root / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("renderer_h36b_weather_live_tests d3d12 cloudedit warp",
                       (root / "CMakeLists.txt").read_text(encoding="utf-8"))
         self.assertIn("rhi_d3d12_tests --warp-placed-buffers-only",

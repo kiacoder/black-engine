@@ -529,6 +529,10 @@ add_executable(scene_tests tests/scene_tests.cpp)
     set_tests_properties(black_mesh_hzb_gpu_d3d12_1080p_production PROPERTIES ENVIRONMENT
         "BLACK_MESH_HZB_TEST_WIDTH=1920;BLACK_MESH_HZB_TEST_HEIGHT=1080;BLACK_MESH_HZB_TEST_NO_CAPTURE=1;BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
     add_test(NAME black_mesh_hzb_gpu_vulkan COMMAND black_mesh_hzb_gpu_tests vulkan)
+    add_test(NAME black_mesh_hzb_query_warp COMMAND black_mesh_hzb_gpu_tests d3d12)
+    set_tests_properties(black_mesh_hzb_query_warp PROPERTIES
+        ENVIRONMENT "BLACK_ENGINE_GPU=warp;BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1"
+        SKIP_RETURN_CODE 77 TIMEOUT 60 LABELS "software-graphics")
     add_test(NAME black_mesh_hzb_gpu_d3d12_odd_production COMMAND black_mesh_hzb_gpu_tests d3d12)
     set_tests_properties(black_mesh_hzb_gpu_d3d12_odd_production PROPERTIES ENVIRONMENT
         "BLACK_MESH_HZB_TEST_WIDTH=641;BLACK_MESH_HZB_TEST_HEIGHT=361;BLACK_MESH_HZB_TEST_NO_READBACK=1;BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")

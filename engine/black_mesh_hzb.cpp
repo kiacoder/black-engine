@@ -198,6 +198,20 @@ BlackMeshHzbVisibility TestBlackMeshHzbOcclusion(
         footprint = (footprint + 1u) / 2u;
         ++level;
     }
+    // A long, thin query can inherit unrelated clear depth from a coarse
+    // square mip. Refine only high-aspect queries while the conservative
+    // covering rectangle needs at most sixteen cells. Keep ordinary queries
+    // on the previous mip policy and avoid overflow in the work-budget test.
+    const std::uint32_t minimumSpan = (std::min)(spanX, spanY);
+    if (maximumSpan / minimumSpan >= 4u) {
+        while (level > 0u) {
+            const std::uint32_t fine = level - 1u;
+            const std::uint32_t columns = ((rect.maxX - 1u) >> fine) - (rect.minX >> fine) + 1u;
+            const std::uint32_t rows = ((rect.maxY - 1u) >> fine) - (rect.minY >> fine) + 1u;
+            if (columns > 16u / rows) break;
+            level = fine;
+        }
+    }
     if (selectedLevel) *selectedLevel = level;
 
     const auto& hzb = pyramid.levels[level];
