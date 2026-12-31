@@ -1174,7 +1174,7 @@
       "area": "GPU",
       "severity": "medium",
       "title": "Page deformation recreates transient GPU buffers for every invocation",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {

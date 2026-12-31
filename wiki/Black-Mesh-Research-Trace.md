@@ -20,7 +20,7 @@ Using a section reference from another independently validated mapping previousl
 
 ## Bounded synchronous page skinning scratch (2026-12-31)
 
-One exact-size scratch set (four buffers) is cached only after completed fence/readback validation. Output buffers keep independent lifetime. Three actual streamed BSX modes pass on verified WARP and both RTX 4060 native APIs. Four poses across two sizes allocate 8 scratch buffers rather than 16; previously returned results remain CPU-oracle correct, a rejected refresh retires its set, and fresh retry succeeds. The synchronous fence and idle retained memory tradeoff remain. [Regression](../tests/black_mesh_extended_page_warp_tests.cpp). Exact hosted qualification pending.
+One exact-size scratch set (four buffers) is cached only after completed fence/readback validation. Output buffers keep independent lifetime. Three actual streamed BSX modes pass on verified WARP and both RTX 4060 native APIs. Four poses across two sizes allocate 8 scratch buffers rather than 16; previously returned results remain CPU-oracle correct, a rejected refresh retires its set, and fresh retry succeeds. The synchronous fence and idle retained memory tradeoff remain. [Regression](../tests/black_mesh_extended_page_warp_tests.cpp). Exact 7004d33 passed all ten hosted workflows, including software graphics 52911454034 (11/11 WARP tests, no skips; three scratch reuse and three rejection/retry receipts).
 
 ## Synchronous GPU skinning retry (2026-12-31)
 
