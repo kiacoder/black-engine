@@ -8,4 +8,8 @@ The final ordinary fixture has four pinned legacy pages: one triangle, two trian
 
 A control build used the exact 303dcae old scheduler translation unit with the new reader reason API and final test fixture. It failed specifically at the expected backfill assertion, while the corrected scheduler passed. Final native Windows CPU-only residency and reader CTests 2/2, fresh GCC 15.2 Release 2/2, strict GCC -O3 -Wall -Wextra -Wpedantic -Werror changed reader/runtime TUs, local cooperative BLACK_PLATFORM_WASM reader/runtime (native GCC simulation, not actual browser execution), and scoped ASan/UBSan test+reader/runtime TUs linked to Release dependencies passed. The earlier three-page fixture also passed; the final four-page fixture reran all checks including the expected baseline failure. Initial edit command hit a nonunique source anchor after three files; the corrected scoped patch and tests completed.
 
-No I/O throughput, frame-rate or physical GPU claim is made. Hosted qualification pending.
+No I/O throughput, frame-rate or physical GPU claim is made. Hosted qualification completed (see below).
+
+## Hosted qualification
+
+Exact published main 9e2bc798f274892980ea972e25bb2a569c28abb8: all eight triggered push workflows succeeded, checked 2026-12-31 04:35 Tehran. Repository integrity 52873942287; Pages 52873942392; physics 52873942351; WASM 52873942399; Linux CPU research 52873942317; CPU parser sanitizers 52873942257; Windows CPU smoke 52873942394; interchange 52873942369. The software graphics workflow was not triggered on this CPU-only change; no physical GPU qualification is implied.

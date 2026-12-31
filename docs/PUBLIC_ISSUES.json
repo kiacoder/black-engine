@@ -686,7 +686,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "Streaming ScheduleWanted breaks on the first saturated page",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {

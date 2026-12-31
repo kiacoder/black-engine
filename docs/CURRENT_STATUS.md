@@ -8,7 +8,7 @@ Explicit prefetch stages valid logical intent batches before bounded I/O admissi
 
 ## 31 December 2026 - streaming byte-budget backfill
 
-Reader distinguishes byte versus slot saturation and scheduler permits one bounded smaller-page backfill pass before prioritizing the deferred page. Exact baseline fails the mixed-charge fixture; corrected Windows/GCC, cooperative and scoped sanitizer paths pass. [Evidence and limits](BLACK_ENGINE_CORE_STREAMING_BYTE_BACKFILL_2026-12-31.md); hosted qualification pending.
+Reader distinguishes byte versus slot saturation and scheduler permits one bounded smaller-page backfill pass before prioritizing the deferred page. Exact baseline fails the mixed-charge fixture; corrected Windows/GCC, cooperative and scoped sanitizer paths pass. [Evidence and limits](BLACK_ENGINE_CORE_STREAMING_BYTE_BACKFILL_2026-12-31.md); exact 9e2bc79 hosted qualification 8/8 passed.
 
 ## 31 December 2026 - synchronous scene traversal
 
