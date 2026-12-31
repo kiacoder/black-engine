@@ -902,7 +902,7 @@
       "area": "GPU",
       "severity": "critical",
       "title": "Black-Mesh hierarchy shader capacity and bounds verification",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "bug"
     },
     {
