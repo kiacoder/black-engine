@@ -1139,6 +1139,12 @@
       "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
       "role": "build-generator"
     },
+    "compile_certified_frontier_shader.py": {
+      "current_references": [],
+      "entrypoint": "argparse",
+      "reason": "Shader or source generation build operation; stdout/status may be consumed by build tooling.",
+      "role": "build-generator"
+    },
     "compile_clustered_lighting_shader.py": {
       "current_references": [
         "CMakeLists.txt"
