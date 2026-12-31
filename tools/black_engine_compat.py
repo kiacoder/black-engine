@@ -5,10 +5,12 @@ from __future__ import annotations
 import argparse
 import fnmatch
 import hashlib
+import os
 import json
 from pathlib import Path
 import re
 import subprocess
+import urllib.request
 
 from cli_diagnostics import parse_cli, get_logger
 
@@ -20,6 +22,15 @@ ENTRYPOINTS = ("engine/black_math.h", "engine/mesh.h", "engine/renderer.h",
 HEX = re.compile(r"[0-9a-f]{64}")
 REV = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 BUILD_FIELDS = ("platform", "architecture", "compiler", "configuration", "runtime")
+UPSTREAM = "https://api.github.com/repos/kiacoder/black-engine/commits/main"
+ARCHIVE_FILE_LIMIT = 50000
+ARCHIVE_BYTE_LIMIT = 8 * 1024**3
+CHANGE_VALUES = {
+    "source_api": {"unknown", "unchanged", "additive", "breaking"},
+    "binary_abi": {"unknown", "unchanged", "rebuild-required", "breaking"},
+    "serialized_format": {"unknown", "unchanged", "backward-compatible", "breaking"},
+    "behavior": {"unknown", "compatible", "breaking"},
+}
 
 
 def unique(pairs):
@@ -127,10 +138,106 @@ def inventory(root, patterns):
     return entries
 
 
+def safe_archive_path(name):
+    if not isinstance(name,str) or not name or len(name)>1024 or "\\" in name or ":" in name or any(ord(c)<32 for c in name):
+        return False
+    parts=name.split("/")
+    reserved={"con","prn","aux","nul",*{f"com{i}" for i in range(1,10)},*{f"lpt{i}" for i in range(1,10)}}
+    return all(part not in {"",".",".."} and not part.endswith(("."," ")) and
+               not any(c in part for c in '<>"|?*') and part.split('.')[0].casefold() not in reserved for part in parts)
+
+
+def archive_inventory(root):
+    root=root.resolve(strict=True)
+    if not root.is_dir():
+        raise ValueError("archive root must be a directory")
+    entries={}
+    folded=set()
+    total=0
+    def unreadable(error):
+        raise error
+    for directory, dirs, files in os.walk(root,followlinks=False,onerror=unreadable):
+        for name in sorted(dirs+files):
+            entry=Path(directory)/name
+            relative=entry.relative_to(root).as_posix()
+            if (not safe_archive_path(relative) or entry.is_symlink() or
+                getattr(entry,"is_junction",lambda:False)() or not entry.resolve().is_relative_to(root)):
+                raise ValueError("source archive contains unsafe path or link")
+            if relative.casefold() in folded:
+                raise ValueError("source archive contains case-colliding paths")
+            folded.add(relative.casefold())
+            if len(folded)>ARCHIVE_FILE_LIMIT:
+                raise ValueError("source archive exceeds entry cap")
+            if name==".git":
+                raise ValueError("source archive must not contain Git metadata")
+            if entry.is_dir():
+                continue
+            if not entry.is_file():
+                raise ValueError("source archive contains non-regular file")
+            size=entry.stat().st_size
+            total+=size
+            if total>ARCHIVE_BYTE_LIMIT:
+                raise ValueError("source archive exceeds byte cap")
+            info=digest_file(entry)
+            if info["bytes"]!=size:
+                raise ValueError("source archive changed during inventory")
+            entries[relative]=info
+    if not entries or "CMakeLists.txt" not in entries:
+        raise ValueError("source archive must include CMakeLists.txt")
+    return entries
+
+
+def archive_manifest(source,root):
+    source=validate(source)
+    if source["kind"]!="source" or source["source"].get("observed_checkout_clean") is False:
+        raise ValueError("archive requires a committed source identity")
+    return validate({"schema":SCHEMA,"kind":"archive","channel":PREVIEW,
+                     "source":source["source"],"archive_files":archive_inventory(root),
+                     "capabilities":source["capabilities"]})
+
+
+def validated_review(before,after,classes,evidence,migration):
+    a=validate(before)["source"];b=validate(after)["source"]
+    if set(classes)!=set(CHANGE_VALUES) or any(v not in CHANGE_VALUES[k] for k,v in classes.items()):
+        raise ValueError("invalid compatibility change classification")
+    if any(v!="unknown" for v in classes.values()) and not evidence.strip():
+        raise ValueError("reviewed classification requires evidence")
+    if any(v=="breaking" for v in classes.values()) and not migration.strip():
+        raise ValueError("breaking classification requires migration guidance")
+    return {"schema":SCHEMA,"kind":"reviewed-change","before":a["revision"],"after":b["revision"],
+            "before_tree":a["tree"],"after_tree":b["tree"],"classes":classes,
+            "evidence":evidence,"migration":migration,"authority":"reviewer-declared-not-independent-certification"}
+
+
+def upstream_status(local_revision,allow_network):
+    if not allow_network:
+        raise ValueError("explicit --allow-network required; no network request made")
+    if not isinstance(local_revision,str) or not REV.fullmatch(local_revision):
+        raise ValueError("local revision must be an exact SHA")
+    request=urllib.request.Request(UPSTREAM,headers={"User-Agent":"BlackEngine-compat-preview","Accept":"application/vnd.github+json"})
+    # Fixed official upstream endpoint, no credentials, no engine downloads or checkout.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self,*args,**kwargs):
+            return None
+    opener=urllib.request.build_opener(NoRedirect)
+    with opener.open(request,timeout=10) as response:
+        if response.geturl()!=UPSTREAM:
+            raise ValueError("unexpected upstream redirect")
+        raw=response.read(1024*1024+1)
+    if len(raw)>1024*1024:
+        raise ValueError("upstream metadata exceeds cap")
+    remote=json.loads(raw.decode("utf-8"),object_pairs_hook=unique).get("sha")
+    if not isinstance(remote,str) or not REV.fullmatch(remote):
+        raise ValueError("upstream revision missing or invalid")
+    return {"schema":SCHEMA,"local":local_revision,"upstream":remote,
+            "result":"same" if local_revision==remote else "different-revision-review-required",
+            "compatibility":"unknown-until-qualified","engine_downloaded":False,"replaced":False}
+
+
 def validate(manifest):
-    if not isinstance(manifest, dict) or manifest.get("schema") != SCHEMA or manifest.get("channel") != PREVIEW:
+    if not isinstance(manifest, dict) or type(manifest.get("schema")) is not int or manifest.get("schema") != SCHEMA or manifest.get("channel") != PREVIEW:
         raise ValueError("unsupported manifest schema/channel")
-    if manifest.get("kind") not in {"source", "package"}:
+    if manifest.get("kind") not in {"source", "package", "archive"}:
         raise ValueError("unsupported manifest kind")
     s = manifest["source"]
     if not all(isinstance(s.get(x), str) and REV.fullmatch(s[x]) for x in ("revision", "tree")):
@@ -149,6 +256,18 @@ def validate(manifest):
             raise ValueError("invalid capability status")
         if info["status"] == "verified" and (not isinstance(info.get("evidence"), str) or not info["evidence"].strip()):
             raise ValueError("verified capability requires evidence")
+    if manifest["kind"] == "archive":
+        entries=manifest.get("archive_files")
+        if not isinstance(entries,dict) or not entries or len(entries)>ARCHIVE_FILE_LIMIT or "CMakeLists.txt" not in entries:
+            raise ValueError("invalid source archive inventory")
+        if len({k.casefold() for k in entries})!=len(entries):
+            raise ValueError("archive paths collide")
+        total=0
+        for name,info in entries.items():
+            if not safe_archive_path(name) or not isinstance(info,dict) or not isinstance(info.get("sha256"),str) or not HEX.fullmatch(info["sha256"]) or type(info.get("bytes")) is not int or info["bytes"]<0:
+                raise ValueError("invalid archive file identity")
+            total+=info["bytes"]
+        if total>ARCHIVE_BYTE_LIMIT:raise ValueError("source archive exceeds byte cap")
     if manifest["kind"] == "package":
         build = manifest["build"]
         if any(not isinstance(build.get(k), str) or not build[k].strip() for k in BUILD_FIELDS):
@@ -184,7 +303,8 @@ def lock_manifest(manifest):
 
 
 def verify_lock(lock, candidate, source_root=None, artifact_root=None, required=()):
-    if lock.get("schema") != SCHEMA or fingerprint(lock["manifest"]) != lock.get("manifest_sha256"):
+    if type(lock.get("schema")) is not int or lock.get("schema") != SCHEMA or fingerprint(lock["manifest"]) != lock.get("manifest_sha256"):
+
         raise ValueError("lock manifest checksum mismatch")
     expected = validate(lock["manifest"])
     candidate = validate(candidate)
@@ -205,6 +325,18 @@ def verify_lock(lock, candidate, source_root=None, artifact_root=None, required=
             actual = source_manifest(source_root)
             if actual["source"]["revision"] != src["revision"] or actual["source"]["tree"] != src["tree"] or actual["source"]["header_fingerprint"] != src["header_fingerprint"] or not actual["source"]["observed_checkout_clean"]:
                 issues.append("actual source checkout does not match clean candidate")
+    elif candidate["kind"]=="archive" and expected["kind"]=="archive":
+        if candidate["archive_files"]!=expected["archive_files"]:
+            issues.append("locked source archive inventory differs")
+        if source_root is None:
+            issues.append("source-root required for actual archive verification")
+        else:
+            try:
+                actual=archive_inventory(source_root)
+            except (OSError,ValueError):
+                issues.append("actual archive inventory unavailable or invalid")
+            else:
+                if actual!=candidate["archive_files"]:issues.append("actual source archive inventory/hash differs")
     elif expected["kind"] == "package":
         if candidate["build"] != expected["build"]:
             issues.append("declared compiler/platform/config/runtime identity differs")
@@ -234,12 +366,12 @@ def verify_lock(lock, candidate, source_root=None, artifact_root=None, required=
             "issues": issues}
 
 
-def classify(repo, before, after):
+def classify(repo, before, after, review=None):
     a, b = source_manifest(repo, before), source_manifest(repo, after)
     names = [p.decode("utf-8") for p in git(repo, "diff", "--name-only", "-z", a["source"]["revision"], b["source"]["revision"]).split(b"\0") if p]
     documentation = all(p.startswith(("docs/", "wiki/")) or p in {"README.md", "tools/repository_storage_budget.json"} for p in names)
     changed_headers = a["source"]["header_fingerprint"] != b["source"]["header_fingerprint"]
-    return {"schema": SCHEMA, "before": a["source"]["revision"], "after": b["source"]["revision"],
+    result = {"schema": SCHEMA, "before": a["source"]["revision"], "after": b["source"]["revision"],
             "change": "identical" if not names else "docs-or-storage-metadata" if documentation else
                       "headers-changed-review-api-and-abi" if changed_headers else "runtime-or-build-review",
             "source_api": "header-bytes-unchanged-not-compile-tested" if not changed_headers else "unknown-additive-or-breaking",
@@ -247,6 +379,11 @@ def classify(repo, before, after):
             "serialized_format": "unknown-until-reviewed",
             "behavior": "unknown-until-tested",
             "changed_files": names}
+    if review is not None:
+        verified=validated_review(a,b,review["classes"],review["evidence"],review["migration"])
+        if verified!=review:raise ValueError("reviewed-change record does not match exact revisions/trees")
+        result["review"]=review
+    return result
 
 
 def main():
@@ -259,13 +396,19 @@ def main():
     for k in BUILD_FIELDS:
         p.add_argument("--" + k, required=True)
     p.add_argument("--capabilities", type=Path); p.add_argument("--output", type=Path)
+    p = sub.add_parser("archive"); p.add_argument("--source-manifest",type=Path,required=True)
+    p.add_argument("--source-root",type=Path,required=True);p.add_argument("--output",type=Path)
+    p = sub.add_parser("review-change");p.add_argument("--before-manifest",type=Path,required=True);p.add_argument("--after-manifest",type=Path,required=True)
+    for key,values in CHANGE_VALUES.items():p.add_argument("--"+key.replace("_","-"),choices=sorted(values),default="unknown")
+    p.add_argument("--evidence",default="");p.add_argument("--migration",default="");p.add_argument("--output",type=Path)
+    p = sub.add_parser("upstream");p.add_argument("--revision",required=True);p.add_argument("--allow-network",action="store_true")
     p = sub.add_parser("lock"); p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p = sub.add_parser("check"); p.add_argument("--lock", type=Path, required=True)
     p.add_argument("--candidate", type=Path, required=True); p.add_argument("--source-root", type=Path)
     p.add_argument("--artifact-root", type=Path); p.add_argument("--require", action="append", default=[])
     p = sub.add_parser("classify"); p.add_argument("--repo", type=Path, required=True)
-    p.add_argument("--before", required=True); p.add_argument("--after", required=True); p.add_argument("--output", type=Path)
+    p.add_argument("--before", required=True); p.add_argument("--after", required=True); p.add_argument("--output", type=Path);p.add_argument("--review-file",type=Path)
     args = parse_cli(parser, "black-engine-compat")
     try:
         if args.command == "source":
@@ -274,6 +417,12 @@ def main():
             result = package_manifest(load(args.source_manifest), args.artifact_root, args.pattern,
                                       {k: getattr(args,k) for k in BUILD_FIELDS},
                                       load(args.capabilities) if args.capabilities else {})
+        elif args.command == "archive":
+            result=archive_manifest(load(args.source_manifest),args.source_root)
+        elif args.command == "review-change":
+            result=validated_review(load(args.before_manifest),load(args.after_manifest),{k:getattr(args,k) for k in CHANGE_VALUES},args.evidence,args.migration)
+        elif args.command == "upstream":
+            result=upstream_status(args.revision,args.allow_network)
         elif args.command == "lock":
             result = lock_manifest(load(args.manifest))
             write_new(args.output, result)
@@ -281,8 +430,8 @@ def main():
             result = verify_lock(load(args.lock), load(args.candidate), args.source_root,
                                  args.artifact_root, args.require)
         else:
-            result = classify(args.repo, args.before, args.after)
-        if args.command in {"source","package","classify"} and args.output:
+            result = classify(args.repo, args.before, args.after,load(args.review_file) if args.review_file else None)
+        if args.command in {"source","package","archive","review-change","classify"} and args.output:
             write_new(args.output,result)
         print(json.dumps(result, sort_keys=True, ensure_ascii=False))
         return 1 if result.get("result") == "refused" else 0

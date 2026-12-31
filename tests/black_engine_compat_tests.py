@@ -131,6 +131,94 @@ class CompatibilityTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compat.inventory(linux,["libblack_*.a","*.so"])
 
+    def test_source_archive_offline_without_git(self):
+        archive=self.root/"archive"
+        archive.mkdir()
+        (archive/"CMakeLists.txt").write_text("project(BlackEngine VERSION 0.1.0 LANGUAGES CXX)\n",encoding="utf-8")
+        (archive/"engine").mkdir()
+        (archive/"engine"/"renderer.h").write_text("preview header",encoding="utf-8")
+        manifest=compat.archive_manifest(self.baseline,archive)
+        lock=compat.lock_manifest(manifest)
+        with patch.object(compat.subprocess,"check_output",side_effect=AssertionError("archive verification must not run git")):
+            self.assertEqual(compat.verify_lock(lock,manifest,source_root=archive)["result"],"match")
+        (archive/"engine"/"renderer.h").write_text("modified",encoding="utf-8")
+        self.assertEqual(compat.verify_lock(lock,manifest,source_root=archive)["result"],"refused")
+        (archive/"engine"/"renderer.h").write_text("preview header",encoding="utf-8")
+        (archive/"extra.txt").write_text("extra",encoding="utf-8")
+        self.assertEqual(compat.verify_lock(lock,manifest,source_root=archive)["result"],"refused")
+        (archive/"extra.txt").unlink()
+        (archive/"engine"/"renderer.h").unlink()
+        self.assertEqual(compat.verify_lock(lock,manifest,source_root=archive)["result"],"refused")
+
+    def test_archive_path_and_link_contract(self):
+        for invalid in ("../outside", "/absolute", "a\\\\b", "C:drive", "nul.txt", "a?.txt", "foo/..", "foo//bar", "ends."):
+            self.assertFalse(compat.safe_archive_path(invalid), invalid)
+        self.assertTrue(compat.safe_archive_path("engine/rhi/device.h"))
+        archive=self.root/"archive";archive.mkdir()
+        (archive/"CMakeLists.txt").write_text("fixture",encoding="utf-8")
+        (archive/".git").mkdir()
+        with self.assertRaises(ValueError):
+            compat.archive_inventory(archive)
+
+    def test_reviewed_change_requires_evidence_migration_and_exact_revisions(self):
+        after=copy.deepcopy(self.baseline);after["source"]["revision"]="8"*40;after["source"]["tree"]="9"*40
+        classes={k:"unknown" for k in compat.CHANGE_VALUES}
+        classes["source_api"]="additive";classes["binary_abi"]="rebuild-required";classes["serialized_format"]="breaking"
+        with self.assertRaises(ValueError):
+            compat.validated_review(self.baseline,after,classes,"","migration")
+        with self.assertRaises(ValueError):
+            compat.validated_review(self.baseline,after,classes,"review receipt","")
+        review=compat.validated_review(self.baseline,after,classes,"review receipt","rebuild and migrate files")
+        with patch.object(compat,"source_manifest",side_effect=[self.baseline,after]),patch.object(compat,"git",return_value=b"engine/rhi/rhi_device.h\0"):
+            result=compat.classify(self.source,"old","new",review)
+        self.assertEqual(result["review"]["authority"],"reviewer-declared-not-independent-certification")
+        bad=copy.deepcopy(review);bad["after"]="0"*40
+        with patch.object(compat,"source_manifest",side_effect=[self.baseline,after]),patch.object(compat,"git",return_value=b"engine/rhi/rhi_device.h\0"):
+            with self.assertRaises(ValueError):
+                compat.classify(self.source,"old","new",bad)
+
+    def test_upstream_only_explicit_metadata_and_no_engine_replacement(self):
+        from unittest.mock import MagicMock
+        with patch.object(compat.urllib.request,"build_opener") as build:
+            with self.assertRaises(ValueError):
+                compat.upstream_status("1"*40,False)
+            build.assert_not_called()
+            response=MagicMock()
+            response.geturl.return_value=compat.UPSTREAM
+            response.read.return_value=b'{"sha":"'+b'2'*40+b'"}'
+            build.return_value.open.return_value.__enter__.return_value=response
+            result=compat.upstream_status("1"*40,True)
+            self.assertEqual(result["result"],"different-revision-review-required")
+            self.assertFalse(result["engine_downloaded"])
+            self.assertFalse(result["replaced"])
+            self.assertEqual(result["compatibility"],"unknown-until-qualified")
+            request=build.return_value.open.call_args.args[0]
+            self.assertEqual(request.full_url,compat.UPSTREAM)
+
+    def test_additive_source_fixture_qualifies_compile_not_binary(self):
+        cmake=shutil.which("cmake")
+        self.assertIsNotNone(cmake)
+        project=self.root/"compile-consumer";project.mkdir()
+        (project/"consumer.cpp").write_text(
+            '#include "preview.h"\nstruct Actor : Preview { int run() override {return 1;} };\n'
+            'int consume(){Actor a;return a.run();}\n',encoding="utf-8")
+        (project/"CMakeLists.txt").write_text(
+            'cmake_minimum_required(VERSION 3.24)\nproject(Consumer CXX)\n'
+            'add_library(consumer STATIC consumer.cpp)\n'
+            'target_include_directories(consumer PRIVATE "${HEADER_DIR}")\n',encoding="utf-8")
+        for label,suffix in (("old",""),("candidate","virtual int optional() {return 0;}")):
+            headers=self.root/label;headers.mkdir()
+            (headers/"preview.h").write_text("struct Preview {virtual ~Preview()=default;virtual int run()=0;"+suffix+"};\n",encoding="utf-8")
+            build=self.root/(label+"-build")
+            cfg=subprocess.run([cmake,"-S",str(project),"-B",str(build),"-DHEADER_DIR="+str(headers)],capture_output=True,timeout=120)
+            self.assertEqual(cfg.returncode,0,cfg.stderr.decode(errors="replace"))
+            compilation=subprocess.run([cmake,"--build",str(build),"--config","Release"],capture_output=True,timeout=120)
+            self.assertEqual(compilation.returncode,0,compilation.stderr.decode(errors="replace"))
+        # This fixture demonstrated source compatibility for one consumer;
+        # exact mismatched package locking still refuses a different binary.
+        candidate=copy.deepcopy(self.package);candidate["build"]["compiler"]="new-toolchain"
+        self.assertEqual(compat.verify_lock(self.lock,candidate,artifact_root=self.artifacts)["result"],"refused")
+
     def test_cmake_configure_style_guard(self):
         cmake=shutil.which("cmake")
         self.assertIsNotNone(cmake,"CMake required by CI")
