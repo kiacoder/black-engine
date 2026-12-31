@@ -9,17 +9,27 @@
 namespace black::mesh {
 namespace {
 
-bool ValidateFrustum(const ClusterFrustum& frustum) noexcept {
-    for (const auto& plane : frustum.planes) {
+struct PreparedFrustum {
+    std::array<FrustumPlane, 6> planes{};
+};
+
+bool PrepareFrustum(const ClusterFrustum& frustum, PreparedFrustum& prepared) noexcept {
+    // The six planes are invariant over an entire cull. Scale once, using
+    // the original operations/order, and retain the conservative predicate.
+    for (std::size_t i = 0; i < frustum.planes.size(); ++i) {
+        const auto& plane = frustum.planes[i];
         double scale = std::abs(plane.distance);
         for (double component : plane.normal) {
             if (!std::isfinite(component)) return false;
             scale = (std::max)(scale, std::abs(component));
         }
         if (!std::isfinite(plane.distance) || scale == 0.0) return false;
-        if (plane.normal[0] / scale == 0.0 &&
-            plane.normal[1] / scale == 0.0 &&
-            plane.normal[2] / scale == 0.0) return false;
+        auto& normalized = prepared.planes[i];
+        for (int axis = 0; axis < 3; ++axis)
+            normalized.normal[axis] = plane.normal[axis] / scale;
+        if (normalized.normal[0] == 0.0 && normalized.normal[1] == 0.0 &&
+            normalized.normal[2] == 0.0) return false;
+        normalized.distance = plane.distance / scale;
     }
     return true;
 }
@@ -43,19 +53,11 @@ bool ValidateBounds(const float minimum[3], const float maximum[3],
 // are finite floats, scaled products fit in double. The error margin biases
 // uncertain classifications toward visible, never toward rejection.
 bool Intersects(const float minimum[3], const float maximum[3],
-                const ClusterFrustum& frustum) noexcept {
+                const PreparedFrustum& frustum) noexcept {
     constexpr double kRoundoff = 8.0 * std::numeric_limits<double>::epsilon();
     for (const auto& plane : frustum.planes) {
-        double scale = std::abs(plane.distance);
-        for (double component : plane.normal)
-            scale = (std::max)(scale, std::abs(component));
-
-        const double n[3] = {
-            plane.normal[0] / scale,
-            plane.normal[1] / scale,
-            plane.normal[2] / scale
-        };
-        const double d = plane.distance / scale;
+        const double* n = plane.normal;
+        const double d = plane.distance;
         double maximumDistance = d;
         double magnitude = std::abs(d);
         for (int axis = 0; axis < 3; ++axis) {
@@ -114,7 +116,8 @@ bool ContainsBounds(const float parentMin[3], const float parentMax[3],
 ClusterCullResult CullClustersFlat(
     const ClusteredMesh& leaves, const ClusterFrustum& frustum,
     std::vector<std::uint32_t>& visibleClusters) {
-    if (!ValidateFrustum(frustum)) return Failure(ClusterCullError::invalidFrustum);
+    PreparedFrustum prepared;
+    if (!PrepareFrustum(frustum, prepared)) return Failure(ClusterCullError::invalidFrustum);
 
     std::vector<std::uint32_t> result;
     result.reserve(leaves.clusters.size());
@@ -123,7 +126,7 @@ ClusterCullResult CullClustersFlat(
         if (!ValidateLeaf(leaves, index, status.error)) return Failure(status.error);
         ++status.stats.leafTests;
         const auto& bounds = leaves.clusters[index].bounds;
-        if (Intersects(bounds.min, bounds.max, frustum)) {
+        if (Intersects(bounds.min, bounds.max, prepared)) {
             result.push_back(index);
             ++status.stats.visibleLeaves;
         } else {
@@ -137,7 +140,8 @@ ClusterCullResult CullClustersFlat(
 ClusterCullResult CullClustersHierarchy(
     const ClusteredMesh& leaves, const ClusterHierarchy& hierarchy,
     const ClusterFrustum& frustum, std::vector<std::uint32_t>& visibleClusters) {
-    if (!ValidateFrustum(frustum)) return Failure(ClusterCullError::invalidFrustum);
+    PreparedFrustum prepared;
+    if (!PrepareFrustum(frustum, prepared)) return Failure(ClusterCullError::invalidFrustum);
     if (leaves.clusters.empty() || hierarchy.fanout < 2 || hierarchy.fanout > 16)
         return Failure(ClusterCullError::invalidHierarchy);
 
@@ -151,7 +155,7 @@ ClusterCullResult CullClustersHierarchy(
             return Failure(status.error);
         ++status.stats.leafTests;
         const auto& bounds = leaves.clusters[hierarchy.root.index].bounds;
-        if (Intersects(bounds.min, bounds.max, frustum)) {
+        if (Intersects(bounds.min, bounds.max, prepared)) {
             result.push_back(hierarchy.root.index);
             ++status.stats.visibleLeaves;
         } else {
@@ -189,7 +193,7 @@ ClusterCullResult CullClustersHierarchy(
             ++accountedLeaves;
             ++status.stats.leafTests;
             const auto& bounds = leaves.clusters[current.index].bounds;
-            if (Intersects(bounds.min, bounds.max, frustum)) {
+            if (Intersects(bounds.min, bounds.max, prepared)) {
                 result.push_back(current.index);
                 ++status.stats.visibleLeaves;
             } else {
@@ -241,7 +245,7 @@ ClusterCullResult CullClustersHierarchy(
         }
 
         ++status.stats.nodeTests;
-        if (!Intersects(node.bounds.min, node.bounds.max, frustum)) {
+        if (!Intersects(node.bounds.min, node.bounds.max, prepared)) {
             ++status.stats.rejectedNodes;
             status.stats.rejectedLeaves += node.descendantClusterCount;
             accountedLeaves += node.descendantClusterCount;

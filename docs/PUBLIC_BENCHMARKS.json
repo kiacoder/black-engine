@@ -188,6 +188,18 @@
       "scope": "Verified WARP and RTX 4060 native D3D12/Vulkan, Dec 31"
     },
     {
+      "label": "Prepared CPU frustum: sparse visibility",
+      "value": "1.83–1.87× flat / 1.09–1.27× hierarchy",
+      "detail": "524,288 source triangles, 16,384 clusters, 23 visible; five fanouts and six paired old/new executable runs per fanout. Identical visibility and traversal counters. Raw evidence: docs/benchmarks/2026-12-31-frustum-preparation.json.",
+      "scope": "Local strict GCC 15.2 CPU reference culling, Dec 31; not render FPS"
+    },
+    {
+      "label": "Prepared CPU frustum: full visibility",
+      "value": "2.16–2.21× flat / 1.52–1.74× hierarchy",
+      "detail": "Same fixture, all 16,384 clusters visible, five fanouts, six alternating paired runs per fanout. Identical visibility and traversal counters. Raw evidence: docs/benchmarks/2026-12-31-frustum-preparation.json.",
+      "scope": "Local strict GCC 15.2 CPU reference culling, Dec 31; not render FPS"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

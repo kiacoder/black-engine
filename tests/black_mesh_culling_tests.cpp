@@ -48,6 +48,27 @@ black::mesh::ClusteredMesh MakeLeaves(std::uint32_t count, float spacing = 10.0f
     return out;
 }
 
+bool ReferenceIntersects(const float minimum[3], const float maximum[3],
+                         const black::mesh::ClusterFrustum& frustum) {
+    // Independent pre-optimization reference: normalize inside each test.
+    constexpr double kRoundoff=8.0*std::numeric_limits<double>::epsilon();
+    for(const auto& plane:frustum.planes) {
+        double scale=std::abs(plane.distance);
+        for(double component:plane.normal)scale=(std::max)(scale,std::abs(component));
+        const double n[3]={plane.normal[0]/scale,plane.normal[1]/scale,plane.normal[2]/scale};
+        const double d=plane.distance/scale;
+        double distance=d,magnitude=std::abs(d);
+        for(int axis=0;axis<3;++axis) {
+            const double support=n[axis]>=0.0?static_cast<double>(maximum[axis]):static_cast<double>(minimum[axis]);
+            const double term=n[axis]*support;
+            distance+=term;
+            magnitude+=std::abs(term);
+        }
+        if(distance < -kRoundoff*magnitude)return false;
+    }
+    return true;
+}
+
 void CompareOracle(const black::mesh::ClusteredMesh& leaves,
                    const black::mesh::ClusterHierarchy& hierarchy,
                    const black::mesh::ClusterFrustum& frustum,
@@ -92,6 +113,40 @@ int main() {
                   "frustum tangent to point/edge retains contact");
     CompareOracle(leaves, h, Box(1.0001, 2, 1, 1.0002, 3, 2),
                   "fully outside narrow frustum matches oracle");
+
+    // Non-axis-aligned and widely scaled coefficients, compared against
+    // independently repeated normalization rather than only the new flat path.
+    std::uint64_t state=0x9e3779b97f4a7c15ull;
+    const auto random=[&](){
+        state^=state>>12;state^=state<<25;state^=state>>27;
+        return state*0x2545f4914f6cdd1dull;
+    };
+    for(unsigned sample=0;sample<512;++sample) {
+        ClusterFrustum f{};
+        for(auto& plane:f.planes) {
+            const int exponent=static_cast<int>(random()%1601)-800;
+            const double scale=std::ldexp(1.0,exponent);
+            plane.normal[0]=scale*(static_cast<int>(random()%201)-100);
+            plane.normal[1]=scale*(static_cast<int>(random()%201)-100);
+            plane.normal[2]=scale*(static_cast<int>(random()%201)-100);
+            if(plane.normal[0]==0.0&&plane.normal[1]==0.0&&plane.normal[2]==0.0)
+                plane.normal[0]=scale;
+            plane.distance=scale*(static_cast<int>(random()%500001)-250000);
+        }
+        std::vector<std::uint32_t> expected,flat,tree;
+        for(std::uint32_t i=0;i<leaves.clusters.size();++i) {
+            const auto& bounds=leaves.clusters[i].bounds;
+            if(ReferenceIntersects(bounds.min,bounds.max,f))expected.push_back(i);
+        }
+        const auto flatResult=CullClustersFlat(leaves,f,flat);
+        const auto treeResult=CullClustersHierarchy(leaves,h,f,tree);
+        Check(flatResult&&treeResult&&flat==expected&&tree==expected&&
+              flatResult.stats.visibleLeaves==expected.size()&&
+              flatResult.stats.rejectedLeaves+flatResult.stats.visibleLeaves==leaves.clusters.size()&&
+              treeResult.stats.visibleLeaves==expected.size()&&
+              treeResult.stats.rejectedLeaves+treeResult.stats.visibleLeaves==leaves.clusters.size(),
+              "prepared frustum agrees with repeated-normalization reference");
+    }
 
     auto single = MakeLeaves(1);
     ClusterHierarchy singleHierarchy;
