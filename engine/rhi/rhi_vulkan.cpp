@@ -4888,6 +4888,10 @@ public:
         const VkDeviceSize effectiveCountOffset = count->slabOffset + countOffset;
         if ((argumentOffset & 3u) || (effectiveCountOffset & 3u))
             return FailText("DrawIndexedIndirectCount: effective offsets are not four-byte aligned");
+        const auto* pipeline=pipelines_.Get(boundPipeline_);
+        if(!pipeline||(pipeline->texcoordStreamV1&&!graphicsTexcoordReady_)||
+           (pipeline->tangentStreamV1&&!graphicsTangentReady_))return FailText("DrawIndexedIndirectCount: missing graphics pipeline or material vertex stream");
+        if(pipeline->textureLightLayoutV1&&!CommitGraphicsMultiResourceSnapshot())return false;
         vkCmdDrawIndexedIndirectCount_(commandBuffers_[encoderSlot_], arguments->buffer,
             argumentOffset, count->buffer, effectiveCountOffset, maxCount, stride);
         return true;
@@ -4904,6 +4908,10 @@ public:
             entry->state != BufferState::IndirectArgument || (offset & 3u) ||
             offset > entry->sizeBytes || bytes > entry->sizeBytes - offset)
             return FailText("DrawIndexedIndirect: invalid indirect buffer/range/state");
+        const auto* pipeline=pipelines_.Get(boundPipeline_);
+        if(!pipeline||(pipeline->texcoordStreamV1&&!graphicsTexcoordReady_)||
+           (pipeline->tangentStreamV1&&!graphicsTangentReady_))return FailText("DrawIndexedIndirect: missing graphics pipeline or material vertex stream");
+        if(pipeline->textureLightLayoutV1&&!CommitGraphicsMultiResourceSnapshot())return false;
         vkCmdDrawIndexedIndirect_(commandBuffers_[encoderSlot_], entry->buffer,
                                   entry->slabOffset + offset, count, stride);
         return true;

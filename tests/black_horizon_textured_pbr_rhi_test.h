@@ -462,6 +462,18 @@ inline bool VerifyTexturedPbrGpu(
     return true;
 }
 
+// Optional test-only handoff for a fence-resident BSX page plan.
+struct PbrResidentPageProbeV1 {
+    black::rhi::BufferHandle packed{},indirect{},countBuffer{};
+    std::array<std::uint64_t,5> offsets{},bytes{};
+    std::uint32_t drawCount=0;
+};
+struct PbrResidentGeometryProbeV1 {
+    black::rhi::BufferHandle normals{},uv{},tangent{};
+    std::uint32_t indexCount=0;
+    std::vector<PbrResidentPageProbeV1> pages;
+};
+
 inline bool VerifyVaryingUvGpu(
     black::rhi::IDevice& device,
     const black::rhi::PipelineDesc& basePipeline,
@@ -475,7 +487,8 @@ inline bool VerifyVaryingUvGpu(
     const char* texturedPixelSource,std::size_t texturedPixelBytes,
     const char* tonePixelSource,std::size_t tonePixelBytes,
     std::string& report,bool mapped=false,bool packedSidecars=false,
-    std::vector<std::uint8_t>* renderedFrame=nullptr) {
+    std::vector<std::uint8_t>* renderedFrame=nullptr,
+    const PbrResidentGeometryProbeV1* residentGeometry=nullptr,bool countDraws=false) {
     using namespace black::rhi;
     using namespace black::horizon;
     report.clear();
@@ -484,6 +497,8 @@ inline bool VerifyVaryingUvGpu(
         return false;
     };
     if(packedSidecars&&!device.SupportsMaterialVertexBufferRangesV1())return fail("packed sidecar capability");
+    const bool resident=residentGeometry&&packedSidecars;
+    if(resident&&residentGeometry->pages.empty())return fail("resident page plan empty");
 
     const GraphicsResourceBindingV1 bindings[6] = {
         {3,GraphicsResourceKindV1::SampledTexture2D,GraphicsResourceStageV1::Fragment},
@@ -620,7 +635,7 @@ inline bool VerifyVaryingUvGpu(
     BufferDesc pageDesc{};pageDesc.sizeBytes=page.size();pageDesc.initialData=page.data();
     pageDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex)|static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
     pageDesc.residency=MemoryResidency::DeviceLocal;
-    const auto packed=packedSidecars?device.CreateBuffer(pageDesc):BufferHandle{};
+    const auto packed=packedSidecars&&!resident?device.CreateBuffer(pageDesc):BufferHandle{};
 
     std::array<ReferenceTriangle::Vertex,3> fullScreen{};
     fullScreen[0].position[0]=-1;fullScreen[0].position[1]=-1;
@@ -680,7 +695,7 @@ inline bool VerifyVaryingUvGpu(
     if(!upload || !albedo || !metallicRoughness || !environment ||
        !cubeDepth || !hdr || !normalBuffer || !uvBuffer ||
        !screenVertices || !screenIndex || !ubo || !sceneLightUbo ||
-       (mapped&&(!mappedNormal||!tangentBuffer)) || (packedSidecars&&!packed))
+       (mapped&&(!mappedNormal||!tangentBuffer)) || (packedSidecars&&!resident&&!packed))
         return fail("H1.0B.4/H1.0G varying-UV resources");
 
     const float black[4]={0,0,0,1};
@@ -726,24 +741,35 @@ inline bool VerifyVaryingUvGpu(
         return fail("H1.0B.4 varying-UV preparation fence");
 
     auto cmd=device.BeginCommandList();
-    if(!cmd ||
-       !device.TransitionTexture(cmd,depth,TextureState::DepthAttachment) ||
+    if(!cmd)return fail("H1.0B.4 varying-UV HDR command");
+    if(resident)for(const auto& page:residentGeometry->pages)
+        if(!device.TransitionBuffer(cmd,page.indirect,BufferState::IndirectArgument)||
+           (countDraws&&!device.TransitionBuffer(cmd,page.countBuffer,BufferState::IndirectArgument)))return fail("resident material indirect state");
+    if(!device.TransitionTexture(cmd,depth,TextureState::DepthAttachment) ||
        !device.TransitionTexture(cmd,hdr,TextureState::ColorAttachment) ||
        !device.BeginTextureRenderPass(cmd,hdr,depth,black))
         return fail("H1.0B.4 varying-UV HDR pass");
     device.SetViewport(cmd,width,height);
     device.SetPipeline(cmd,materialPipeline);
     device.SetPushConstants(cmd,identity,64);
-    if(packedSidecars){
+    if(resident){
+        // The material pipeline has no UV/tangent streams yet. A rejected
+        // command must not record a draw, matching the ordinary draw contract.
+        const auto& page=residentGeometry->pages.front();
+        const bool accepted=countDraws?device.DrawIndexedIndirectCount(cmd,page.indirect,0,page.countBuffer,0,page.drawCount,sizeof(DrawIndexedIndirectArgs)):
+            device.DrawIndexedIndirect(cmd,page.indirect,0,page.drawCount,sizeof(DrawIndexedIndirectArgs));
+        if(accepted)return fail("resident material draw accepted without streams");
+    }
+    if(packedSidecars&&!resident){
         // Bind-only ordinary range contract checks. Never draw using a rejected binding.
         if(device.BindNormalBufferRangeV1(cmd,packed,normalOffset,0,12)||
            device.BindTexcoordBufferRangeV1(cmd,packed,uvOffset+1,sizeof(uvs),8)||
            (mapped&&device.BindTangentBufferRangeV1(cmd,packed,tangentOffset,sizeof(tangents),12)))return fail("invalid packed sidecar accepted");
     }
     if((mapped?!device.SetTangentFrameV1(cmd,&tangentFrame,sizeof(tangentFrame)):!device.SetNormalMatrixV1(cmd,&normalMatrix,sizeof(normalMatrix))) ||
-       (packedSidecars?!device.BindNormalBufferRangeV1(cmd,packed,normalOffset,sizeof(normals),12):!device.BindNormalBuffer(cmd,normalBuffer,12)) ||
-       (packedSidecars?!device.BindTexcoordBufferRangeV1(cmd,packed,uvOffset,sizeof(uvs),8):!device.BindTexcoordBufferV1(cmd,uvBuffer,8)) ||
-       (mapped&&(packedSidecars?!device.BindTangentBufferRangeV1(cmd,packed,tangentOffset,sizeof(tangents),16):!device.BindTangentBufferV1(cmd,tangentBuffer,16))) ||
+       (!resident&&(packedSidecars?!device.BindNormalBufferRangeV1(cmd,packed,normalOffset,sizeof(normals),12):!device.BindNormalBuffer(cmd,residentGeometry?residentGeometry->normals:normalBuffer,12))) ||
+       (!resident&&(packedSidecars?!device.BindTexcoordBufferRangeV1(cmd,packed,uvOffset,sizeof(uvs),8):!device.BindTexcoordBufferV1(cmd,residentGeometry?residentGeometry->uv:uvBuffer,8))) ||
+       (!resident&&mapped&&(packedSidecars?!device.BindTangentBufferRangeV1(cmd,packed,tangentOffset,sizeof(tangents),16):!device.BindTangentBufferV1(cmd,residentGeometry?residentGeometry->tangent:tangentBuffer,16))) ||
        (mapped&&!device.BindGraphicsTexture2DV1(cmd,6,mappedNormal)) ||
        !device.BindGraphicsTexture2DV1(cmd,3,albedo) ||
        !device.BindGraphicsTexture2DV1(cmd,4,metallicRoughness) ||
@@ -751,9 +777,21 @@ inline bool VerifyVaryingUvGpu(
        !device.BindGraphicsCubeV1(cmd,7,environment) ||
        !device.BindGraphicsUniformBufferV1(cmd,9,sceneLightUbo))
         return fail("H1.0B.4/H1.0G varying-UV material bindings");
-    device.BindVertexBuffer(cmd,vertexBuffer,sizeof(ReferenceTriangle::Vertex));
-    device.BindIndexBuffer(cmd,indexBuffer);
-    device.DrawIndexed(cmd,3);
+    if(resident){
+        for(const auto& page:residentGeometry->pages){
+            if(!device.BindVertexBufferRangeV1(cmd,page.packed,page.offsets[0],page.bytes[0],sizeof(ReferenceTriangle::Vertex))||
+               !device.BindIndexBufferRangeV1(cmd,page.packed,page.offsets[1],page.bytes[1])||
+               !device.BindNormalBufferRangeV1(cmd,page.packed,page.offsets[2],page.bytes[2],12)||
+               !device.BindTexcoordBufferRangeV1(cmd,page.packed,page.offsets[4],page.bytes[4],8)||
+               (mapped&&!device.BindTangentBufferRangeV1(cmd,page.packed,page.offsets[3],page.bytes[3],16))||
+               !(countDraws?device.DrawIndexedIndirectCount(cmd,page.indirect,0,page.countBuffer,0,page.drawCount,sizeof(DrawIndexedIndirectArgs)):
+                  device.DrawIndexedIndirect(cmd,page.indirect,0,page.drawCount,sizeof(DrawIndexedIndirectArgs))))return fail("resident packed material draw");
+        }
+    }else{
+        device.BindVertexBuffer(cmd,vertexBuffer,sizeof(ReferenceTriangle::Vertex));
+        device.BindIndexBuffer(cmd,indexBuffer);
+        device.DrawIndexed(cmd,residentGeometry?residentGeometry->indexCount:3u);
+    }
     device.EndRenderPass(cmd);
     if(!device.TransitionTexture(cmd,hdr,TextureState::ShaderRead) ||
        !device.BeginRenderPass(cmd,swapChain,depth,black))

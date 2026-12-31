@@ -2430,6 +2430,9 @@ public:
             count->arenaSlab >= 0 ? count->arenaOffset + countOffset : countOffset;
         if ((argumentOffset & 3u) || (effectiveCountOffset & 3u))
             return FailText("DrawIndexedIndirectCount: effective offsets are not four-byte aligned");
+        if((graphicsTexcoordStreamV1Bound_&&!graphicsTexcoordReady_)||
+           (graphicsTangentStreamV1Bound_&&!graphicsTangentReady_))return FailText("DrawIndexedIndirectCount: missing material vertex stream");
+        if(graphicsMultiLayoutActive_&&!CommitGraphicsMultiResourceSnapshot())return false;
         commandList_->ExecuteIndirect(drawIndexedSignature_.Get(), maxCount,
             arguments->resource.Get(), argumentOffset, count->resource.Get(), effectiveCountOffset);
         return true;
@@ -2447,6 +2450,9 @@ public:
             entry->arenaSlab >= 0 ? entry->arenaOffset + offset : offset;
         if (argumentOffset & 3u)
             return FailText("DrawIndexedIndirect: effective offset is not four-byte aligned");
+        if((graphicsTexcoordStreamV1Bound_&&!graphicsTexcoordReady_)||
+           (graphicsTangentStreamV1Bound_&&!graphicsTangentReady_))return FailText("DrawIndexedIndirect: missing material vertex stream");
+        if(graphicsMultiLayoutActive_&&!CommitGraphicsMultiResourceSnapshot())return false;
         commandList_->ExecuteIndirect(drawIndexedSignature_.Get(), count,
                                       entry->resource.Get(), argumentOffset,
                                       nullptr, 0);

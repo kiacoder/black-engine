@@ -236,6 +236,12 @@
       "scope": "Verified software WARP and physical RTX 4060 D3D12/Vulkan, Dec 31"
     },
     {
+      "label": "Resident BSX PBR indirect parity",
+      "value": "1,100,736 exact pixels/backend",
+      "detail": "Eight real packed BSX pages, nine base clusters, 64 triangles, four ordinary-vs-resident comparisons: textured and normal-mapped indirect/count. Zero changed bytes; CPU centroid oracle. Not full Renderer integration or FPS.",
+      "scope": "Verified software WARP and native RTX 4060 D3D12/Vulkan, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
