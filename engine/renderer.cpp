@@ -7071,6 +7071,7 @@ void main() {
             options.cpuBudgetBytes = cpuBudgetBytes;
             options.gpuBudgetBytes = gpuBudgetBytes;
             options.packGpuPageStreams=device->SupportsVertexIndexBufferRangesV1();
+            options.expectedHierarchy=hierarchyIt->second;
             options.maxUploadsPerPump = 2u;
             // Production prediction follows actual LOD hierarchy topology instead
             // of treating stable page IDs as if they were spatial coordinates.

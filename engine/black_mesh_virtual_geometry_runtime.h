@@ -61,6 +61,9 @@ public:
         // Opt-in staging for a consumer that understands all ten streams;
         // does not independently enable animated rasterization.
         bool allowExtendedPageUpload=false;
+        // Optional exact decoded-page ownership proof before GPU upload.
+        // The caller retains the immutable atlas; no second geometry copy.
+        std::shared_ptr<const GpuLodHierarchy> expectedHierarchy;
     };
 
     enum class RequestResult : std::uint8_t {
@@ -174,6 +177,7 @@ private:
     BlackMeshStreamingRuntime cpu_;
     BlackMeshGpuPageCache gpu_;
     std::vector<bool> gpuWanted_;
+    std::vector<bool> pageIdentityRejected_;
     std::vector<std::uint64_t> demandSerial_;
     std::vector<std::uint32_t> activePages_;
     std::vector<std::uint64_t> warmUntilFrame_;

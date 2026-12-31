@@ -2414,6 +2414,62 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
     return result;
 }
 
+bool ValidateBlackMeshPageAgainstHierarchy(
+    const BlackMeshPagePayload& payload, const BlackMeshPageLayout& layout,
+    const GpuLodHierarchy& hierarchy) noexcept {
+    if (payload.pageId>=layout.pages.size()) return false;
+    const auto& page=layout.pages[payload.pageId];
+    const auto& actual=payload.geometry;
+    const auto& expected=hierarchy.geometry;
+    if (payload.pinned!=page.pinned || payload.residentBytes!=page.payloadBytes ||
+        !page.clusterRefCount || payload.clusterIds.size()!=page.clusterRefCount ||
+        actual.clusters.size()!=page.clusterRefCount ||
+        layout.extendedSkinning!=expected.RequiresExtendedSkinning()||
+        layout.jointInverseTransposeNormals!=expected.jointInverseTransposeNormals||
+        layout.dualQuaternionSkinning!=expected.dualQuaternionSkinning||
+        std::uint64_t(page.firstClusterRef)+page.clusterRefCount>layout.pageClusterIds.size() ||
+        actual.jointInverseTransposeNormals!=expected.jointInverseTransposeNormals ||
+        actual.dualQuaternionSkinning!=expected.dualQuaternionSkinning)
+        return false;
+    const auto sameSlice=[](const auto& a,std::size_t ai,const auto& b,std::size_t bi,std::size_t count){
+        if(a.empty()||b.empty())return a.empty()&&b.empty();
+        if(ai>a.size()||count>a.size()-ai||bi>b.size()||count>b.size()-bi)return false;
+        return std::memcmp(a.data()+ai,b.data()+bi,count*sizeof(a[0]))==0;
+    };
+    const auto sameStreamSize=[](const auto& a,const auto& b,std::size_t count){
+        return a.empty()==b.empty()&&(a.empty()||a.size()==count);
+    };
+    std::size_t v=0,i=0,t=0;
+    for(std::size_t slot=0;slot<page.clusterRefCount;++slot){
+        const auto cid=layout.pageClusterIds[std::size_t(page.firstClusterRef)+slot];
+        if(cid>=expected.clusters.size()||cid>=layout.clusterToPage.size()||
+           layout.clusterToPage[cid]!=payload.pageId||payload.clusterIds[slot]!=cid)return false;
+        const auto& a=actual.clusters[slot];const auto& b=expected.clusters[cid];
+        if(a.vertexOffset!=v||a.indexOffset!=i||a.sourceTriangleOffset!=t||
+           !a.vertexCount||!a.indexCount||!a.triangleCount||
+           a.vertexCount!=b.vertexCount||a.indexCount!=b.indexCount||a.triangleCount!=b.triangleCount||
+           std::memcmp(&a.bounds,&b.bounds,sizeof(ClusterBounds)))return false;
+        if(!sameSlice(actual.vertices,v,expected.vertices,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.indices,i,expected.indices,b.indexOffset,b.indexCount)||
+           !sameSlice(actual.sourceTriangleIds,t,expected.sourceTriangleIds,b.sourceTriangleOffset,b.triangleCount)||
+           !sameSlice(actual.normals,v,expected.normals,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.tangents,v,expected.tangents,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.texcoords0,v,expected.texcoords0,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.jointIndices,v,expected.jointIndices,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.jointWeights,v,expected.jointWeights,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.jointIndices1,v,expected.jointIndices1,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.jointWeights1,v,expected.jointWeights1,b.vertexOffset,b.vertexCount)||
+           !sameSlice(actual.triangleMaterialIds,t,expected.triangleMaterialIds,b.sourceTriangleOffset,b.triangleCount))
+            return false;
+        v+=a.vertexCount;i+=a.indexCount;t+=a.triangleCount;
+    }
+    return v==actual.vertices.size()&&i==actual.indices.size()&&t==actual.sourceTriangleIds.size()&&
+        sameStreamSize(actual.normals,expected.normals,v)&&sameStreamSize(actual.tangents,expected.tangents,v)&&
+        sameStreamSize(actual.texcoords0,expected.texcoords0,v)&&sameStreamSize(actual.jointIndices,expected.jointIndices,v)&&
+        sameStreamSize(actual.jointWeights,expected.jointWeights,v)&&sameStreamSize(actual.jointIndices1,expected.jointIndices1,v)&&
+        sameStreamSize(actual.jointWeights1,expected.jointWeights1,v)&&sameStreamSize(actual.triangleMaterialIds,expected.triangleMaterialIds,t);
+}
+
 BlackMeshAssetResult LoadBlackMeshPagePayload(
     const MappedBsxAsset& asset,
     const BlackMeshPageLayout& layout,

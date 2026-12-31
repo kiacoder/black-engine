@@ -373,6 +373,22 @@ int main() {
                               static_cast<bool>(LoadBlackMeshPagePayload(mapped,stored,pageId,mappedDecoded,error)),
                               "raw and mapped independent page decode");
                         if(!decodedOk) continue;
+                        Check(ValidateBlackMeshPageAgainstHierarchy(decoded,stored,*loaded.hierarchy),
+                              "exact decoded extended page atlas ownership");
+                        if(pageId==0){
+                            auto changed=decoded;changed.geometry.vertices.front().color[0]+=.125f;
+                            Check(!ValidateBlackMeshPageAgainstHierarchy(changed,stored,*loaded.hierarchy),
+                                  "same-size foreign page color rejected");
+                            changed=decoded;changed.geometry.jointIndices1.front()[0]^=1u;
+                            Check(!ValidateBlackMeshPageAgainstHierarchy(changed,stored,*loaded.hierarchy),
+                                  "same-size foreign secondary joint rejected");
+                            changed=decoded;changed.geometry.clusters.front().bounds.sphereRadius+=.125f;
+                            Check(!ValidateBlackMeshPageAgainstHierarchy(changed,stored,*loaded.hierarchy),
+                                  "same-size foreign cluster bounds rejected");
+                            changed=decoded;changed.geometry.texcoords0.clear();
+                            Check(!ValidateBlackMeshPageAgainstHierarchy(changed,stored,*loaded.hierarchy),
+                                  "missing page sidecar rejected");
+                        }
                         const auto& pg=decoded.geometry;
                         Check(pg.dualQuaternionSkinning && decoded.residentBytes==range.residentBytes &&
                               mappedDecoded.geometry.jointIndices1==pg.jointIndices1 &&

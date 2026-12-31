@@ -161,6 +161,13 @@ BlackMeshAssetResult DecodeBlackMeshPagePayload(
     std::uint32_t pageId,
     BlackMeshPagePayload& output,
     std::string& outError);
+// Verifies a decoded page against the immutable registered atlas, including
+// its logical cluster identities, bounds and all authored streams. The check
+// is allocation-free and does not read/materialize any other page.
+bool ValidateBlackMeshPageAgainstHierarchy(
+    const BlackMeshPagePayload& payload, const BlackMeshPageLayout& layout,
+    const GpuLodHierarchy& hierarchy) noexcept;
+
 // Decodes only one serialized page payload from the mapped BSX payload-data
 // section. No recursive clustering/QEM preprocessing and no full-page-set
 // materialization are performed.

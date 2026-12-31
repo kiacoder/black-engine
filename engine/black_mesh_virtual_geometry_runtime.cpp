@@ -24,6 +24,17 @@ bool BlackMeshVirtualGeometryRuntime::Initialize(
     }
 
     try {
+        if(options.expectedHierarchy){
+            const auto& expected=*options.expectedHierarchy;
+            if(!ValidateGpuLodHierarchy(expected,options.allowExtendedPageUpload)||
+               layout.clusterToPage.size()!=expected.geometry.clusters.size()||
+               layout.extendedSkinning!=expected.geometry.RequiresExtendedSkinning()||
+               layout.jointInverseTransposeNormals!=expected.geometry.jointInverseTransposeNormals||
+               layout.dualQuaternionSkinning!=expected.geometry.dualQuaternionSkinning){
+                error="virtual-geometry expected atlas/layout mismatch";return false;
+            }
+            pageIdentityRejected_.assign(layout.pages.size(),false);
+        }
         gpuWanted_.assign(layout.pages.size(), false);
         demandSerial_.assign(layout.pages.size(), 0u);
         warmUntilFrame_.assign(layout.pages.size(), 0u);
@@ -74,6 +85,7 @@ void BlackMeshVirtualGeometryRuntime::Stop() {
     cpu_.Stop();
     layout_ = {};
     gpuWanted_.clear();
+    pageIdentityRejected_.clear();
     demandSerial_.clear();
     activePages_.clear();
     warmUntilFrame_.clear();
@@ -86,7 +98,8 @@ void BlackMeshVirtualGeometryRuntime::Stop() {
 }
 
 void BlackMeshVirtualGeometryRuntime::QueueGpuWanted(std::uint32_t pageId) {
-    if (pageId < gpuWanted_.size())
+    if (pageId < gpuWanted_.size() &&
+        (pageIdentityRejected_.empty()||!pageIdentityRejected_[pageId]))
         gpuWanted_[pageId] = true;
 }
 
@@ -97,6 +110,9 @@ BlackMeshVirtualGeometryRuntime::RequestPage(
     bool prefetch) {
     if (!initialized_ || pageId >= layout_.pages.size())
         return RequestResult::invalidPage;
+
+    if(!pageIdentityRejected_.empty()&&pageIdentityRejected_[pageId])
+        return RequestResult::failed;
 
     // Older explicit observations or speculative neighbors must never demote
     // pending demand (or rewind the CPU/GPU touch serial).
@@ -230,6 +246,7 @@ bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
 
         for (const auto pageId : pageIds) {
             if (layout_.pages[pageId].pinned ||
+                (!pageIdentityRejected_.empty()&&pageIdentityRejected_[pageId])||
                 std::binary_search(activePages_.begin(), activePages_.end(), pageId) ||
                 gpu_.IsPageResident(pageId)) continue;
             if (staged.empty()) staged.reserve((std::min)(pageIds.size(), layout_.pages.size()));
@@ -249,6 +266,7 @@ bool BlackMeshVirtualGeometryRuntime::PrefetchPages(
     // one logical batch; the reader has not admitted any I/O yet.
     for (const auto pageId : pageIds) {
         if (layout_.pages[pageId].pinned ||
+            (!pageIdentityRejected_.empty()&&pageIdentityRejected_[pageId])||
             std::binary_search(activePages_.begin(), activePages_.end(), pageId))
             continue;
         ++refinementPrefetchRequestCount_;
@@ -274,6 +292,7 @@ void BlackMeshVirtualGeometryRuntime::QueuePrefetch(
     for (std::uint64_t cursor=first;cursor<=last;++cursor) {
         const auto page=static_cast<std::uint32_t>(cursor);
         if (page==pageId || layout_.pages[page].pinned ||
+            (!pageIdentityRejected_.empty()&&pageIdentityRejected_[page])||
             std::binary_search(activePages_.begin(),activePages_.end(),page) ||
             gpu_.IsPageResident(page)) continue;
         QueueGpuWanted(page);
@@ -302,6 +321,17 @@ bool BlackMeshVirtualGeometryRuntime::UploadOne(
         return false;
     }
 
+    if(options_.expectedHierarchy&&
+       !ValidateBlackMeshPageAgainstHierarchy(*payload,layout_,*options_.expectedHierarchy)){
+        // A different immutable atlas cannot become correct by retrying the
+        // same file. Preserve other resident pages and require re-registration.
+        pageIdentityRejected_[pageId]=true;
+        gpuWanted_[pageId]=false;
+        ++failureCount_;
+        try{lastError_="decoded Black-Mesh page does not match registered atlas";}
+        catch(const std::bad_alloc&){lastError_.clear();}
+        return false;
+    }
     const auto uploaded = gpu_.QueueUploadPage(
         *payload, frameSerial, activePages_);
     if (!uploaded) {

@@ -58,7 +58,7 @@ The engineering record describes a 2:1 neighbor-level constraint and a seam pass
 
 ## Exact source registration (31 December)
 
-The renderer now requires the preprocessed lossless base atlas to match the source triangle corners and authored attributes, not merely the source triangle count. Windows CPU and software WARP tests reject a structurally valid foreign-color hierarchy while retaining a live eight-page stream and page feedback, then retain the four allocation rejection and retry/clear checks. This is a source ownership prerequisite, not measured resident native Horizon PBR or a serialized-page identity guarantee. [CPU fixture](../tests/black_mesh_gpu_lod_tests.cpp) and [renderer fixture](../tests/renderer_gpu_lod_atlas_tests.cpp).
+The renderer now requires the preprocessed lossless base atlas to match the source triangle corners and authored attributes, not merely the source triangle count. Windows CPU and software WARP tests reject a structurally valid foreign-color hierarchy while retaining a live eight-page stream and page feedback, then retain the four allocation rejection and retry/clear checks. The subsequent static streaming admission also compares each decoded BSX page against the immutable registered atlas before GPU upload. CPU extended-page and actual WARP resident-material fixtures verify exact streams and reject a same-size foreign pinned page; the four resident PBR comparisons remain byte-exact. This is a source/page ownership prerequisite, not measured resident native Horizon PBR or external publisher authentication. [CPU fixture](../tests/black_mesh_gpu_lod_tests.cpp) and [renderer fixture](../tests/renderer_gpu_lod_atlas_tests.cpp).
 
 ## Do not mix the benchmarks
 

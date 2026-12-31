@@ -112,7 +112,8 @@ int RunResident(IDevice& device,const PipelineDesc& base,SwapChainHandle swap,Te
     BlackMeshVirtualGeometryRuntime runtime;
     BlackMeshVirtualGeometryRuntime::Options ro;ro.packGpuPageStreams=true;ro.prefetchRadiusPages=0;
     ro.cpuBudgetBytes=ro.gpuBudgetBytes=4ull*1024*1024;
-    if(!runtime.Initialize(device,path.wstring(),*loaded.pageLayout,std::move(ranges),ro,error))return fail(error);
+    ro.expectedHierarchy=loaded.hierarchy;
+    if(!runtime.Initialize(device,path.wstring(),*loaded.pageLayout,ranges,ro,error))return fail(error);
     std::vector<std::uint32_t> clusters,pages;
     for(std::uint32_t c=0;c<loaded.hierarchy->baseClusterCount;++c){
         clusters.push_back(c);pages.push_back(loaded.pageLayout->clusterToPage[c]);
@@ -207,6 +208,29 @@ int RunResident(IDevice& device,const PipelineDesc& base,SwapChainHandle swap,Te
     for(const auto& page:geometry.pages){device.Destroy(page.indirect);device.Destroy(page.countBuffer);}
     device.Destroy(vertex);device.Destroy(index);device.Destroy(geometry.normals);device.Destroy(geometry.uv);device.Destroy(geometry.tangent);
     runtime.Stop();
+    // Actual immutable file with structurally valid, same-size but mismatched
+    // expected atlas: the offending page must never become GPU-resident.
+    auto foreign=std::make_shared<GpuLodHierarchy>(*loaded.hierarchy);
+    const auto& layoutRef=*loaded.pageLayout;
+    std::uint32_t rejectedPage=0;
+    while(rejectedPage<layoutRef.pages.size()&&!layoutRef.pages[rejectedPage].pinned)++rejectedPage;
+    if(rejectedPage>=layoutRef.pages.size())return fail("pinned identity fixture");
+    const auto rejectedCluster=layoutRef.pageClusterIds[layoutRef.pages[rejectedPage].firstClusterRef];
+    foreign->geometry.vertices[foreign->geometry.clusters[rejectedCluster].vertexOffset].color[0]+=.125f;
+    ro.expectedHierarchy=foreign;
+    if(!runtime.Initialize(device,path.wstring(),layoutRef,std::move(ranges),ro,error))return fail(error);
+    for(std::uint64_t frame=1;frame<5000&&!runtime.FailureCount();++frame){
+        runtime.Pump(frame);Sleep(1);
+    }
+    const auto failures=runtime.FailureCount();
+    std::vector<BlackMeshResidentDrawBatch> rejectedPlan;
+    if(!failures||runtime.IsPageReady(rejectedPage)||runtime.FallbackReady()||
+       runtime.RequestPage(rejectedPage,5001,false)!=BlackMeshVirtualGeometryRuntime::RequestResult::failed||
+       runtime.FailureCount()!=failures||
+       runtime.BuildResidentDrawPlan(std::span<const std::uint32_t>(&rejectedCluster,1),5001,rejectedPlan)==BlackMeshDrawPlanResult::ready||
+       !rejectedPlan.empty())return fail("foreign BSX page must remain nonresident and fail closed");
+    runtime.Stop();
+    std::cout<<"Foreign BSX page rejected before GPU residency\n";
     std::cout<<"PASS: actual BSX resident PBR pages match ordinary source for textured and normal-mapped indirect/count draws\n";
     return EXIT_SUCCESS;
 }

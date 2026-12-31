@@ -223,6 +223,7 @@ jobs:
           if (!$residentPbrProof.Contains('backend=Direct3D 12 software verified=yes') -or
               !$residentPbrProof.Contains('Resident BSX packed pages=8 clusters=9 triangles=64') -or
               [regex]::Matches($residentPbrProof,'Resident comparison (textured|normal-mapped) (indirect|count) pixels=[1-9][0-9]* max byte delta=0 changed bytes=0').Count -ne 4 -or
+              !$residentPbrProof.Contains('Foreign BSX page rejected before GPU residency') -or
               !$residentPbrProof.Contains('PASS: actual BSX resident PBR pages match ordinary source for textured and normal-mapped indirect/count draws')) {
             throw 'Missing WARP actual resident packed PBR exact framebuffer proof'
           }
