@@ -1559,6 +1559,10 @@ if(WIN32)
     target_compile_options(black_engine PRIVATE /W4 /permissive- /Zc:__cplusplus /EHsc
         $<$<CONFIG:Release>:/GL>)
     target_link_libraries(black_engine PRIVATE black_renderer black_math black_diagnostics black_gltf_import imm32 user32 gdi32 delayimp oleacc ole32 oleaut32 uuid uiautomationcore comctl32 msimg32)
+    if(BLACK_ENGINE_INTELLIGENCE)
+        target_compile_definitions(black_engine PRIVATE BLACK_ENGINE_INTELLIGENCE_EDITOR=1)
+        target_link_libraries(black_engine PRIVATE black_intelligence)
+    endif()
     target_link_options(black_engine PRIVATE
         $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>
         "/DELAYLOAD:d3d12.dll"

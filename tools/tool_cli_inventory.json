@@ -240,6 +240,12 @@
       "stdout": "JSON result",
       "stdout_print_sites": 1
     },
+    "black_intelligence_mcp_client.py": {
+      "current_references": ["docs/BLACK_INTELLIGENCE.md", "tests/black_intelligence_mcp_client_tests.py"],
+      "entrypoint": "argparse",
+      "reason": "Opt-in disposable local MCP process bridge, typed read/propose only; host-only fixture policy and protocol stdout.",
+      "role": "verification-fixture"
+    },
     "black_intelligence_mcp.py": {
       "current_references": ["docs/BLACK_INTELLIGENCE.md", "tests/black_intelligence_mcp_tests.py"],
       "entrypoint": "argparse",

@@ -890,6 +890,9 @@ constexpr int kWorkspacePivot=40010,kWorkspaceGame=40011,kWorkspaceGrid=40012,kW
 constexpr int kMenuFile=40020,kMenuEdit=40021,kMenuWindow=40022,kMenuTools=40023,kMenuHelp=40024;
 constexpr int kChromeMin=40025,kChromeMax=40026,kChromeClose=40027,kSceneTab=40028;
 constexpr int kPreferences=40200,kCloseWorkspace=40201,kMenuXray=40202,kMenuHelpControls=40203,kIconCredits=40204,kProjectAssetBrowser=40205,kProjectManager=40206,kCurrentProjectAssets=40207,kRecoveryNow=40208,kRecoveryManager=40209,kSaveSemanticProject=40210;
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+constexpr int kReviewIntelligenceTransform=40211;
+#endif
 struct ChromeTool{int id;const wchar_t* caption;int width;};
 constexpr ChromeTool kMenus[]={{kMenuFile,L"&File",43},{kMenuEdit,L"&Edit",43},{kMenuWindow,L"&Window",66},
     {kMenuTools,L"&Tools",53},{kMenuHelp,L"&Help",49}};
@@ -939,6 +942,9 @@ HMENU BuildWorkspaceMenu(int menu){
         separator();item(kWorkspaceFocus,L"Focus selection\tF");
         item(kWorkspaceGrid,L"Construction grid\tB");item(kMenuXray,L"Toggle X-ray outline\tJ");
         separator();item(kProjectManager,L"Manage Project Scenes...");item(kCurrentProjectAssets,L"Browse Current Project Assets...");item(kProjectAssetBrowser,L"Browse Portable Project Assets...");
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+        separator();item(kReviewIntelligenceTransform,L"Black Intelligence: Review local +0.1 m X proposal...",gEditor&&gEditor->IntelligenceReviewAvailable());
+#endif
     }else if(menu==kMenuHelp){item(kMenuHelpControls,L"Editor controls");item(kIconCredits,L"Icon license notices");}
     return result;
 }
@@ -1362,6 +1368,9 @@ LRESULT CALLBACK WorkspaceProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
             if(command==kSceneTab){if(gWorkspaceViewport)SetFocus(gWorkspaceViewport);return 0;}
             if(command==kPreferences){OpenEditorPreferences(gWorkspaceViewport);return 0;}
             if(command==kSaveSemanticProject){if(gEditor&&!gEditor->Dragging())gEditor->SaveSemanticProjectAs();return 0;}
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+            if(command==kReviewIntelligenceTransform){if(gEditor)gEditor->ReviewLocalIntelligenceTransform();return 0;}
+#endif
             if(command==kRecoveryNow){if(gEditor&&!gEditor->Dragging())gEditor->QueueRecoverySnapshot();return 0;}
             if(command==kRecoveryManager){if(gEditor&&!gEditor->Dragging())black::app::OpenRecoveryManager(hwnd,*gEditor);return 0;}
             if(command==kProjectManager){if(gEditor&&!gEditor->Dragging())black::app::OpenProjectManager(hwnd,*gEditor);return 0;}
@@ -1495,6 +1504,53 @@ static int VerifyEditorControls(HINSTANCE instance,std::ostream& log) {
     if(!AreDpiAwarenessContextsEqual(GetThreadDpiAwarenessContext(),DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2)){
         log<<"EDITOR_DPI_PROBE fail: process is not PerMonitorV2\n"<<std::flush;return 171;
     }
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+    {
+        using namespace intelligence;
+        Scene actual;EntityHandle a,b;
+        if(!MakeEditorFixture(actual,a,b))return 180;
+        bool dirty=false;app::SceneEditorWindow native(instance,nullptr,actual,dirty);
+        if(!native.Open(false))return 180;
+        native.Select(0);const auto panel=native.Handle();dirty=false; // Selection alone requests a redraw.
+        auto target=math::Identity();target.at(3,0)=.1f;
+        auto create=[&](SessionV1& session,std::uint64_t& id,ProposalTicketV1& ticket){
+            return session.Open(actual,{true,true},id)==ErrorV1::ok&&
+                session.ProposeTransform({kProtocolV1,id,1},actual,{actual.IdentityV1(),actual.Revision(),a,target},ticket)==ErrorV1::ok;
+        };
+        std::uint64_t id=0;ProposalTicketV1 ticket;
+        SessionV1 decline;const auto revision=actual.Revision();
+        bool presented=false;
+        const bool created=create(decline,id,ticket);
+        const bool declinedApplied=created&&native.ReviewIntelligenceTransformWith(decline,ticket,[&](const std::wstring& text){
+                presented=text.find(L"Exact world matrix")!=std::wstring::npos&&text.find(L"Undo history")!=std::wstring::npos;
+                return IDNO;
+            });
+        if(!created||declinedApplied||!presented||actual.Revision()!=revision||native.HasUnsavedEdits()||native.HistoryAvailable(true)){
+            log<<"EDITOR_INTELLIGENCE_UI_PROBE decline failure created="<<created<<" applied="<<declinedApplied
+               <<" presented="<<presented<<" revision="<<actual.Revision()<<"/"<<revision
+               <<" dirty="<<dirty<<" unsaved="<<native.HasUnsavedEdits()<<" undo="<<native.HistoryAvailable(true)<<"\n"<<std::flush;
+            return 181;
+        }
+        SessionV1 stale;
+        if(!create(stale,id,ticket)||native.ReviewIntelligenceTransformWith(stale,ticket,[&](const std::wstring&){
+                native.Select(1);return IDYES;
+            })||actual.Revision()!=revision||native.HistoryAvailable(true))return 182;
+        native.Select(0);dirty=false;
+        SessionV1 approved;bool closeBlocked=false;
+        if(!create(approved,id,ticket)||!native.ReviewIntelligenceTransformWith(approved,ticket,[&](const std::wstring&){
+                closeBlocked=!native.ConfirmApplicationCloseWith([]{return IDNO;});
+                return IDYES;
+            })||!closeBlocked||!dirty||!native.HasUnsavedEdits()||!native.HistoryAvailable(true))return 183;
+        math::Mat4 applied,neighbor;
+        if(!actual.GetTransform(a,applied)||applied.values!=target.values||
+           !actual.GetTransform(b,neighbor)||neighbor.at(3,0)!=1.f)return 184;
+        SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_UNDO_ENTITY,BN_CLICKED),0);
+        if(!actual.GetTransform(a,applied)||applied.at(3,0)!=0.f||!native.HistoryAvailable(false))return 185;
+        SendMessageW(panel,WM_COMMAND,MAKEWPARAM(IDC_EDITOR_REDO_ENTITY,BN_CLICKED),0);
+        if(!actual.GetTransform(a,applied)||applied.values!=target.values)return 186;
+        log<<"EDITOR_INTELLIGENCE_UI_PROBE PASS native review text, decline, stale selection, close guard, host approval, dirty state, actual Ctrl-Z/Y history handlers\n"<<std::flush;
+    }
+#endif
     {
         Scene numbers;EntityHandle a,b;
         if(!MakeEditorFixture(numbers,a,b))return 129;

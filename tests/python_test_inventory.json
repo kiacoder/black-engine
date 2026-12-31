@@ -247,6 +247,16 @@
       "workflow": ".github/workflows/consumer-compatibility.yml",
       "reason": "Offline source identity, artifact integrity, rollback and CMake configure/build guard fixtures on Windows and Linux."
     },
+    "tests/black_intelligence_client_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/black-intelligence.yml",
+      "reason": "Independent bounded stdio client fixture and host-only approval/undo on Windows and Linux."
+    },
+    "tests/black_intelligence_mcp_client_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/black-intelligence.yml",
+      "reason": "Independent bounded MCP process connection with proposal-only tools, host approval isolation and idle/frame limits."
+    },
     "tests/black_intelligence_mcp_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/black-intelligence.yml",

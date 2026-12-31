@@ -1,6 +1,14 @@
 #pragma once
 #include "scene_editor_model.h"
 #include "scene_editor_command_provenance.h"
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+#include "black_intelligence_editor_host.h"
+#include "black_intelligence_provider.h"
+#include <sstream>
+#include <iomanip>
+#include <limits>
+#include <locale>
+#endif
 #include "renderer.h"
 #include "scene_editor_resource.h"
 #include "scene_editor_overlay_win.h"
@@ -64,6 +72,9 @@ public:
     // UI owner but must not destroy this controller while its stack is active.
     template<class Prompt> bool ConfirmApplicationCloseWith(Prompt prompt){
         if(DocumentBusy()){Status(L"Project operation in progress. Wait for completion before closing.");return false;}
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+        if(intelligenceReviewActive_){Status(L"Finish the Black Intelligence review before closing.");return false;}
+#endif
         EndViewportDrag(true);
         if(!HasUnsavedEdits())return true;
         const auto observed=ObserveCommand();
@@ -71,6 +82,75 @@ public:
         if(!AcceptCommand(observed)){Status(L"Editor changed during confirmation. Close again to review current edits.");return false;}
         return choice==IDNO||(choice==IDYES&&Save(false));
     }
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+    // Native host review path. The provider cannot call approval or dispatch.
+    // The host selects the current entity and owns all session lifetimes.
+    bool IntelligenceReviewAvailable()const noexcept{
+        return dialog_&&!DocumentBusy()&&!Dragging()&&!intelligenceReviewActive_&&
+            selected_&&selectedHandles_.size()==1&&IsolatedEditorEntity(scene_,outliner_,selected_->handle);
+    }
+    template<class Prompt> bool ReviewIntelligenceTransformWith(intelligence::SessionV1& session,
+                        intelligence::ProposalTicketV1 ticket,Prompt prompt){
+        using intelligence::ErrorV1;
+        intelligence::CapabilitiesV1 caps;
+        if(session.Capabilities(caps)!=ErrorV1::ok)return false;
+        if(!IntelligenceReviewAvailable()||!outliner_.Sync(scene_)){
+            (void)session.Revoke();Status(L"Select one isolated entity and stop active edits before review.");return false;
+        }
+        const auto target=selected_->handle;
+        ReviewedEditorTransformV1 review;
+        if(ObserveEditorTransform(session,scene_,outliner_,commandOwner_,CurrentCommandRevisions(target),
+                                  true,ticket,review)!=ErrorV1::ok||review.proposal.target!=target){
+            (void)session.Revoke();Status(L"Proposal unavailable, stale or not for this selected entity.");return false;
+        }
+        struct ModalGuard{bool& active;explicit ModalGuard(bool& a):active(a){active=true;}~ModalGuard(){active=false;}};
+        bool confirmed=false;
+        try{
+            std::wostringstream message;message.imbue(std::locale::classic());
+            message<<L"Black Intelligence proposes one transform for: "<<outliner_.Name(target)
+                   <<L"\n\nExact world matrix (before -> after), rows:"
+                   <<std::setprecision(std::numeric_limits<float>::max_digits10);
+            for(int row=0;row<4;++row){
+                message<<L"\n";
+                for(int column=0;column<4;++column)message<<review.proposal.before.at(column,row)<<L"  ";
+                message<<L" -> ";
+                for(int column=0;column<4;++column)message<<review.proposal.after.at(column,row)<<L"  ";
+            }
+            message<<L"\n\nApply this edit? It will enter the normal Undo history. No other edit is authorized.";
+            const auto text=message.str();
+            {ModalGuard guard(intelligenceReviewActive_);confirmed=prompt(text)==IDYES;}
+        }catch(const std::bad_alloc&){Status(L"Review budget unavailable.");(void)session.Revoke();return false;}
+        if(!confirmed){(void)session.Revoke();Status(L"Black Intelligence proposal declined. No scene edit.");return false;}
+        const bool idle=IntelligenceReviewAvailable()&&selected_->handle==target;
+        const auto result=ApplyReviewedEditorTransform(session,scene_,outliner_,entityHistory_,commandOwner_,
+                            CurrentCommandRevisions(target),idle,review);
+        (void)session.Revoke(); // One native review per grant. A new review requires a new session.
+        if(result!=ErrorV1::ok){Status(L"Proposal expired or could not be applied. Review a new proposal.");return false;}
+        Changed();Refresh(target);UpdateEntityHistoryControls();
+        Status(L"Black Intelligence transform applied; Undo and Redo are available.");return true;
+    }
+    bool ReviewIntelligenceTransform(intelligence::SessionV1& session,intelligence::ProposalTicketV1 ticket){
+        return ReviewIntelligenceTransformWith(session,ticket,[&](const std::wstring& text){
+            return MessageBoxW(dialog_,text.c_str(),L"Review Black Intelligence transform",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2);
+        });
+    }
+    // Explicit user-invoked offline UI demonstration, no external listener.
+    bool ReviewLocalIntelligenceTransform(){
+        if(!IntelligenceReviewAvailable())return false;
+        using namespace intelligence;
+        SessionV1 session;std::uint64_t id=0;
+        if(session.Open(scene_,{true,true},id)!=ErrorV1::ok)return false;
+        ProviderEndpointV1 endpoint(session,scene_);
+        math::Mat4 world;
+        if(!scene_.GetTransform(selected_->handle,world)){(void)session.Revoke();return false;}
+        world.at(3,0)+=.1f;
+        ProposalTicketV1 ticket;
+        if(endpoint.ProposeTransform({kProtocolV1,id,1},{scene_.IdentityV1(),scene_.Revision(),selected_->handle,world},ticket)!=ErrorV1::ok){
+            (void)session.Revoke();Status(L"Local transform proposal unavailable.");return false;
+        }
+        return ReviewIntelligenceTransform(session,ticket);
+    }
+#endif
     bool SaveDocument(const std::filesystem::path& path){
         if(DocumentBusy()||Dragging())return false;
         try {
@@ -1034,6 +1114,9 @@ private:
     bool documentLoaded_=false,embeddedCatalog_=false,projectDirty_=false,semanticStorage_=false;
     std::uint64_t projectRevision_=0,documentCommandRevision_=0;
     EditorCommandOwnerV1 commandOwner_;
+#ifdef BLACK_ENGINE_INTELLIGENCE_EDITOR
+    bool intelligenceReviewActive_=false;
+#endif
     EditorCommandRevisionsV1 CurrentCommandRevisions(EntityHandle target)const noexcept{
         // Selection/tool changes invalidate entity-specific commands. Scene-wide
         // save/open/import requests do not depend on transient viewport focus.

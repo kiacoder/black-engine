@@ -2,9 +2,9 @@ name: Optional Black Intelligence contract
 on:
   push:
     branches: [main]
-    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
   pull_request:
-    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+    paths: ['engine/black_intelligence*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'tools/black_intelligence_mcp_client.py', 'apps/engine/black_intelligence_*.cpp', 'apps/engine/black_intelligence_*.h', 'apps/engine/main.cpp', 'apps/engine/scene_editor_win.h', 'apps/engine/scene_editor_model.h', 'apps/engine/scene_editor_outliner.h', 'apps/engine/scene_editor_command_provenance.h', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,14 +36,19 @@ jobs:
         run: |
           cmake -S . -B build -DBLACK_ENGINE_INTELLIGENCE=ON -DBLACK_ENGINE_INTELLIGENCE_MCP_SAMPLE=ON
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build --config Release --target scene_tests black_intelligence_tests black_intelligence_snapshot black_intelligence_host_demo --parallel 2
+          cmake --build build --config Release --target scene_tests black_intelligence_tests black_intelligence_snapshot black_intelligence_host_demo black_intelligence_client_host --parallel 2
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python tools/run_ctest_gate.py --build-dir build --config Release --names 'scene|black_intelligence_contract|black_intelligence_mcp_sample|black_intelligence_host_demo'
+          python tools/run_ctest_gate.py --build-dir build --config Release --names 'scene|black_intelligence_contract|black_intelligence_mcp_sample|black_intelligence_host_demo|black_intelligence_client|black_intelligence_mcp_client'
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $exe = if ($IsWindows) { 'build/Release/scene_tests.exe' } else { 'build/scene_tests' }
           "on SHA256=$((Get-FileHash $exe).Hash) bytes=$((Get-Item $exe).Length)"
           $snapshot = if ($IsWindows) { 'build/Release/black_intelligence_snapshot.exe' } else { 'build/black_intelligence_snapshot' }
           python tests/black_intelligence_mcp_tests.py $snapshot
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $clientHost = if ($IsWindows) { 'build/Release/black_intelligence_client_host.exe' } else { 'build/black_intelligence_client_host' }
+          python tests/black_intelligence_client_tests.py $clientHost
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tests/black_intelligence_mcp_client_tests.py $clientHost
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
   native-warp:
@@ -64,10 +69,19 @@ jobs:
         run: |
           cmake -S . -B build-native -G "Visual Studio 18 2026" -A x64 -DBLACK_ENGINE_INTELLIGENCE=ON "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cmake --build build-native --config Release --parallel 2 --target black_intelligence_renderer_warp_tests
+          cmake --build build-native --config Release --parallel 2 --target black_intelligence_renderer_warp_tests black_engine
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python tools/run_ctest_gate.py --build-dir build-native --config Release --names black_intelligence_renderer_warp --receipt "$env:RUNNER_TEMP/intelligence-warp.xml"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           [xml]$receipt = Get-Content -Raw "$env:RUNNER_TEMP/intelligence-warp.xml"
           $proof=[string]$receipt.testsuite.testcase.'system-out'
           if (!$proof.Contains("verified software=yes") -or !$proof.Contains("PASS: actual Renderer diagnostics")) { throw "Missing WARP evidence" }
+      - name: Verify native editor approval and history without a graphics device
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath (Resolve-Path build-native/Release/black_engine.exe).Path -ArgumentList '--verify-editor' -PassThru
+          if (!$process.WaitForExit(180000)) { $process.Kill(); throw 'Native editor probe timed out' }
+          $log = Join-Path $env:LOCALAPPDATA "Black Engine/Logs/project_horizon_boot-$($process.Id).log"
+          $proof = Get-Content -Raw -LiteralPath $log
+          $proof
+          if ($process.ExitCode -ne 0 -or !$proof.Contains('EDITOR_INTELLIGENCE_UI_PROBE PASS')) { throw 'Native editor approval proof failed' }
