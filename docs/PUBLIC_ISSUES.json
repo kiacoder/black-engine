@@ -1850,6 +1850,10 @@
     {
       "title": "Editor lifetime-bound command provenance evaluation (closed: verified implementation)",
       "url": "https://github.com/kiacoder/black-engine/issues/16"
+    },
+    {
+      "title": "Opaque coplanar color ordering across recycled scene slots (documented; hosted regression pending)",
+      "url": "https://github.com/kiacoder/black-engine/issues/18"
     }
   ]
 }
