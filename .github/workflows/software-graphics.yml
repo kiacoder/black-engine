@@ -169,8 +169,9 @@ jobs:
           if (!$hzbProof.Contains('software verified=yes') -or
               !$hzbProof.Contains('Refined horizontal raster strip') -or
               !$hzbProof.Contains('Refined vertical raster strip') -or
+              !$hzbProof.Contains('PASS: HZB two CPU preparation failures leave invalid state; retry succeeds') -or
               !$hzbProof.Contains('PASS: HZB query parity 7 exact visibility/mip results')) {
-            throw 'Missing explicit WARP HZB adapter, elongated-strip or CPU parity proof'
+            throw 'Missing explicit WARP HZB adapter, initialization recovery, elongated-strip or CPU parity proof'
           }
           $hierarchy = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_hierarchy_capacity_warp' })
           if ($hierarchy.Count -ne 1) { throw 'Missing unique WARP hierarchy capacity receipt' }

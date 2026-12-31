@@ -56,10 +56,6 @@ bool BlackMeshGpuHzb::Initialize(
         error = "GPU HZB currently supports D3D12/Vulkan only";
         return false;
     }
-    // Publish ownership before the first GPU allocation so every failure path
-    // can transactionally retire partially-created resources through Reset().
-    device_ = &device;
-
     std::vector<BlackMeshHzbLevel> nextLevels;
     std::vector<BuildDispatch> nextBuildDispatches;
     std::vector<std::uint8_t> params;
@@ -145,6 +141,9 @@ bool BlackMeshGpuHzb::Initialize(
         static_cast<std::uint16_t>(rhi::BufferUsage::CopySource);
     depthDesc.residency = rhi::MemoryResidency::DeviceLocal;
     depthDesc.debugName = L"BlackMeshHzbDepthCopy";
+    // CPU preparation must succeed before acquiring the borrowed device.
+    // Once GPU allocation starts, Reset owns every partially created handle.
+    device_ = &device;
     depthBuffer_ = device.CreateBuffer(depthDesc);
     if (!depthBuffer_) {
         error = device.LastError();
@@ -324,7 +323,6 @@ bool BlackMeshGpuHzb::Initialize(
         return false;
     }
 
-    device_ = &device;
     width_ = width;
     height_ = height;
     rowPitchBytes_ = rowPitchBytes;

@@ -10,9 +10,24 @@
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
+#include <new>
 #include <string>
 #include <string_view>
 #include <vector>
+
+// Local, single-shot allocation failure in the calling test thread only.
+namespace { thread_local int hzbAllocationsUntilFailure = -1; }
+void* operator new(std::size_t size) {
+    if (hzbAllocationsUntilFailure == 0) {
+        hzbAllocationsUntilFailure = -1;
+        throw std::bad_alloc{};
+    }
+    if (hzbAllocationsUntilFailure > 0) --hzbAllocationsUntilFailure;
+    if (auto* p = std::malloc(size ? size : 1u)) return p;
+    throw std::bad_alloc{};
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 using namespace black::rhi;
 
@@ -257,10 +272,33 @@ int main(int argc, char** argv) {
         check(bool(independentDepth),"independent padded raster depth readback");
     }
     black::mesh::BlackMeshGpuHzb gpuHzb;
-    check(gpuHzb.Initialize(
-              *device, width, height, enableHzbReadback, error),
-          error.empty() ? "GPU HZB initializes"
-                        : error.c_str());
+    // Two independent CPU preparation allocation failures, followed by the
+    // ordinary initialization and full GPU reference check below.
+    error.reserve(128u);
+    const int initializationFailures = failures;
+    for (int failAfter : {0, 1}) {
+        hzbAllocationsUntilFailure = failAfter;
+        const bool initialized = gpuHzb.Initialize(
+            *device, width, height, enableHzbReadback, error);
+        const bool faultConsumed = hzbAllocationsUntilFailure == -1;
+        hzbAllocationsUntilFailure = -1;
+        check(faultConsumed && !initialized &&
+                  error == "GPU HZB CPU allocation failed",
+              "HZB CPU preparation allocation rejected");
+        check(!gpuHzb.Valid() && gpuHzb.Width() == 0u &&
+                  gpuHzb.Height() == 0u && gpuHzb.RowPitchBytes() == 0u &&
+                  gpuHzb.PyramidBytes() == 0u && gpuHzb.Levels().empty() &&
+                  !gpuHzb.PyramidBuffer(),
+              "failed HZB CPU preparation leaves no valid device or state");
+    }
+    const bool initialized = gpuHzb.Initialize(
+        *device, width, height, enableHzbReadback, error);
+    check(initialized && gpuHzb.Valid() && error.empty() &&
+              gpuHzb.Width() == width && gpuHzb.Height() == height &&
+              gpuHzb.PyramidBuffer() && !gpuHzb.Levels().empty(),
+          "GPU HZB initializes on retry with valid committed state");
+    if (failures == initializationFailures)
+        std::cout << "PASS: HZB two CPU preparation failures leave invalid state; retry succeeds\n";
 
     const float identity[16] = {
         1.0f, 0, 0, 0,
