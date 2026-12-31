@@ -216,7 +216,7 @@ jobs:
           $gpuKey = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_certified_gpu_key_prototype_warp' })
           if ($gpuKey.Count -ne 1) { throw 'Missing unique WARP certified GPU key prototype receipt' }
           $gpuKeyProof = [string]$gpuKey[0].'system-out'
-          if (!$gpuKeyProof.Contains('PASS certified GPU key prototype verified WARP backend=Direct3D 12 cases=21 flags=819 untouched guards, exact CPU oracle; mixed=186 intermediate=208 refined=256 CPU-projected errors')) { throw 'Missing exact runtime-compiled GPU key selection prototype proof' }
+          if (!$gpuKeyProof.Contains('PASS certified GPU key prototype verified WARP backend=Direct3D 12 cases=21 flags=819 untouched guards, exact CPU oracle; mixed=186 intermediate=208 refined=256 CPU-projected errors')) { throw 'Missing exact canonical GPU key selection prototype proof' }
           $opaque = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'renderer_opaque_depth_order_warp' })
           if ($opaque.Count -ne 1) { throw 'Missing unique WARP opaque depth ordering receipt' }
           $opaqueProof = [string]$opaque[0].'system-out'

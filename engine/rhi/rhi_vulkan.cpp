@@ -22,6 +22,7 @@
 #include "../shaders/generated/stayborough_horizon_sky.h"
 #include "../shaders/generated/horizon_baked_sky.h"
 #include "../shaders/black_mesh_topdown_sources.h"
+#include "../shaders/black_mesh_certified_frontier_sources.h"
 #include "../shaders/black_horizon_clustered_lighting_sources.h"
 #include "../shaders/black_horizon_gi_trace_sources.h"
 #include "../shaders/black_horizon_gi_transport_sources.h"
@@ -843,6 +844,9 @@ static const std::uint32_t kBlackMeshHierarchyCullSpirv[] =
 ;
 static const std::uint32_t kBlackMeshLodSelectSpirv[] =
 #include "generated/black_mesh_lod_select_comp.h"
+;
+static const std::uint32_t kBlackMeshCertifiedFrontierSpirv[] =
+#include "generated/black_mesh_certified_frontier_comp.h"
 ;
 static const std::uint32_t kBlackMeshPageRequestsSpirv[] =
 #include "generated/black_mesh_page_requests_comp.h"
@@ -3779,6 +3783,12 @@ public:
                    std::memcmp(text, black::shaders::kLodSelectGlsl, length) == 0) {
             spirv = kBlackMeshLodSelectSpirv;
             spirvWords = sizeof(kBlackMeshLodSelectSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kCertifiedFrontierGlsl) &&
+                   std::memcmp(text, black::shaders::kCertifiedFrontierGlsl, length) == 0) {
+            spirv = kBlackMeshCertifiedFrontierSpirv;
+            spirvWords = sizeof(kBlackMeshCertifiedFrontierSpirv) / sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kPageRequestsGlsl) &&

@@ -1,6 +1,7 @@
 // Default strict software-only Scene renderer integration; opt-in native GPU modes.
 #include "renderer.h"
 #include "rhi/rhi_device.h"
+#include "shaders/black_mesh_certified_frontier_sources.h"
 #include "skin_deform.h"
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
@@ -668,7 +669,7 @@ bool MakeCertifiedMixedOracle(const MeshData& source,const GpuLodHierarchy& atla
 
 // Direct GPU compute proof on the real certified atlas. This prototype
 // deliberately does not yet publish results to Renderer or change its CPU
-// fallback. Runtime compilation is separate from the canonical shader gate.
+// fallback. Both native backends now use source-matched offline shaders.
 int VerifyCertifiedGpuKeyPlan(bool software,rhi::Api api,const GpuLodHierarchy& atlas,
     const std::vector<NativePbrNodeBoundaryProofV1>& certs,
     const std::vector<double>& baseErrors,const std::vector<double>& middleErrors,
@@ -681,70 +682,8 @@ int VerifyCertifiedGpuKeyPlan(bool software,rhi::Api api,const GpuLodHierarchy& 
        (!software&&dev->AdapterName().find("NVIDIA")==std::string::npos))
         return fail("GPU key plan adapter identity: "+err);
     const char* backend=api==Api::Vulkan?"Vulkan":"Direct3D 12";
-    static constexpr char hlsl[]=R"shader(// Test-only compute prototype: exact integer-key certified frontier.
-StructuredBuffer<uint4> nodes : register(t0);
-StructuredBuffer<uint2> clusters : register(t1);
-StructuredBuffer<uint> params : register(t2);
-RWStructuredBuffer<uint> output : register(u0);
-bool Less(uint2 a,uint2 b){return a.y<b.y||(a.y==b.y&&a.x<b.x);}
-bool Coarse(uint4 n){
-    uint2 e=n.zw;
-    uint2 limit=(n.y&2u)!=0u?uint2(params[2],params[3]):uint2(params[4],params[5]);
-    return (n.y&1u)!=0u&&(Less(e,limit)||((n.y&2u)!=0u&&all(e==limit)));
-}
-[numthreads(64,1,1)]
-void main(uint3 tid:SV_DispatchThreadID){
-    uint id=tid.x;
-    if(id>=params[1])return;
-    uint2 record=clusters[id];
-    uint n=record.x;
-    if(record.y>1u||n>=params[0]){output[id]=2u;return;}
-    bool selected=false;
-    [loop] for(uint depth=0u;depth<64u;++depth){
-        if(n>=params[0]){output[id]=2u;return;}
-        uint4 node=nodes[n];
-        if(node.y>3u||node.w>0x7fefffffu){output[id]=2u;return;}
-        bool choose=Coarse(node);
-        selected=depth==0u?(choose==(record.y!=0u)):selected&&!choose;
-        n=node.x;
-        if(n==0xffffffffu){output[id]=selected?1u:0u;return;}
-    }
-    output[id]=2u;
-}
-)shader";
-    static constexpr char glsl[]=R"shader(#version 450
-// Test-only compute prototype: exact integer-key certified frontier.
-layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
-layout(std430,set=0,binding=0) readonly buffer Nodes {uvec4 nodes[];};
-layout(std430,set=0,binding=1) readonly buffer Clusters {uvec2 clusters[];};
-layout(std430,set=0,binding=2) readonly buffer Params {uint params[];};
-layout(std430,set=0,binding=3) writeonly buffer Output {uint outputFlags[];};
-bool lessKey(uvec2 a,uvec2 b){return a.y<b.y||(a.y==b.y&&a.x<b.x);}
-bool coarse(uvec4 n){
-    uvec2 e=n.zw;
-    uvec2 limit=(n.y&2u)!=0u?uvec2(params[2],params[3]):uvec2(params[4],params[5]);
-    return (n.y&1u)!=0u&&(lessKey(e,limit)||((n.y&2u)!=0u&&all(equal(e,limit))));
-}
-void main(){
-    uint id=gl_GlobalInvocationID.x;
-    if(id>=params[1])return;
-    uvec2 record=clusters[id];
-    uint n=record.x;
-    if(record.y>1u||n>=params[0]){outputFlags[id]=2u;return;}
-    bool selected=false;
-    for(uint depth=0u;depth<64u;++depth){
-        if(n>=params[0]){outputFlags[id]=2u;return;}
-        uvec4 node=nodes[n];
-        if(node.y>3u||node.w>0x7fefffffu){outputFlags[id]=2u;return;}
-        bool choose=coarse(node);
-        selected=depth==0u?(choose==(record.y!=0u)):selected&&!choose;
-        n=node.x;
-        if(n==0xffffffffu){outputFlags[id]=selected?1u:0u;return;}
-    }
-    outputFlags[id]=2u;
-}
-)shader";
-    const auto* code=api==Api::Vulkan?glsl:hlsl;
+
+    const auto* code=api==Api::Vulkan?shaders::kCertifiedFrontierGlsl:shaders::kCertifiedFrontierHlsl;
     const auto shader=dev->CreateShader(ShaderStage::Compute,code,std::strlen(code),"main",api==Api::Vulkan?"comp":"cs_5_0");
     const ComputeStorageBindingDesc bindings[]={{0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
         {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::ReadWrite}};

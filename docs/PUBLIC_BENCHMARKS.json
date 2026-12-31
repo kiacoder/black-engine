@@ -257,7 +257,13 @@
       "label": "Native Horizon certified mixed raster",
       "value": "256 to 186 drawn triangles",
       "detail": "27.34375% fewer in a connected synthetic normal-mapped grid; intermediate 208, auxiliary 256, seven certified coarse nodes/two lossless neighbors; 9,216 exact HDR pixels per independent geometry oracle including restore and clear. Unshadowed local light; no FPS or memory claim.",
-      "scope": "Verified software WARP and physical NVIDIA D3D12, Dec 31; CPU-selected mixed frontier; native Vulkan deferred"
+      "scope": "Verified software WARP and physical NVIDIA D3D12/Vulkan, Dec 31; CPU-selected mixed frontier; Vulkan repeat at a1ab499"
+    },
+    {
+      "label": "Certified frontier compute parity",
+      "value": "819/819 flags per adapter",
+      "detail": "21 actual isolated compute cases each, untouched guards and exact CPU-selected cluster oracle; mixed 186, intermediate 208, refined 256 triangles. CPU-projected error keys; not integrated native Renderer GPU selection, FPS or memory proof.",
+      "scope": "Canonical offline shader; verified software WARP and RTX 4060 native Vulkan/D3D12, Jan 1 Tehran"
     },
     {
       "label": "Tracked source tree",
