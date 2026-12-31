@@ -7045,66 +7045,82 @@ void main() {
         if (pageLayout->clusterToPage.size() !=
             hierarchyIt->second->geometry.clusters.size())
             return Fail("Black-Mesh streaming page topology does not match the registered hierarchy");
-        std::vector<std::uint32_t> pinnedFallbackClusters;
-        const auto fallbackProof =
-            mesh::BuildBlackMeshPinnedFallbackClusterSet(
-                *hierarchyIt->second, *pageLayout,
-                pinnedFallbackClusters);
-        if (!fallbackProof || pinnedFallbackClusters.empty())
-            return Fail("Black-Mesh streaming source has no exact pinned fallback frontier");
-
-        mesh::BlackMeshRefinementPrefetchMap refinementPrefetchMap;
-        const auto refinementMapResult =
-            mesh::BuildBlackMeshRefinementPrefetchMap(
-                *hierarchyIt->second, *pageLayout,
-                refinementPrefetchMap);
-        if (!refinementMapResult)
-            return Fail(
-                "Black-Mesh streaming source cannot build hierarchy refinement prefetch mapping");
-        if (ranges.size() != pageLayout->pages.size())
-            return Fail("Black-Mesh streaming range count does not match page topology");
-
-        mesh::BlackMeshVirtualGeometryRuntime::Options options;
-        options.cpuBudgetBytes = cpuBudgetBytes;
-        options.gpuBudgetBytes = gpuBudgetBytes;
-        options.packGpuPageStreams=device->SupportsVertexIndexBufferRangesV1();
-        options.maxUploadsPerPump = 2u;
-        // Production prediction follows actual LOD hierarchy topology instead
-        // of treating stable page IDs as if they were spatial coordinates.
-        options.prefetchRadiusPages = 0u;
-
-        auto nextRuntime =
-            std::make_unique<mesh::BlackMeshVirtualGeometryRuntime>();
-        std::string error;
-        if (!nextRuntime->Initialize(
-                *device, std::move(bsxPath), *pageLayout, std::move(ranges),
-                options, error))
-            return Fail(error.empty()
-                ? "Black-Mesh streaming runtime initialization failed"
-                : error);
-
         StreamingBinding next;
-        next.sourceMesh = meshOwner;
-        next.runtime = std::move(nextRuntime);
-        next.pinnedFallbackClusters =
-            std::move(pinnedFallbackClusters);
-        next.refinementPrefetchMap =
-            std::move(refinementPrefetchMap);
-        if (!InitializeStreamingPageRequestResources(
-                next, *pageLayout)) {
+        try {
+            // Reserve the entire ownership node before any resource acquisition
+            // or old-stream mutation. Map construction may allocate on MSVC.
+            StreamingBindingMap staging;
+            auto pending = staging.extract(staging.try_emplace(meshOwner).first);
+            std::vector<std::uint32_t> pinnedFallbackClusters;
+            const auto fallbackProof =
+                mesh::BuildBlackMeshPinnedFallbackClusterSet(
+                    *hierarchyIt->second, *pageLayout,
+                    pinnedFallbackClusters);
+            if (!fallbackProof || pinnedFallbackClusters.empty())
+                return Fail("Black-Mesh streaming source has no exact pinned fallback frontier");
+
+            mesh::BlackMeshRefinementPrefetchMap refinementPrefetchMap;
+            const auto refinementMapResult =
+                mesh::BuildBlackMeshRefinementPrefetchMap(
+                    *hierarchyIt->second, *pageLayout,
+                    refinementPrefetchMap);
+            if (!refinementMapResult)
+                return Fail(
+                    "Black-Mesh streaming source cannot build hierarchy refinement prefetch mapping");
+            if (ranges.size() != pageLayout->pages.size())
+                return Fail("Black-Mesh streaming range count does not match page topology");
+
+            mesh::BlackMeshVirtualGeometryRuntime::Options options;
+            options.cpuBudgetBytes = cpuBudgetBytes;
+            options.gpuBudgetBytes = gpuBudgetBytes;
+            options.packGpuPageStreams=device->SupportsVertexIndexBufferRangesV1();
+            options.maxUploadsPerPump = 2u;
+            // Production prediction follows actual LOD hierarchy topology instead
+            // of treating stable page IDs as if they were spatial coordinates.
+            options.prefetchRadiusPages = 0u;
+
+            next.runtime =
+                std::make_unique<mesh::BlackMeshVirtualGeometryRuntime>();
+            std::string error;
+            if (!next.runtime->Initialize(
+                    *device, std::move(bsxPath), *pageLayout, std::move(ranges),
+                    options, error))
+                return Fail(error.empty()
+                    ? "Black-Mesh streaming runtime initialization failed"
+                    : error);
+
+            next.sourceMesh = meshOwner;
+            next.pinnedFallbackClusters =
+                std::move(pinnedFallbackClusters);
+            next.refinementPrefetchMap =
+                std::move(refinementPrefetchMap);
+            if (!InitializeStreamingPageRequestResources(
+                    next, *pageLayout)) {
+                if (next.runtime) next.runtime->Stop();
+                DestroyStreamingPageRequestResources(next);
+                return false;
+            }
+            // Replacement is transactional: keep the old stream alive until the
+            // new runtime has initialized, then restore any retired atlas raster
+            // fallback before releasing old page resources.
+            if (!ClearBlackMeshStreamingSource(meshOwner)) {
+                if (next.runtime) next.runtime->Stop();
+                DestroyStreamingPageRequestResources(next);
+                return false;
+            }
+            // Ownership node and allocator are already prepared. Transfer the
+            // new binding only after successful restoration and old removal;
+            // same-allocator node insertion does not allocate another node.
+            pending.mapped() = std::move(next);
+            streamingBindings_.insert(std::move(pending));
+        } catch (const std::bad_alloc&) {
             if (next.runtime) next.runtime->Stop();
             DestroyStreamingPageRequestResources(next);
-            return false;
+            // Diagnostics must not turn a recoverable allocation rejection
+            // into another escaping allocation exception.
+            try { return Fail("Black-Mesh streaming source allocation failed"); }
+            catch (const std::bad_alloc&) { return false; }
         }
-        // Replacement is transactional: keep the old stream alive until the
-        // new runtime has initialized, then restore any retired atlas raster
-        // fallback before releasing old page resources.
-        if (!ClearBlackMeshStreamingSource(meshOwner)) {
-            if (next.runtime) next.runtime->Stop();
-            DestroyStreamingPageRequestResources(next);
-            return false;
-        }
-        streamingBindings_[meshOwner] = std::move(next);
         blackMeshVisibilityFeedbackEnabled = true;
         return true;
     }

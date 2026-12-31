@@ -30,6 +30,22 @@
 #include <vector>
 #include <memory>
 #include <string>
+#include <new>
+#include <utility>
+
+// A single owner-thread allocation rejection in the stream replacement fixture.
+namespace { thread_local int ownerAllocationsUntilRejection = -1; }
+void* operator new(std::size_t n) {
+    if (ownerAllocationsUntilRejection == 0) {
+        ownerAllocationsUntilRejection = -1;
+        throw std::bad_alloc{};
+    }
+    if (ownerAllocationsUntilRejection > 0) --ownerAllocationsUntilRejection;
+    if (auto* p = std::malloc(n ? n : 1u)) return p;
+    throw std::bad_alloc{};
+}
+void operator delete(void* p) noexcept { std::free(p); }
+void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 namespace {
 
@@ -940,7 +956,11 @@ int main(int argc, char** argv) {
     if(argc==2&&std::strcmp(argv[1],"--legacy-terrain-atlas-parity")==0)return LegacyTerrainAtlasParity();
     if(argc==2&&std::strcmp(argv[1],"--legacy-terrain-preflight-only")==0)return LegacyTerrainAtlasParity(true);
     const bool ownerCacheOnly = argc == 2 && std::strcmp(argv[1], "--owner-cache-only") == 0;
-    if (argc != 1 && !ownerCacheOnly) return EXIT_FAILURE;
+    const bool registrationWarp = argc == 2 && std::strcmp(argv[1], "--stream-registration-recovery") == 0;
+    const bool registrationD3D12 = argc == 2 && std::strcmp(argv[1], "--stream-registration-recovery-d3d12") == 0;
+    const bool registrationVulkan = argc == 2 && std::strcmp(argv[1], "--stream-registration-recovery-vulkan") == 0;
+    const bool registrationOnly = registrationWarp || registrationD3D12 || registrationVulkan;
+    if (argc != 1 && !ownerCacheOnly && !registrationOnly) return EXIT_FAILURE;
     int failures = 0;
     auto check = [&](bool value, const char* message) {
         if (!value) { std::cerr << "FAIL: " << message << '\n'; ++failures; }
@@ -953,8 +973,8 @@ int main(int argc, char** argv) {
     // a visible desktop window for deterministic off-screen validation.
     RECT client{};
     GetClientRect(hwnd, &client);
-    const std::uint32_t width = static_cast<std::uint32_t>((std::max)(client.right, 640L));
-    const std::uint32_t height = static_cast<std::uint32_t>((std::max)(client.bottom, 480L));
+    const std::uint32_t width = registrationOnly ? 127u : static_cast<std::uint32_t>((std::max)(client.right, 640L));
+    const std::uint32_t height = registrationOnly ? 93u : static_cast<std::uint32_t>((std::max)(client.bottom, 480L));
 
     const std::string originalGpuOverride = EnvironmentVariable("BLACK_ENGINE_GPU_CULLING");
     const std::string originalLodValidation = EnvironmentVariable("BLACK_ENGINE_VALIDATE_GPU_LOD");
@@ -962,7 +982,7 @@ int main(int argc, char** argv) {
     const std::string originalInjectedDeviceLoss =
         EnvironmentVariable("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE");
     const bool noValidationSmoke =
-        !ownerCacheOnly && EnvironmentVariable("BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION") == "1";
+        !ownerCacheOnly && !registrationOnly && EnvironmentVariable("BLACK_ENGINE_ATLAS_TEST_NO_VALIDATION") == "1";
     _putenv_s("BLACK_ENGINE_GPU_CULLING", "");
     _putenv_s("BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", "1");
     _putenv_s("BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", "");
@@ -972,12 +992,16 @@ int main(int argc, char** argv) {
     _putenv_s("BLACK_ENGINE_VALIDATE_GPU_LOD", noValidationSmoke ? "" : "1");
     black::Renderer renderer;
     renderer.SetVsync(false);
+    if (registrationOnly) {
+        renderer.SetGpuHint(registrationWarp ? "warp" : "nvidia");
+        renderer.SetEditorFrameCompletionV1(true);
+    }
     if (ownerCacheOnly) {
         const auto gpuHint = EnvironmentVariable("BLACK_ENGINE_GPU");
         if (!gpuHint.empty()) renderer.SetGpuHint(gpuHint.c_str());
     }
     const std::string backend = EnvironmentVariable("BLACK_ENGINE_BACKEND");
-    const black::rhi::Api api = backend == "vulkan" ? black::rhi::Api::Vulkan
+    const black::rhi::Api api = (registrationVulkan || (!registrationOnly && backend == "vulkan")) ? black::rhi::Api::Vulkan
                                                      : black::rhi::Api::Direct3D;
     const bool initialized = renderer.Initialize(hwnd, width, height, api);
     check(initialized, "renderer initializes for the GPU LOD atlas path");
@@ -985,10 +1009,20 @@ int main(int argc, char** argv) {
         std::cerr << "renderer init error: " << renderer.LastError() << '\n';
         return EXIT_FAILURE;
     }
+    if (registrationOnly) {
+        const auto diag = renderer.Diagnostics();
+        const bool verified = renderer.IsVerifiedSoftwareAdapterV1();
+        std::wcout << L"Registration adapter: " << diag.adapterName << L'\n';
+        std::cout << "Registration backend=" << diag.backendName << " software verified=" << (verified?"yes":"no") << '\n';
+        if (verified != registrationWarp ||
+            (!registrationWarp && diag.adapterName.find(L"NVIDIA")==std::wstring::npos) ||
+            diag.backendName != (registrationVulkan?"Vulkan":"Direct3D 12")) return EXIT_FAILURE;
+    }
     const auto projection = black::math::PerspectiveFovRH(
         0.7853981634f, static_cast<float>(width) / static_cast<float>(height), 0.1f, 5000.0f);
     renderer.SetProjection(projection);
 
+    if (registrationOnly) std::cout << "Registration setup: renderer ready" << std::endl;
     // Zero-work edge case: an empty scene must not leave stale LOD atlas
     // counters or require any GPU LOD frontier/indirect work.
     {
@@ -1002,6 +1036,7 @@ int main(int argc, char** argv) {
               "empty scene reports a zero-sized Black-Mesh LOD workload");
     }
 
+    if (registrationOnly) std::cout << "Registration setup: empty frame complete" << std::endl;
     auto source = MakeGridMesh(16, 8);
     const std::uint32_t sourceTriangles =
         static_cast<std::uint32_t>(source->indices.size() / 3);
@@ -1137,8 +1172,18 @@ int main(int argc, char** argv) {
             std::wstring(assetTempDir) + L"black_mesh_renderer_preprocessed_" +
             std::to_wstring(GetCurrentProcessId()) + L".bsx";
         std::string assetError;
+        black::mesh::BlackMeshPageLayout registrationLayout;
+        if (registrationOnly) {
+            black::mesh::BlackMeshPageLayoutOptions options;
+            options.targetPageBytes=4096u;
+            if (!black::mesh::BuildBlackMeshPageLayout(gpuReference,registrationLayout,options)) {
+                std::cerr << "Registration fixture page layout failed\n";
+                return EXIT_FAILURE;
+            }
+        }
         const auto assetWritten = black::mesh::WriteBlackMeshAsset(
-            assetPath, *source, gpuReference, assetError);
+            assetPath, *source, gpuReference, assetError,
+            registrationOnly ? &registrationLayout : nullptr);
         if (!assetWritten)
             std::cerr << "preprocessed renderer asset write error: "
                       << assetError << '\n';
@@ -1202,6 +1247,70 @@ int main(int argc, char** argv) {
     }
     const std::shared_ptr<const black::MeshData> runtimeSource =
         runtimeAsset ? runtimeAsset.sourceMesh : source;
+    if (registrationOnly) {
+        std::cout << "Registration setup: asset=" << static_cast<bool>(runtimeAsset) << " path=" << !streamingAssetPath.empty() << " ranges=" << streamingRanges.size() << " failures=" << failures << std::endl;
+        if (!runtimeAsset || streamingAssetPath.empty() || failures) return EXIT_FAILURE;
+        black::Scene scene;
+        const auto entity = scene.Add(black::MeshInstance{runtimeSource});
+        check(entity && scene.SetBlackMeshLodEnabled(entity,true), "registration test scene accepted");
+        renderer.SetView(black::math::LookAtRH(
+            {0.0f,0.0f,6.0f},{0.0f,0.0f,0.0f},{0.0f,1.0f,0.0f}));
+        std::uint64_t lastLiveSerial=0;
+        auto live = [&](bool requireFresh) {
+            const auto priorSubmission=renderer.Diagnostics().lastSubmittedSerial;
+            for (int attempt=0;attempt<128;++attempt) {
+                if (!renderer.Render(scene)) return false;
+                const auto diag=renderer.Diagnostics();
+                std::vector<std::uint32_t> pages;
+                std::uint64_t serial=0;
+                if (diag.blackMeshStreamingEnabled && diag.blackMeshStreamingFallbackReady &&
+                    diag.blackMeshStreamingDrawEntities==1 && diag.blackMeshGpuPageRequestBufferBytes>0 &&
+                    renderer.LastBlackMeshPageRequestFeedback(runtimeSource,pages,serial) &&
+                    (requireFresh ? serial>lastLiveSerial : serial>=lastLiveSerial) &&
+                    diag.lastSubmittedSerial>priorSubmission && (!requireFresh || !pages.empty())) {
+                    std::cout << "Live stream frame=" << diag.lastSubmittedSerial << " page feedback=" << serial << " requests=" << pages.size() << '\n';
+                    lastLiveSerial=serial;
+                    return true;
+                }
+                Sleep(1);
+            }
+            const auto diag=renderer.Diagnostics();
+            std::cerr << "Stream proof unavailable: active=" << diag.blackMeshStreamingEnabled
+                      << " fallback=" << diag.blackMeshStreamingFallbackReady
+                      << " draws=" << diag.blackMeshStreamingDrawEntities
+                      << " feedback=" << diag.blackMeshGpuPageRequestSerial
+                      << " previous=" << lastLiveSerial << '\n';
+            return false;
+        };
+        check(live(true), "original stream draws and publishes page feedback");
+        for (int point=0;point<4;++point) {
+            auto path=streamingAssetPath;
+            auto ranges=streamingRanges;
+            bool accepted=false,escaped=false;
+            ownerAllocationsUntilRejection=point;
+            try {
+                accepted=renderer.SetBlackMeshStreamingSource(runtimeSource,std::move(path),runtimeAsset.pageLayout,
+                    std::move(ranges),64ull*1024*1024,64ull*1024*1024);
+            } catch (const std::bad_alloc&) {
+                escaped=true;
+            }
+            const bool consumed=ownerAllocationsUntilRejection<0;
+            ownerAllocationsUntilRejection=-1;
+            std::cout << "Replacement allocation point=" << point << " consumed=" << consumed << " accepted=" << accepted
+                      << " escaped=" << escaped << '\n';
+            check(consumed && !accepted && !escaped, "rejected replacement returns false without throwing");
+            check(live(false), "original stream remains live after failed replacement with retained page feedback");
+        }
+        check(renderer.SetBlackMeshStreamingSource(runtimeSource,streamingAssetPath,runtimeAsset.pageLayout,
+                  streamingRanges,64ull*1024*1024,64ull*1024*1024), "valid replacement retries successfully");
+        check(live(true), "replacement stream draws and publishes fresh page feedback");
+        renderer.ClearBlackMeshStreamingSource(runtimeSource);
+        check(renderer.Render(scene) && !renderer.Diagnostics().blackMeshStreamingEnabled,
+              "stream clear restores nonstreamed drawing");
+        DeleteFileW(streamingAssetPath.c_str());
+        if (!failures) std::cout << "PASS: stream replacement four owner allocation rejections preserve live source; feedback, fresh retry and clear verified\n";
+        return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+    }
     const std::uint64_t expectedRetirableAtlasRasterBytes =
         gpuReferenceBuild
             ? static_cast<std::uint64_t>(gpuReference.geometry.vertices.size()) *
