@@ -247,6 +247,11 @@
       "workflow": ".github/workflows/consumer-compatibility.yml",
       "reason": "Offline source identity, artifact integrity, rollback and CMake configure/build guard fixtures on Windows and Linux."
     },
+    "tests/black_intelligence_mcp_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/black-intelligence.yml",
+      "reason": "Explicit opt-in modern stdio protocol and actual disposable engine snapshot on Windows and Linux."
+    },
     "tests/blender_asset_bridge_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/scene-interchange.yml",

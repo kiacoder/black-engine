@@ -84,6 +84,7 @@ set_target_properties(black_math PROPERTIES CXX_EXTENSIONS OFF)
 # scene.cpp validates meshes and now owns Horizon scene-lighting state.
 # Both dependencies are part of black_math's public Scene surface.
 target_link_libraries(black_math PUBLIC black_geometry_validation black_horizon)
+include(cmake/BlackIntelligence.cmake)
 include(cmake/BlackBvgCpuTests.cmake)
 
 include(cmake/BlackMeshCpuTargets.cmake)

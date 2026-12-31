@@ -240,6 +240,12 @@
       "stdout": "JSON result",
       "stdout_print_sites": 1
     },
+    "black_intelligence_mcp.py": {
+      "current_references": ["docs/BLACK_INTELLIGENCE.md", "tests/black_intelligence_mcp_tests.py"],
+      "entrypoint": "argparse",
+      "reason": "Opt-in disposable read-only MCP stdio sample; protocol stdout is JSON-RPC, not a generic CLI or live project adapter.",
+      "role": "verification-fixture"
+    },
     "black_horizon_aerial_verify.py": {
       "current_references": [
         "CMakeLists.txt"

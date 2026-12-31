@@ -1858,6 +1858,10 @@
     {
       "title": "Public consumer compatibility and opt-in engine updates (staged development task)",
       "url": "https://github.com/kiacoder/black-engine/issues/19"
+    },
+    {
+      "title": "Black Intelligence optional typed API and MCP integration (staged development task)",
+      "url": "https://github.com/kiacoder/black-engine/issues/20"
     }
   ]
 }

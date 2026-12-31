@@ -18,7 +18,8 @@ SCHEMA = 1
 PREVIEW = "development-preview"
 ENTRYPOINTS = ("engine/black_math.h", "engine/mesh.h", "engine/renderer.h",
                "engine/scene.h", "engine/rhi/rhi_device.h", "engine/rhi/rhi_types.h",
-               "engine/black_echo.h", "engine/black_echo_scene.h")
+               "engine/black_echo.h", "engine/black_echo_scene.h",
+               "engine/black_intelligence.h")
 HEX = re.compile(r"[0-9a-f]{64}")
 REV = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 BUILD_FIELDS = ("platform", "architecture", "compiler", "configuration", "runtime")

@@ -24,12 +24,12 @@ This is the consolidated task inventory, preserving existing identities and evid
 | Audio roadmap | 25 |
 | Audio verified milestones | 9 |
 | Black-Mesh detailed backlog | 47 |
-| Current engineering continuation | 8 |
+| Current engineering continuation | 9 |
 | Research review queue | 274 |
 | Historical follow-up review | 19 |
-| **Total registered rows** | **1898** |
+| **Total registered rows** | **1899** |
 
-Status provenance: legacy-open=1263, verified-source=15, planned=151, gate=61, review=397, partial=11. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
+Status provenance: legacy-open=1263, verified-source=15, planned=151, gate=61, review=397, partial=12. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
 
 ## Source coverage
 
@@ -1987,6 +1987,7 @@ Source: [NEXT.md](NEXT.md).
 - [ ] **FORGE-NEXT-006** **Review / reconcile:** Measure full end-to-end UI/disk latency independently of isolated CPU encode/decode benchmarks, preserve exact fixtures and commits.
 - [ ] **FORGE-NEXT-007** **Review / reconcile:** Design native Black Engine MCP only after stable editor API and command transactions; build typed scene/camera/material/environment/capture/undo operations.
 - [ ] **FORGE-NEXT-008** **Partial:** [Public consumer compatibility and opt-in engine updates (#19)](https://github.com/kiacoder/black-engine/issues/19). Offline source/archive/package manifests, exact lock and CMake configure/build guard, reviewed exact-revision change-record schema and explicit upstream metadata query; [version policy](VERSION_POLICY.md). First stage hosted Windows/Linux 11/11, second stage local and hosted Windows/Linux 17/17 including scoped additive source compile, actual-content checkout cleanliness and live explicit metadata-only check. Remaining: release-specific reviewed migration evidence, independent real downstream consumer qualification and other platform layouts. No automatic replacement.
+- [ ] **FORGE-NEXT-009** **Partial:** [Black Intelligence optional typed engine API and MCP integration (#20)](https://github.com/kiacoder/black-engine/issues/20). [V1 typed Scene contract](BLACK_INTELLIGENCE.md); separate grants, bounded detached queries, revision-bound approved transform, revoked pending work; Windows 59/59 assertions, 3/3 strict CTest including actual disposable read-only MCP and ordinary Scene. Remaining: independent hosted qualification, capability-qualified diagnostics and supported typed command expansion, live project MCP adapter and real consumer integration; disposable read-only MCP sample staged. No required provider or network.
 
 ## Research work queue and source reconciliation
 

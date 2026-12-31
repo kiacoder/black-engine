@@ -1,0 +1,47 @@
+name: Optional Black Intelligence contract
+on:
+  push:
+    branches: [main]
+    paths: ['engine/black_intelligence.*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'apps/engine/black_intelligence_snapshot.cpp', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+  pull_request:
+    paths: ['engine/black_intelligence.*', 'tests/black_intelligence*', 'tools/black_intelligence_mcp.py', 'apps/engine/black_intelligence_snapshot.cpp', 'cmake/BlackIntelligence.cmake', 'cmake/PortableResearch.cmake', 'CMakeLists.txt', '.github/workflows/black-intelligence.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-contract:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025-vs2026]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Disabled ordinary consumer
+        shell: pwsh
+        run: |
+          cmake -S . -B build -DBLACK_ENGINE_CPU_ONLY=ON -DBLACK_ENGINE_INTELLIGENCE=OFF -DCMAKE_BUILD_TYPE=Release
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --target scene_tests --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/run_ctest_gate.py --build-dir build --config Release --names scene
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = if ($IsWindows) { 'build/Release/scene_tests.exe' } else { 'build/scene_tests' }
+          "off SHA256=$((Get-FileHash $exe).Hash) bytes=$((Get-Item $exe).Length)"
+      - name: Enabled offline contract and ordinary consumer
+        shell: pwsh
+        run: |
+          cmake -S . -B build -DBLACK_ENGINE_INTELLIGENCE=ON -DBLACK_ENGINE_INTELLIGENCE_MCP_SAMPLE=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build --config Release --target scene_tests black_intelligence_tests black_intelligence_snapshot --parallel 2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/run_ctest_gate.py --build-dir build --config Release --names 'scene|black_intelligence_contract|black_intelligence_mcp_sample'
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $exe = if ($IsWindows) { 'build/Release/scene_tests.exe' } else { 'build/scene_tests' }
+          "on SHA256=$((Get-FileHash $exe).Hash) bytes=$((Get-Item $exe).Length)"
+          $snapshot = if ($IsWindows) { 'build/Release/black_intelligence_snapshot.exe' } else { 'build/black_intelligence_snapshot' }
+          python tests/black_intelligence_mcp_tests.py $snapshot
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
