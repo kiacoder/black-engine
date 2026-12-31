@@ -8,7 +8,7 @@ Reader distinguishes byte versus slot saturation and scheduler permits one bound
 
 ## 31 December 2026 - synchronous scene traversal
 
-Borrowed slot traversal avoids allocating snapshots and copying shared owners/transforms in synchronous outliner and GI paths; async and other owning snapshots retained. Windows/GCC scene and GI passed, direct GCC editor 110 and 18,131 checks, scoped ASan/UBSan and portable renderer syntax passed. 4096 entities x 2000 traversals 59.1014 to 8.10836 ms. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); hosted qualification pending.
+Borrowed slot traversal avoids allocating snapshots and copying shared owners/transforms in synchronous outliner and GI paths; async and other owning snapshots retained. Windows/GCC scene and GI passed, direct GCC editor 110 and 18,131 checks, scoped ASan/UBSan and portable renderer syntax passed. 4096 entities x 2000 traversals 59.1014 to 8.10836 ms. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); exact 303dcae hosted qualification 9/9 passed.
 
 ## 31 December 2026 - CPU page residency indexes
 

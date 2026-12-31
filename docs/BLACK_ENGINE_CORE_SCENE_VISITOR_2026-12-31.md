@@ -17,6 +17,10 @@ GCC 15.2 -O3, strict benchmark build, same scene and shared triangle mesh, conti
 | 16 | 40000 | 2.59555 ms | 0.499193 ms | 5.20x |
 | 4096 | 2000 | 59.1014 ms | 8.10836 ms | 7.29x |
 
-The 4096-entity fixture performs 8,192,000 entity visits per variant per pair; the old API creates an owning snapshot for every traversal, while the new path copies no owner or world matrix. All seven pairs at both scales match their expected checksums. This isolates traversal and a minimal consumer, not outliner/UI latency, GI baking or renderer FPS. Hosted qualification pending.
+The 4096-entity fixture performs 8,192,000 entity visits per variant per pair; the old API creates an owning snapshot for every traversal, while the new path copies no owner or world matrix. All seven pairs at both scales match their expected checksums. This isolates traversal and a minimal consumer, not outliner/UI latency, GI baking or renderer FPS. Hosted qualification completed (see below).
 
 Storage review: initial indexed storage gate correctly rejected the changed renderer blob until its exact source delta was reviewed. The staged diff is the single synchronous GI chart receiver loop above, 839681 to 839818 bytes, Git blob cff25e1b214bc4dd3e37dad27fafb687d69ea5ae to 09645144da374161fc28a304be043eab6965ba91. Updated only that existing identity-review entry; storage caps and all other identities unchanged.
+
+## Hosted qualification
+
+Exact published main 303dcaeb2b3c92364dfe5bd58a3ff5c14eff0f0a: all nine push workflows succeeded, checked 2026-12-31 04:25 Tehran. Repository integrity 52869827239; Pages 52869827229; physics 52869827116; WASM 52869827222; Linux CPU research 52869827200; CPU parser sanitizers 52869827233; Windows CPU smoke 52869827212; interchange 52869827094; software graphics 52869827199. Software graphics is not physical GPU qualification.

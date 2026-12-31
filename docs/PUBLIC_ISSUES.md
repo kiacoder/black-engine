@@ -4,7 +4,7 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 157 open/untriaged, 2 locally verified pending hosted qualification, 1 partial, 3 disputed/historical, 65 published verified.
+**228 registered**: 157 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 3 disputed/historical, 66 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
@@ -20,7 +20,7 @@ A5-F-38: monotonic draw queues bypass sorting and temporary scene/tile/overlay q
 
 A9-DEEP-008: byte saturation no longer blocks eligible smaller wanted pages for the first scheduler pass; the global slot bound and deferred-page priority remain. Exact old scheduler fails the ordinary mixed-charge regression; corrected native/cooperative paths pass, including final pinned fallback. [Evidence](BLACK_ENGINE_CORE_STREAMING_BYTE_BACKFILL_2026-12-31.md); hosted qualification pending.
 
-A8-CPU-SCENE-01: borrowed synchronous traversal eliminates owner/transform copies for read-only outliner and GI paths, retaining the owning snapshot API. Seven alternating CPU pairs, 4096-entity traversal median 59.1014 to 8.10836 ms, exact fields and checksums. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); hosted qualification pending.
+A8-CPU-SCENE-01: borrowed synchronous traversal eliminates owner/transform copies for read-only outliner and GI paths, retaining the owning snapshot API. Seven alternating CPU pairs, 4096-entity traversal median 59.1014 to 8.10836 ms, exact fields and checksums. [Evidence and limits](BLACK_ENGINE_CORE_SCENE_VISITOR_2026-12-31.md); exact 303dcae hosted qualification 9/9 passed.
 
 A8-CPU-LRU-01: indexed unpinned LRU heap and dense pending list replace repeated CPU residency policy scans, preserving exact ordering and budget semantics. 5,000 mixed model operations and seven exact A/B pairs; isolated 8192-page trim 53.5721 to 0.276639 ms. [Evidence and memory tradeoff](BLACK_ENGINE_CORE_PAGE_RESIDENCY_INDEX_2026-12-31.md); exact 318854c hosted qualification 9/9 passed.
 
@@ -132,7 +132,7 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A8-CORE-ANIM-02 | low | open | enhancement | Animation transitions cannot be interrupted except by repeating the current target |
 | A8-CORE-LAYOUT-01 | low | fixed | enhancement | Refinement prefetch construction repeatedly builds and sorts child-page lists |
 | A8-CORE-ROOT-01 | low | open | bug | Root-motion integration is explicitly sensitive to small simulation ticks during fades |
-| A8-CPU-SCENE-01 | low | local-verified | enhancement | Scene::Enumerate copies every live mesh owner and transform |
+| A8-CPU-SCENE-01 | low | fixed | enhancement | Scene::Enumerate copies every live mesh owner and transform |
 | A9-DEEP-007 | low | open | enhancement | MappedBsxAsset::Open eagerly validates all vertex/index/attribute content |
 | A9-DEEP-008 | low | local-verified | enhancement | Streaming ScheduleWanted breaks on the first saturated page |
 | A9-DEEP-009 | low | open | bug | Virtual-geometry PrefetchPages partially queues before returning failure |

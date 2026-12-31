@@ -670,7 +670,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "Scene::Enumerate copies every live mesh owner and transform",
-      "status": "local-verified",
+      "status": "fixed",
       "kind": "enhancement"
     },
     {
