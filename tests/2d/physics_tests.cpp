@@ -292,11 +292,59 @@ static void ungrounded_impacts_keep_mass_response() {
     step(side);
     check(near(side.read(box)->velocity.x,60),"side impact did not wake supported crate");
 }
+static void static_anchors_are_not_resting_bodies() {
+    for(const p::Vector axis : std::array<p::Vector,4>{{{0,1},{0,-1},{1,0},{-1,0}}}) {
+        auto c=stacks(); c.gravity=axis*9.81;
+        p::World w(c);
+        const p::Vector side{-axis.y,axis.x};
+        const auto anchor=add(w,{axis,{.5,.5}});
+        add(w,{side*4+axis,{.5,.5}});
+        add(w,{side*8-axis,{.5,.5}});
+        check(!w.create({side*12,{.5,.5},axis,0}),"moving static accepted");
+        check(!w.impulse(anchor,axis),"static impulse accepted");
+        check(step(w).resting_bodies==0,"static-only world counted resting bodies");
+        const auto held=add(w,{{},{.5,.5},{},1});
+        const auto edge=add(w,{side*5,{.5,.5},{},1});
+        const auto wrong_side=add(w,{side*8,{.5,.5},{},1});
+        const auto air=add(w,{side*12,{.5,.5},{},1});
+        const auto r=step(w);
+        check(r.resting_bodies==1&&r.contacts==0,"static anchor counted or unsupported body held");
+        check(p::dot(w.read(held)->center,axis)==0,"supported body moved");
+        for(const auto id : {edge,wrong_side,air}) {
+            check(near(p::dot(w.read(id)->velocity,axis),9.81*c.seconds_per_tick),
+                  "unsupported body did not accelerate");
+            check(p::dot(w.read(id)->center,axis)>0,"unsupported body did not move");
+        }
+        check(p::dot(w.read(anchor)->center,axis)==1&&p::dot(w.read(anchor)->velocity,axis)==0,
+              "static anchor was moved");
+    }
+}
+static void contact_view_mutation_contract() {
+    auto c=still(); c.body_capacity=4;
+    p::World w(c);
+    const auto wall=add(w,{{2,0},{.5,2}});
+    const auto ball=add(w,{{0,0},{.5,.5},{120,0},1});
+    check(step(w).contacts==1&&w.contacts().size()==1,"expected committed impact");
+    const auto saved=w.contacts().front();
+    check(!w.create({{}, {0,1}}),"invalid creation accepted");
+    check(!w.create({w.read(ball)->center,{.5,.5},{},1}),"overlap accepted");
+    check(!w.destroy({999})&&!w.impulse(wall,{1,0})&&!w.teleport(ball,{2,0}),
+          "invalid mutation accepted");
+    check(w.contacts().size()==1&&w.contacts().front().a==saved.a&&
+          w.contacts().front().b==saved.b&&w.contacts().front().normal.x==saved.normal.x&&
+          w.contacts().front().normal.y==saved.normal.y&&
+          w.contacts().front().tick_fraction==saved.tick_fraction&&
+          w.contacts().front().normal_impulse==saved.normal_impulse,
+          "rejected mutation erased or changed committed contact");
+    add(w,{{10,10}});
+    check(w.contacts().empty(),"successful creation did not invalidate contact view");
+    check(step(w).contacts==0&&w.contacts().empty(),"new tick returned stale contacts");
+}
 int main() {
     using Test=void(*)();
-    const std::array<Test,19> cases{lifecycle,integration,tunnel_and_bounce,equal_mass,unequal_mass,
+    const std::array<Test,21> cases{lifecycle,integration,tunnel_and_bounce,equal_mass,unequal_mass,
         filtering,resting_and_friction,tangent_and_separation,corner,rollback,replay_fixed_ticks,
-        randomized_conservation,workbench_rooms,small_world_budget,tower_comparison,loaded_tower,removed_support_and_masks,axis_and_ledge,ungrounded_impacts_keep_mass_response};
+        randomized_conservation,workbench_rooms,small_world_budget,tower_comparison,loaded_tower,removed_support_and_masks,axis_and_ledge,ungrounded_impacts_keep_mass_response,static_anchors_are_not_resting_bodies,contact_view_mutation_contract};
     for (std::size_t n=0;n<cases.size();++n) {
         try { cases[n](); }
         catch(const std::exception& e){ std::cerr<<"case "<<n+1<<": "<<e.what()<<'\n'; return 1; }

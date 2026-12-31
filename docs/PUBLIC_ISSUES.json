@@ -742,7 +742,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "2D physics World::create clears contacts on mutation",
-      "status": "open",
+      "status": "historical",
       "kind": "enhancement"
     },
     {
@@ -750,7 +750,7 @@
       "area": "CORE",
       "severity": "low",
       "title": "2D physics grounded-stack support marks every static body held",
-      "status": "open",
+      "status": "historical",
       "kind": "bug"
     },
     {

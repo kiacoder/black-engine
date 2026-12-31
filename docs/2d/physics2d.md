@@ -39,7 +39,8 @@ Body IDs are scoped to one world; don't pass them between worlds.
   without inward motion is not a hit. Geometric corner grazes with no
   positive-area crossing are not contacts.
 - Read committed per-tick impact data from contacts(). Copy what you need
-  before the next successful tick or mutation. On a failed tick, world
+  before the next successful tick or successful mutation. Rejected mutations
+  retain the previous contact view. On a failed tick, world
   state and the last committed event list stay unchanged; the returned
   report has zero newly committed events. A host should stop/report or
   explicitly recover, not spin retrying a failed step.
@@ -75,7 +76,8 @@ responds as if it hit the static floor: the chain carries the normal load,
 does not receive tangential impulse, and is not bent or tipped. Side
 impacts and airborne pairs still use ordinary mass response. This is a
 deliberate arcade rule, not a general contact manifold or dense-pile
-solver. Resting chains are reported in Step::resting_bodies at tick start;
+solver. Step::resting_bodies counts supported dynamic bodies at tick start
+(not static roots);
 they do not generate fake per-tick impact events.
 
 The verification tower has 12 dynamic boxes. With a 24-impact budget,

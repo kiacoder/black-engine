@@ -49,7 +49,7 @@ enum class Status { advanced, contact_budget, numeric_limit };
 struct Step {
     Status status{};
     std::size_t pair_checks{},contacts{};
-    std::size_t resting_bodies{}; // counted before integration on successful ticks
+    std::size_t resting_bodies{}; // supported dynamic bodies before integration on successful ticks
 };
 
 namespace detail {
@@ -116,6 +116,7 @@ class World {
     // floor. Derive support only from the current snapshot; nothing can stay
     // asleep after an impulse, floor removal, teleport or filter mismatch.
     struct Supports {
+        // Static bodies are roots, not counted resting dynamics.
         std::array<bool,detail::max_bodies> held{};
         std::size_t count{};
     };
@@ -202,7 +203,7 @@ public:
     World& operator=(const World&)=delete;
     double seconds_per_tick() const noexcept { return config_.seconds_per_tick; }
     std::size_t size() const noexcept { return bodies_.size(); }
-    // View is valid until the next successful step or mutation.
+    // View is valid until the next successful step or successful mutation; rejected operations retain it.
     std::span<const Contact> contacts() const noexcept { return {events_.data(),events_.size()}; }
     [[nodiscard]] std::optional<BodyId> create(const Body& body) {
         if (bodies_.size()==config_.body_capacity||next_==std::numeric_limits<std::uint64_t>::max()||

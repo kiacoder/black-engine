@@ -4,13 +4,15 @@ Snapshot: **31 December 2026**. Each record has a stable audit ID. This is a res
 
 Sensitive implementation/reproduction details and raw audit reports are deliberately excluded. Report security concerns through the repository security policy rather than publishing exploit steps. [GitHub Issues](https://github.com/kiacoder/black-engine/issues) · [Interactive towers](https://kiacoder.github.io/black-engine/) · [Machine-readable register](PUBLIC_ISSUES.json).
 
-**228 registered**: 156 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 3 disputed/historical, 67 published verified.
+**228 registered**: 154 open/untriaged, 1 locally verified pending hosted qualification, 1 partial, 5 disputed/historical, 67 published verified.
 
 Eight APP records were promoted only after verifying the earlier published source, the exact 02bc48e Windows 91/91 hosted gate, and the current e78c063 native control probe and 7/7 targeted CTests. [Scoped APP tower reconciliation](BLACK_ENGINE_APP_TOWER_RECONCILIATION_2026-12-30.md). The broad feature gaps remain separate; no new fixes are claimed simply because a status was reconciled. A7-REPO-02 and A7-DOCS-01 are published verified after all nine workflows passed on exact source e5f1174: [launcher and Wiki routing repairs](BLACK_ENGINE_LAUNCHER_WIKI_REPAIRS_2026-12-30.md). A5-F-29 and A9-DEEP-010 are published verified after all eleven exact 810296c workflows passed, including the six-test software WARP gate: [OBJ and page demand repairs](BLACK_ENGINE_CORE_OBJ_PREFETCH_2026-12-30.md). CORE-02 and A4-F-22 are published verified after all eight exact 26da731 workflows passed: [PNG repairs](BLACK_ENGINE_CORE_PNG_REPAIRS_2026-12-30.md). A4-F-08 is published verified after all eight exact 797906c workflows passed: [bone key time repair](BLACK_ENGINE_CORE_BONE_KEY_TIME_2026-12-30.md). A10-ASSET-GLTF-01 is published verified: cd509f7 had seven successful workflows and a cancelled Windows run; the unchanged importer and parser tests passed on 2ab18bb, whose seven workflows all passed. See [glTF Unicode repair](BLACK_ENGINE_CORE_GLTF_UTF8_2026-12-30.md).
 
 [GitHub issue #17](https://github.com/kiacoder/black-engine/issues/17): scoped GPU SDR display adjustment verified by original software WARP 10/10, corrected integrity and descendant Windows 92/92; original integrity failure and cancelled Windows run retained. [Display evidence](BLACK_ENGINE_DISPLAY_ADJUSTMENT_2026-12-30.md).
 
 A3-PHYS-01: existing transactional physics tick verified against a stronger rollback regression on Windows and Ubuntu GCC. A prior successful collision's contact view and all body fields survive two consecutive budget failures; a subsequent successful step publishes fresh contacts. Both the original 8fd4976 implementation and later a0ce6ea already publish by swapping scratch state only on success. No runtime repair was necessary and no partial-state defect was reproduced. Exact 2ab18bb passed all seven hosted workflows, including standalone physics. This candidate is reconciled as historical/disputed rather than counted as a newly fixed runtime bug. [Regression](../tests/2d/physics_tests.cpp).
+
+A9-DEEP-042 and A9-DEEP-043: the existing axis-aligned physics contract intentionally invalidates committed contacts only on successful mutation and uses stationary static bodies as support roots, not counted resting dynamics. New regression cases verify contact retention on rejected mutations, invalidation on successful creation, and static-only/edge/wrong-side/airborne/support classification across all four cardinal directions. No runtime behavioral repair or new fixed-bug count is claimed. Local Windows standalone 33/33 CTests, targeted GCC Release and ASan/UBSan 21/21 cases (300 seeded impacts) passed; hosted qualification pending. [Physics contract](2d/physics2d.md) and [regression](../tests/2d/physics_tests.cpp).
 
 A5-F-34: checked scene sprite collection reports typed rejection without changing the last completed frame, counters or buffer addresses. The legacy throwing API remains; opting in lets callers retain the previous frame rather than drop it. Local Windows/GCC and ASan/UBSan tests passed; exact 73501bb passed all eight hosted workflows. [Collection evidence](BLACK_ENGINE_CORE_SCENE2D_COLLECTION_2026-12-30.md).
 
@@ -143,8 +145,8 @@ APP-OUTLINE-20261229-01: 30 December 2026: CPU irregular outline regression repr
 | A9-DEEP-032 | low | open | enhancement | FBX and OBJ dependency path policies are inconsistent |
 | A9-DEEP-033 | low | open | review | Black-Lab worker environment isolation review |
 | A9-DEEP-034 | low | open | review | USD bridge environment isolation review |
-| A9-DEEP-042 | low | open | enhancement | 2D physics World::create clears contacts on mutation |
-| A9-DEEP-043 | low | open | bug | 2D physics grounded-stack support marks every static body held |
+| A9-DEEP-042 | low | historical | enhancement | 2D physics World::create clears contacts on mutation |
+| A9-DEEP-043 | low | historical | bug | 2D physics grounded-stack support marks every static body held |
 | BE-068 | low | open | enhancement | Scene Identity copy semantics silently renew — surprising |
 | CI-CPU-01 | low | fixed | review | Scene light packing fails strict GCC compilation |
 | CI-CPU-02 | low | fixed | review | BVG boundary/transport CPU contract fails strict GCC compilation |
