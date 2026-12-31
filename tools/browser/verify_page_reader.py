@@ -27,7 +27,9 @@ def main():
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)
     artifact = out / "black_page_reader_test.js"
-    command = [compiler(args.emsdk), "-std=c++23", "-O1", "-DBLACK_PLATFORM_WASM",
+    # Match the preview's exception-catching contract. The allocation
+    # regression must exercise the real catch/rollback rather than abort.
+    command = [compiler(args.emsdk), "-std=c++23", "-O1", "-fexceptions", "-DBLACK_PLATFORM_WASM",
                "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections",
                "-I", str(ROOT / "engine"), "-sENVIRONMENT=node", "-sALLOW_MEMORY_GROWTH=1",
                *[str(ROOT / s) for s in SOURCES], "-o", str(artifact)]

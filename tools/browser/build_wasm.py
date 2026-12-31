@@ -116,7 +116,10 @@ def main() -> None:
     out = args.out.resolve() if args.out else ROOT / "build" / folder
     out.mkdir(parents=True, exist_ok=True)
     exports = list(BASE_EXPORTS)
-    command = [compiler(args.emsdk), "-std=c++23", "-O2", "-DBLACK_PLATFORM_WASM", f"-D{define}", "-I", str(ROOT / "engine")]
+    # The engine's transactional C++ error paths use try/catch. Emscripten
+    # otherwise disables exception catching by default. Use JS exception
+    # emulation rather than requiring native Wasm EH from preview browsers.
+    command = [compiler(args.emsdk), "-std=c++23", "-O2", "-fexceptions", "-DBLACK_PLATFORM_WASM", f"-D{define}", "-I", str(ROOT / "engine")]
     syntax_command = list(command)
     sources = [str(ROOT / p) for p in COMMON_SOURCES] + [str(ROOT / "engine/rhi" / backend)]
     if version is not None:
