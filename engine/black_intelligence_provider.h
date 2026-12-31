@@ -30,6 +30,9 @@ public:
     ErrorV1 ReadEchoDiagnostics(const RequestV1& r,EchoMetricsV1& out)noexcept{
         return session_.ReadEchoDiagnostics(r,scene_,out);
     }
+    ErrorV1 ReadEchoControl(const RequestV1& r,EchoControlStateV1& out)noexcept{
+        return session_.ReadEchoControl(r,scene_,out);
+    }
     ErrorV1 ProposeTransform(const RequestV1& r,const TransformRequestV1& req,ProposalTicketV1& out)noexcept{
         return session_.ProposeTransform(r,scene_,req,out);
     }

@@ -91,11 +91,12 @@ ErrorV1 SessionV1::Capabilities(CapabilitiesV1& output)const noexcept{
     CapabilitiesV1 next;
     constexpr auto read=Bit(CapabilityV1::sceneRead)|Bit(CapabilityV1::sceneDiagnostics)|Bit(CapabilityV1::lightingRead)|Bit(CapabilityV1::materialRead);
     constexpr auto mutate=Bit(CapabilityV1::transformProposal)|Bit(CapabilityV1::primitiveCreationProposal)|Bit(CapabilityV1::sunProposal)|Bit(CapabilityV1::materialProposal);
-    next.supported=read|mutate|Bit(CapabilityV1::rendererDiagnostics)|Bit(CapabilityV1::echoDiagnostics)|Bit(CapabilityV1::echoControlProposal);
+    next.supported=read|mutate|Bit(CapabilityV1::rendererDiagnostics)|Bit(CapabilityV1::echoDiagnostics)|Bit(CapabilityV1::echoControlProposal)|Bit(CapabilityV1::echoControlRead);
     if(session_&&grants_.read){
         next.granted|=read;
         if(rendererMetrics_)next.granted|=Bit(CapabilityV1::rendererDiagnostics);
         if(echoMetrics_)next.granted|=Bit(CapabilityV1::echoDiagnostics);
+        if(echoControl_)next.granted|=Bit(CapabilityV1::echoControlRead);
     }
     if(session_&&grants_.mutate){next.granted|=mutate;if(echoControl_)next.granted|=Bit(CapabilityV1::echoControlProposal);}
     output=next;return ErrorV1::ok;
@@ -264,10 +265,16 @@ ErrorV1 SessionV1::ProposeMaterial(const RequestV1& r,const Scene& scene,const M
     next.materialBefore=current;next.materialAfter=req.factors;
     return Enqueue(next,out);
 }
+ErrorV1 SessionV1::ReadEchoControl(const RequestV1& r,const Scene& scene,EchoControlStateV1& out)noexcept{
+    auto err=Admit(r,scene,false);if(err!=ErrorV1::ok)return err;
+    if(!echoControl_)return ErrorV1::unsupported;
+    if(echoControlSceneRevision_!=scene.Revision())return ErrorV1::stale;
+    out=*echoControl_;return ErrorV1::ok;
+}
 ErrorV1 SessionV1::PublishEchoControl(const Scene& scene,const echo::MixerV1& mixer,
                                       std::uint64_t binding,std::uint64_t revision)noexcept{
     auto err=CheckOwnerScene(scene);if(err!=ErrorV1::ok)return err;
-    if(!grants_.mutate)return ErrorV1::denied;
+    if(!grants_.read&&!grants_.mutate)return ErrorV1::denied;
     if(!binding||!revision||!EchoReady(mixer))return ErrorV1::invalidArgument;
     // Monotonic binding IDs replace old instances; revisions must advance
     // even after dispatch invalidates the published observation.

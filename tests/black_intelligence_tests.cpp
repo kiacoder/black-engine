@@ -1,4 +1,4 @@
-#include "black_intelligence.h"
+#include "black_intelligence_provider.h"
 #include "renderer.h"
 #include "black_echo.h"
 #include <iostream>
@@ -17,7 +17,7 @@ int main(){
     check(bool(actor)&&scene.Size()==71,"disposable scene");
     SessionV1 session;
     CapabilitiesV1 caps;std::uint64_t id=0;ScenePageV1 page;
-    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==0&&caps.supported==2047,"disabled capability discovery");
+    check(session.Capabilities(caps)==ErrorV1::ok&&caps.granted==0&&caps.supported==4095,"disabled capability discovery");
     check(session.ReadScene({},scene,{},1,page)==ErrorV1::disabled,"disabled read");
     check(session.Open(scene,{},id)==ErrorV1::denied&&id==0,"no grant");
     check(session.Open(scene,{true,false},id)==ErrorV1::ok&&id,"explicit read session");
@@ -195,7 +195,12 @@ int main(){
     rev=scene.Revision();
     EchoControlRequestV1 echoReq{scene.IdentityV1(),rev,1,1,MutationKindV1::setEchoGain,.5f,false,0};
     check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::unsupported,"mixer not implicitly granted");
+    ProviderEndpointV1 provider(session,scene);EchoControlStateV1 control;
+    check(provider.ReadEchoControl(request(),control)==ErrorV1::unsupported,"unpublished control unavailable");
     check(session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::ok,"host binds prepared mixer");
+    check(provider.ReadEchoControl(request(),control)==ErrorV1::ok&&control.binding==1&&control.revision==1&&
+          control.targetGain==1.f&&!control.muted&&control.sampleRate==48000&&control.capacity==8,"detached control through scoped provider");
+    const auto controlBefore=control;
     check(session.Capabilities(caps)==ErrorV1::ok&&(caps.granted&static_cast<std::uint32_t>(CapabilityV1::echoControlProposal)),"explicit mixer capability");
     echoReq.gain=2.f;
     check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::invalidArgument,"invalid gain refused");
@@ -215,9 +220,11 @@ int main(){
           session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,
           "wrong-instance rejection leaves proper binding reusable");
     check(session.DispatchEcho(scene,mixer,1,1,id,ticket.id,mutation)==ErrorV1::ok&&mixer.TargetOutputGain()==.5f&&scene.Revision()==rev,"approved gain on actual mixer");
+    check(provider.ReadEchoControl(request(),control)==ErrorV1::unsupported&&control==controlBefore,"dispatch invalidates observation without altering prior output");
     check(session.DispatchEcho(scene,mixer,1,1,id,ticket.id,mutation)==ErrorV1::noPending&&
           session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::stale,"audio ticket and old binding revision rejected");
     check(session.PublishEchoControl(scene,mixer,1,2)==ErrorV1::ok,"fresh mixer revision");
+    check(provider.ReadEchoControl(request(),control)==ErrorV1::ok&&control.targetGain==.5f&&control.revision==2,"new control state published");
     echoReq.audioRevision=2;echoReq.kind=MutationKindV1::setEchoMute;echoReq.muted=true;
     check(session.ProposeEchoControl(request(),scene,echoReq,ticket)==ErrorV1::ok&&
           session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,"mute approved");
@@ -233,6 +240,23 @@ int main(){
           session.InspectProposal(scene,ticket,proposal)==ErrorV1::ok&&session.Approve(scene,proposal)==ErrorV1::ok,"unmute approval");
     check(mixer.SetOutputGain({.25f,0})&&session.DispatchEcho(scene,mixer,1,3,id,ticket.id,mutation)==ErrorV1::stale&&mixer.OutputMuted(),"external audio edit invalidates approval");
     check(session.Revoke()==ErrorV1::ok,"end stage-three session");
+    check(session.Open(scene,{true,false},id)==ErrorV1::ok,"read-only audio session");seq=0;
+    check(session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::ok&&
+          provider.ReadEchoControl(request(),control)==ErrorV1::ok&&control.targetGain==.25f&&control.muted,
+          "host publication permitted for read-only session");
+    check(session.Capabilities(caps)==ErrorV1::ok&&(caps.granted&2048u)&&!(caps.granted&1024u),"read and mutation capability remain separate");
+    check(provider.ProposeEchoControl(request(),echoReq,ticket)==ErrorV1::denied,"read-only cannot propose audio");
+    auto readRequest=request();threaded=ErrorV1::ok;
+    std::thread wrongAudioThread([&]{threaded=provider.ReadEchoControl(readRequest,control);});wrongAudioThread.join();
+    check(threaded==ErrorV1::wrongThread&&provider.ReadEchoControl(readRequest,control)==ErrorV1::ok&&
+          provider.ReadEchoControl(readRequest,control)==ErrorV1::replay,"owner-thread and replay enforcement");
+    check(scene.UpdateTransform(actor,moved)&&provider.ReadEchoControl(request(),control)==ErrorV1::stale,"scene revision invalidates control observation");
+    check(session.Revoke()==ErrorV1::ok&&provider.ReadEchoControl(request(),control)==ErrorV1::disabled,"revocation disables audio read");
+    check(session.Open(scene,{false,true},id)==ErrorV1::ok,"mutation-only audio session");seq=0;
+    check(session.PublishEchoControl(scene,mixer,1,1)==ErrorV1::ok&&provider.ReadEchoControl(request(),control)==ErrorV1::denied,
+          "mutation-only cannot read published control");
+    check(session.Capabilities(caps)==ErrorV1::ok&&!(caps.granted&2048u)&&(caps.granted&1024u),"mutation-only capability distinct");
+    check(session.Revoke()==ErrorV1::ok,"end detached control test");
     std::cout<<"Black Intelligence offline contract "<<checks-failed<<"/"<<checks<<" checks; owner-thread approved mutation, revoked pending and detached reads\n";
     return failed?1:0;
 }

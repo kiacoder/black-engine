@@ -22,7 +22,7 @@ enum class ErrorV1 : std::uint8_t {
 enum class CapabilityV1 : std::uint32_t {
     sceneRead=1u, sceneDiagnostics=2u, transformProposal=4u,
     primitiveCreationProposal=8u, sunProposal=16u, lightingRead=32u, rendererDiagnostics=64u, echoDiagnostics=128u,
-    materialRead=256u, materialProposal=512u, echoControlProposal=1024u
+    materialRead=256u, materialProposal=512u, echoControlProposal=1024u, echoControlRead=2048u
 };
 struct CapabilitiesV1 {
     std::uint32_t protocol=kProtocolV1;
@@ -164,6 +164,8 @@ public:
     ErrorV1 ReadLighting(const RequestV1&,const Scene&,horizon::SceneLightingV1&) noexcept;
     ErrorV1 ReadRendererDiagnostics(const RequestV1&,const Scene&,RendererMetricsV1&) noexcept;
     ErrorV1 ReadEchoDiagnostics(const RequestV1&,const Scene&,EchoMetricsV1&) noexcept;
+    // Detached host-published observation, never a live mixer reference.
+    ErrorV1 ReadEchoControl(const RequestV1&,const Scene&,EchoControlStateV1&) noexcept;
     // Host only: capture after a successful render of this Scene/revision;
     // publish Echo only on the mixer owner thread between audio renders.
     ErrorV1 PublishRendererDiagnostics(const Scene&,const RendererDiagnostics&) noexcept;
