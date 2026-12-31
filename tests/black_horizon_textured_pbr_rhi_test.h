@@ -474,7 +474,8 @@ inline bool VerifyVaryingUvGpu(
     const char* normalVertexSource,std::size_t normalVertexBytes,
     const char* texturedPixelSource,std::size_t texturedPixelBytes,
     const char* tonePixelSource,std::size_t tonePixelBytes,
-    std::string& report) {
+    std::string& report,bool mapped=false,bool packedSidecars=false,
+    std::vector<std::uint8_t>* renderedFrame=nullptr) {
     using namespace black::rhi;
     using namespace black::horizon;
     report.clear();
@@ -482,15 +483,17 @@ inline bool VerifyVaryingUvGpu(
         report=at+": "+device.LastError();
         return false;
     };
+    if(packedSidecars&&!device.SupportsMaterialVertexBufferRangesV1())return fail("packed sidecar capability");
 
-    const GraphicsResourceBindingV1 bindings[5] = {
+    const GraphicsResourceBindingV1 bindings[6] = {
         {3,GraphicsResourceKindV1::SampledTexture2D,GraphicsResourceStageV1::Fragment},
         {4,GraphicsResourceKindV1::SampledTexture2D,GraphicsResourceStageV1::Fragment},
         {5,GraphicsResourceKindV1::UniformBuffer,GraphicsResourceStageV1::Fragment},
         {7,GraphicsResourceKindV1::SampledTextureCube,GraphicsResourceStageV1::Fragment},
-        {9,GraphicsResourceKindV1::UniformBuffer,GraphicsResourceStageV1::Fragment}
+        {9,GraphicsResourceKindV1::UniformBuffer,GraphicsResourceStageV1::Fragment},
+        {6,GraphicsResourceKindV1::SampledTexture2D,GraphicsResourceStageV1::Fragment}
     };
-    const GraphicsResourceLayoutV1 layout{1,bindings,5};
+    const GraphicsResourceLayoutV1 layout{1,bindings,mapped?6u:5u};
     if(!IsGraphicsSceneLitPbrLayoutV1(layout))
         return fail("H1.0G varying-UV Scene-light layout");
     const auto vs=device.CreateShader(ShaderStage::Vertex,normalVertexSource,
@@ -510,7 +513,9 @@ inline bool VerifyVaryingUvGpu(
     materialDesc.directionalLightingV1=false;
     materialDesc.normalStreamV1=true;
     materialDesc.texcoordStreamV1=true;
-    materialDesc.normalMatrixV1=true;
+    materialDesc.normalMatrixV1=!mapped;
+    materialDesc.tangentStreamV1=mapped;
+    materialDesc.tangentFrameV1=mapped;
     materialDesc.materialV1=false;
     materialDesc.graphicsResourceLayoutV1=&layout;
     materialDesc.sampledColorTextureV1=false;
@@ -561,6 +566,7 @@ inline bool VerifyVaryingUvGpu(
         static_cast<std::uint16_t>(TextureUsage::RenderTarget) |
         static_cast<std::uint16_t>(TextureUsage::Sampled);
     const auto metallicRoughness=device.CreateTexture(metallicRoughnessDesc);
+    const auto mappedNormal=mapped?device.CreateTexture(metallicRoughnessDesc):TextureHandle{};
 
     TextureDesc envDesc{};
     envDesc.width=envDesc.height=1;
@@ -602,6 +608,19 @@ inline bool VerifyVaryingUvGpu(
     uvDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
     uvDesc.initialData=uvs.data();
     const auto uvBuffer=device.CreateBuffer(uvDesc);
+    constexpr std::array<float,12> tangents{0,1,0,1,0,1,0,1,0,1,0,1};
+    BufferDesc tangentDesc{};tangentDesc.sizeBytes=sizeof(tangents);tangentDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex);
+    tangentDesc.residency=MemoryResidency::HostVisible;tangentDesc.initialData=tangents.data();
+    const auto tangentBuffer=mapped?device.CreateBuffer(tangentDesc):BufferHandle{};
+    constexpr std::uint64_t normalOffset=256,tangentOffset=512,uvOffset=768;
+    std::array<std::uint8_t,1024> page{};
+    std::memcpy(page.data()+normalOffset,normals.data(),sizeof(normals));
+    std::memcpy(page.data()+tangentOffset,tangents.data(),sizeof(tangents));
+    std::memcpy(page.data()+uvOffset,uvs.data(),sizeof(uvs));
+    BufferDesc pageDesc{};pageDesc.sizeBytes=page.size();pageDesc.initialData=page.data();
+    pageDesc.usage=static_cast<std::uint16_t>(BufferUsage::Vertex)|static_cast<std::uint16_t>(BufferUsage::StorageReadOnly);
+    pageDesc.residency=MemoryResidency::DeviceLocal;
+    const auto packed=packedSidecars?device.CreateBuffer(pageDesc):BufferHandle{};
 
     std::array<ReferenceTriangle::Vertex,3> fullScreen{};
     fullScreen[0].position[0]=-1;fullScreen[0].position[1]=-1;
@@ -633,10 +652,12 @@ inline bool VerifyVaryingUvGpu(
     material.diagnosticEnvironmentWeight=0;
     GpuTexturedPbrV1 gpuMaterial{};
     GpuNormalMatrixV1 normalMatrix{};
+    GpuTangentFrameV1 tangentFrame{};
     GpuDirectionalLightingV1 gpuSceneLight{};
     LightingEnvironment sceneEnvironment{};
     if(!PackTexturedPbrV1(material,light,{0,0,1},gpuMaterial) ||
        !PackNormalMatrixV1(black::math::Identity(),normalMatrix) ||
+       (mapped&&!PackTangentFrameV1(black::math::Identity(),tangentFrame)) ||
        !PackDirectionalLightingV1(
            light,sceneEnvironment,true,gpuSceneLight))
         return fail("H1.0B.4/H1.0G varying-UV CPU pack");
@@ -658,7 +679,8 @@ inline bool VerifyVaryingUvGpu(
     const auto sceneLightUbo=device.CreateBuffer(sceneLightDesc);
     if(!upload || !albedo || !metallicRoughness || !environment ||
        !cubeDepth || !hdr || !normalBuffer || !uvBuffer ||
-       !screenVertices || !screenIndex || !ubo || !sceneLightUbo)
+       !screenVertices || !screenIndex || !ubo || !sceneLightUbo ||
+       (mapped&&(!mappedNormal||!tangentBuffer)) || (packedSidecars&&!packed))
         return fail("H1.0B.4/H1.0G varying-UV resources");
 
     const float black[4]={0,0,0,1};
@@ -676,6 +698,13 @@ inline bool VerifyVaryingUvGpu(
             prepare,metallicRoughness,depth,whiteMr))
         return fail("H1.0C.3 varying-UV white metallic-roughness fallback");
     device.EndRenderPass(prepare);
+    if(mapped){
+        const float tangentColor[4]={204.f/255.f,128.f/255.f,230.f/255.f,1.f};
+        if(!device.TransitionTexture(prepare,mappedNormal,TextureState::ColorAttachment)||
+           !device.BeginTextureRenderPass(prepare,mappedNormal,depth,tangentColor))return fail("mapped normal texture pass");
+        device.EndRenderPass(prepare);
+        if(!device.TransitionTexture(prepare,mappedNormal,TextureState::ShaderRead))return fail("mapped normal texture state");
+    }
     if(!device.TransitionTexture(
            prepare,metallicRoughness,TextureState::ShaderRead) ||
        !device.TransitionTexture(prepare,cubeDepth,TextureState::DepthAttachment) ||
@@ -705,9 +734,17 @@ inline bool VerifyVaryingUvGpu(
     device.SetViewport(cmd,width,height);
     device.SetPipeline(cmd,materialPipeline);
     device.SetPushConstants(cmd,identity,64);
-    if(!device.SetNormalMatrixV1(cmd,&normalMatrix,sizeof(normalMatrix)) ||
-       !device.BindNormalBuffer(cmd,normalBuffer,12) ||
-       !device.BindTexcoordBufferV1(cmd,uvBuffer,8) ||
+    if(packedSidecars){
+        // Bind-only ordinary range contract checks. Never draw using a rejected binding.
+        if(device.BindNormalBufferRangeV1(cmd,packed,normalOffset,0,12)||
+           device.BindTexcoordBufferRangeV1(cmd,packed,uvOffset+1,sizeof(uvs),8)||
+           (mapped&&device.BindTangentBufferRangeV1(cmd,packed,tangentOffset,sizeof(tangents),12)))return fail("invalid packed sidecar accepted");
+    }
+    if((mapped?!device.SetTangentFrameV1(cmd,&tangentFrame,sizeof(tangentFrame)):!device.SetNormalMatrixV1(cmd,&normalMatrix,sizeof(normalMatrix))) ||
+       (packedSidecars?!device.BindNormalBufferRangeV1(cmd,packed,normalOffset,sizeof(normals),12):!device.BindNormalBuffer(cmd,normalBuffer,12)) ||
+       (packedSidecars?!device.BindTexcoordBufferRangeV1(cmd,packed,uvOffset,sizeof(uvs),8):!device.BindTexcoordBufferV1(cmd,uvBuffer,8)) ||
+       (mapped&&(packedSidecars?!device.BindTangentBufferRangeV1(cmd,packed,tangentOffset,sizeof(tangents),16):!device.BindTangentBufferV1(cmd,tangentBuffer,16))) ||
+       (mapped&&!device.BindGraphicsTexture2DV1(cmd,6,mappedNormal)) ||
        !device.BindGraphicsTexture2DV1(cmd,3,albedo) ||
        !device.BindGraphicsTexture2DV1(cmd,4,metallicRoughness) ||
        !device.BindGraphicsUniformBufferV1(cmd,5,ubo) ||
@@ -752,8 +789,15 @@ inline bool VerifyVaryingUvGpu(
         left[0]+(right[0]-left[0])*t,
         left[1]+(right[1]-left[1])*t,
         left[2]+(right[2]-left[2])*t};
+    Float3 normal{0,0,1};
+    if(mapped){
+        // T=(0,1,0), B=(-1,0,0), N=(0,0,1); independent UNORM decode.
+        normal={-(2.f*128.f/255.f-1.f),2.f*204.f/255.f-1.f,2.f*230.f/255.f-1.f};
+        const float length=std::sqrt(normal[0]*normal[0]+normal[1]*normal[1]+normal[2]*normal[2]);
+        for(auto& c:normal)c/=length;
+    }
     const auto direct=EvaluateTexturedPbrV1(
-        material,light,{0,0,1},{0,0,1},sampled,{0,0,0});
+        material,light,{0,0,1},normal,sampled,{0,0,0});
     std::array<int,3> expected{};
     bool ok=true;
     for(int channel=0;channel<3;++channel) {
@@ -767,6 +811,8 @@ inline bool VerifyVaryingUvGpu(
         std::to_string(expected[0])+","+std::to_string(expected[1])+","+
         std::to_string(expected[2])+") u="+std::to_string(centroidU);
 
+    if(renderedFrame&&(!device.ReadSwapChainPixels(swapChain,0,0,width,height,*renderedFrame)||
+       renderedFrame->size()!=std::size_t(width)*height*4u))return fail("packed material framebuffer readback");
     if(!device.Present(swapChain))return fail("H1.0B.4 varying-UV present");
     device.Destroy(albedo);
     device.Destroy(metallicRoughness);
@@ -775,6 +821,8 @@ inline bool VerifyVaryingUvGpu(
     device.Destroy(hdr);
     device.Destroy(normalBuffer);
     device.Destroy(uvBuffer);
+    if(mapped){device.Destroy(tangentBuffer);device.Destroy(mappedNormal);}
+    if(packed)device.Destroy(packed);
     device.Destroy(ubo);
     device.Destroy(sceneLightUbo);
     device.Destroy(screenVertices);

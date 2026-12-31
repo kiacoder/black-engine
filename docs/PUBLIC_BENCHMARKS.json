@@ -230,6 +230,12 @@
       "scope": "Windows and strict GCC/ASan/UBSan BSX regression, Dec 31"
     },
     {
+      "label": "Packed native PBR sidecar parity",
+      "value": "550,368 exact pixels/backend",
+      "detail": "Synthetic packed normal, UV0 and tangent subranges versus separate buffers with textured and normal-mapped PBR, 275,184 pixels each and independent CPU centroid oracle. Not end-to-end streamed PBR, FPS or VRAM.",
+      "scope": "Verified software WARP and physical RTX 4060 D3D12/Vulkan, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

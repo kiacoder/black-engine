@@ -5636,6 +5636,37 @@ public:
         return true;
     }
 
+    bool SupportsMaterialVertexBufferRangesV1() const noexcept override {return true;}
+    bool BindMaterialSidecarRange(CommandListHandle handle,BufferHandle buffer,
+        std::uint64_t offset,std::uint64_t bytes,std::uint32_t stride,
+        std::uint32_t slot,std::uint32_t expected) {
+        const auto* pipeline=pipelines_.Get(boundPipeline_);
+        const bool declared=pipeline&&(slot==2u?pipeline->normalStreamV1:
+            slot==3u?pipeline->texcoordStreamV1:pipeline->tangentStreamV1);
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||skipFrame_||!renderingActive_||!declared||
+           stride!=expected||!entry||!bytes||bytes%stride||(offset&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset)
+            return FailText("BindMaterialSidecarRange: invalid material stream range");
+        // Like slot-0 ranges, this validates the logical span on the host;
+        // vkCmdBindVertexBuffers binds its physical start, not a byte limit.
+        const VkDeviceSize physical=(entry->slab>=0?entry->slabOffset:0)+offset;
+        vkCmdBindVertexBuffers_(commandBuffers_[encoderSlot_],slot,1,&entry->buffer,&physical);
+        return true;
+    }
+    bool BindNormalBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        return BindMaterialSidecarRange(h,b,o,n,s,2u,12u);
+    }
+    bool BindTexcoordBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        if(!BindMaterialSidecarRange(h,b,o,n,s,3u,8u))return false;
+        graphicsTexcoordReady_=true;return true;
+    }
+    bool BindTangentBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        if(!BindMaterialSidecarRange(h,b,o,n,s,4u,16u))return false;
+        graphicsTangentReady_=true;return true;
+    }
+
     bool BindNormalBuffer(CommandListHandle handle, BufferHandle buffer,
                           std::uint32_t stride) override {
         if (!ValidCommandList(handle) || skipFrame_ || stride != 12) {

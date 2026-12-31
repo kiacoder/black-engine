@@ -334,6 +334,13 @@ public:
     virtual bool SupportsVertexIndexBufferRangesV1() const noexcept {return false;}
     virtual bool BindVertexBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t,std::uint32_t){return false;}
     virtual bool BindIndexBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t){return false;}
+    // Packed material geometry: bind explicit logical vertex sidecar ranges.
+    // Requires an active pipeline declaring the corresponding stream; offsets
+    // are relative to the logical buffer (not its underlying allocation).
+    virtual bool SupportsMaterialVertexBufferRangesV1() const noexcept {return false;}
+    virtual bool BindNormalBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t,std::uint32_t){return false;}
+    virtual bool BindTexcoordBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t,std::uint32_t){return false;}
+    virtual bool BindTangentBufferRangeV1(CommandListHandle,BufferHandle,std::uint64_t,std::uint64_t,std::uint32_t){return false;}
     // BH-001C.3: per-vertex float3 normals, separate from 24-byte position/color ABI.
     virtual bool BindNormalBuffer(CommandListHandle, BufferHandle, std::uint32_t) { return false; }
     // H1.0B.1: optional per-vertex float2 UV0 in separate slot 3.

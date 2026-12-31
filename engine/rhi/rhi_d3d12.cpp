@@ -2902,6 +2902,32 @@ public:
         return FailText("BindGraphicsUniformBufferV1: binding not declared as UniformBuffer");
     }
 
+    bool SupportsMaterialVertexBufferRangesV1() const noexcept override {return true;}
+    bool BindMaterialSidecarRange(CommandListHandle handle,BufferHandle buffer,
+        std::uint64_t offset,std::uint64_t bytes,std::uint32_t stride,
+        std::uint32_t slot,std::uint32_t expected,bool declared) {
+        const auto* entry=buffers_.Get(buffer);
+        if(!ValidCommandList(handle)||!renderPassActive_||!declared||stride!=expected||
+           !entry||!bytes||bytes%stride||(offset&3u)||
+           !(entry->usage&static_cast<std::uint16_t>(BufferUsage::Vertex))||
+           offset>entry->sizeBytes||bytes>entry->sizeBytes-offset||bytes>UINT32_MAX)
+            return FailText("BindMaterialSidecarRange: invalid material stream range");
+        const D3D12_VERTEX_BUFFER_VIEW view{entry->gpuAddress+offset,static_cast<UINT>(bytes),stride};
+        commandList_->IASetVertexBuffers(slot,1,&view);
+        return true;
+    }
+    bool BindNormalBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        return BindMaterialSidecarRange(h,b,o,n,s,2u,12u,graphicsNormalStreamV1Bound_);
+    }
+    bool BindTexcoordBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        if(!BindMaterialSidecarRange(h,b,o,n,s,3u,8u,graphicsTexcoordStreamV1Bound_))return false;
+        graphicsTexcoordReady_=true;return true;
+    }
+    bool BindTangentBufferRangeV1(CommandListHandle h,BufferHandle b,std::uint64_t o,std::uint64_t n,std::uint32_t s) override {
+        if(!BindMaterialSidecarRange(h,b,o,n,s,4u,16u,graphicsTangentStreamV1Bound_))return false;
+        graphicsTangentReady_=true;return true;
+    }
+
     bool BindNormalBuffer(CommandListHandle handle, BufferHandle buffer,
                           std::uint32_t stride) override {
         if (!ValidCommandList(handle) || !renderPassActive_ ||
