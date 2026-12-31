@@ -648,10 +648,216 @@ int VerifyNativeAdaptivePbr(bool software,rhi::Api api){
     return 0;
 }
 }
+namespace {
+bool MakeCertifiedMixedOracle(const MeshData& source,const GpuLodHierarchy& atlas,
+    const CertifiedPbrFrontierV1& selection,MeshData& result){
+    const auto& g=atlas.geometry;
+    result.vertices=g.vertices;result.normals=g.normals;result.tangents=g.tangents;
+    result.texcoords0=g.texcoords0;result.material=source.material;
+    for(const auto cid:selection.clusters){
+        if(cid>=g.clusters.size())return false;
+        const auto& c=g.clusters[cid];
+        for(std::uint32_t j=0;j<c.indexCount;++j)
+            result.indices.push_back(c.vertexOffset+g.indices[c.indexOffset+j]);
+    }
+    return result.indices.size()/3u==selection.selectedTriangles&&Scene::ValidateMeshData(result);
+}
+
+int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api){
+    // One connected static surface with varying camera distance and
+    // continuous authored position/color/normal/tangent/UV boundaries.
+    MeshData source;
+    constexpr unsigned cols=16,rows=8;
+    for(unsigned y=0;y<=rows;++y)for(unsigned x=0;x<=cols;++x){
+        const float u=float(x)/cols,v=float(y)/rows,px=(u-.5f)*1.2f,py=(v-.5f)*.8f;
+        source.vertices.push_back({{px,py,-1.7f*px+.08f*py*py},{.3f+.6f*u,.25f+.5f*v,.4f}});
+        source.normals.push_back({.8619f,0.f,.5070f});
+        source.tangents.push_back({.5070f,0.f,-.8619f,1.f});
+        source.texcoords0.push_back({u,v});
+    }
+    for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<cols;++x){
+        const auto a=y*(cols+1)+x,b=a+1,c=a+cols+1,d=c+1;
+        source.indices.insert(source.indices.end(),{a,b,d,a,d,c});
+    }
+    auto material=std::make_shared<horizon::MaterialAssetV1>();
+    material->baseColor={2,2,horizon::ColorEncodingV1::SRGB,{180,70,30,255,90,170,70,255,70,90,200,255,210,190,60,255}};
+    material->metallicRoughness={1,1,horizon::ColorEncodingV1::Linear,{0,180,35,255}};
+    material->normalMap={1,1,horizon::ColorEncodingV1::Linear,{210,128,220,255}};
+    material->doubleSided=true;source.material=material;
+    RecursiveSpatialLodOptions prep;
+    prep.maximumLevels=2;prep.minimumTriangles=8;
+    prep.mergedClustering.maxTrianglesPerCluster=16;
+    prep.spatial.maximumTrianglesPerGroup=32;prep.spatial.targetTriangleRatio=.6;
+    prep.spatial.parent.parentClustering.maxTrianglesPerCluster=16;
+    prep.spatial.parent.geometricError.subdivisionDepth=2;
+    RecursiveSpatialLodHierarchy recursive;
+    std::vector<RecursiveSpatialLodGroupLink> links;
+    GpuLodHierarchy atlas;BlackMeshPageLayout layout;
+    BlackMeshPageLayoutOptions pages;pages.targetPageBytes=2048;
+    if(!BuildRecursiveSpatialLodHierarchy(source,recursive,prep)||
+       !BuildRecursiveSpatialLodGroupLinks(recursive,links)||
+       !BuildGpuLodHierarchy(recursive,links,atlas)||
+       !BuildBlackMeshPageLayout(atlas,layout,pages))return fail("certified mixed hierarchy");
+    std::vector<NativePbrNodeBoundaryProofV1> certificates;
+    if(!CertifyGpuLodStaticPbrNodeBoundariesV1(source,atlas,certificates))return fail("certified mixed authored boundaries");
+    constexpr double fov=.85,nearPlane=.1;
+    const auto projection=math::PerspectiveFovRH(float(fov),1.f,float(nearPlane),100.f);
+    auto errorsFor=[&](black::math::Vec3 camera,std::uint32_t viewport){
+        std::vector<double> errors;
+        for(const auto& node:atlas.nodes){
+            const auto* c=node.bounds.sphereCenter;
+            const auto dx=double(c[0])-camera.x,dy=double(c[1])-camera.y,dz=double(c[2])-camera.z;
+            const auto projected=EstimateProjectedErrorPixels({node.cumulativeGeometricError,
+                std::sqrt(dx*dx+dy*dy+dz*dz),node.bounds.sphereRadius,fov,viewport,nearPlane});
+            if(!projected)return std::vector<double>{};
+            errors.push_back(projected.pixelError);
+        }
+        return errors;
+    };
+    const black::math::Vec3 camera{0,0,3};
+    auto errors=errorsFor(camera,extent);
+    if(errors.size()!=atlas.nodes.size())return fail("certified mixed projected error oracle");
+    auto sorted=errors;std::sort(sorted.begin(),sorted.end());
+    sorted.erase(std::unique(sorted.begin(),sorted.end()),sorted.end());
+    CertifiedPbrFrontierV1 expected,middleExpected,auxExpected;
+    std::vector<std::uint8_t> states(atlas.nodes.size(),0);
+    double coarsen=0,refine=0;std::uint32_t middleViewport=0;
+    auto auxErrors=errorsFor(camera,8192);
+    if(auxErrors.size()!=errors.size())return fail("mixed auxiliary projected view");
+    for(std::size_t i=0;i<errors.size();++i)auxErrors[i]=(std::max)(auxErrors[i],errors[i]);
+    for(std::size_t n=1;n<sorted.size();++n){
+        const double cut=(sorted[n-1]+sorted[n])*.5;
+        CertifiedPbrFrontierV1 candidate,high,restored;
+        if(!(cut>0&&SelectCertifiedPbrFrontierV1(atlas,certificates,errors,states,cut*1.25,cut,candidate)&&
+             candidate.coarseNodes>0&&candidate.baseClusters>0&&candidate.selectedTriangles<source.indices.size()/3u))continue;
+        if(!SelectCertifiedPbrFrontierV1(atlas,certificates,auxErrors,candidate.coarseStates,cut*1.25,cut,high)||
+           high.selectedTriangles<=candidate.selectedTriangles||
+           !SelectCertifiedPbrFrontierV1(atlas,certificates,errors,high.coarseStates,cut*1.25,cut,restored)||
+           restored.clusters!=candidate.clusters)continue;
+        for(std::uint32_t v=extent+8;v<=1024;v+=8){
+            auto e=errorsFor(camera,v);
+            if(e.size()!=errors.size())return fail("mixed intermediate view error");
+            for(std::size_t i=0;i<errors.size();++i)e[i]=(std::max)(e[i],errors[i]);
+            CertifiedPbrFrontierV1 middle,back;
+            if(SelectCertifiedPbrFrontierV1(atlas,certificates,e,candidate.coarseStates,cut*1.25,cut,middle)&&
+               middle.coarseNodes>0&&middle.baseClusters>0&&middle.selectedTriangles>candidate.selectedTriangles&&
+               SelectCertifiedPbrFrontierV1(atlas,certificates,errors,middle.coarseStates,cut*1.25,cut,back)&&
+               back.clusters==candidate.clusters){
+                if(!coarsen||candidate.selectedTriangles<expected.selectedTriangles){
+                    coarsen=cut;refine=cut*1.25;middleViewport=v;
+                    expected=candidate;middleExpected=middle;auxExpected=high;
+                }
+                break;
+            }
+        }
+    }
+    if(!coarsen||!middleViewport)return fail("no distinct certified mixed transition in test fixture");
+    MeshData mixedMesh,middleMesh,auxMesh;
+    if(!MakeCertifiedMixedOracle(source,atlas,expected,mixedMesh)||
+       !MakeCertifiedMixedOracle(source,atlas,middleExpected,middleMesh)||
+       !MakeCertifiedMixedOracle(source,atlas,auxExpected,auxMesh))return fail("mixed standalone material geometry");
+    RendererOptionsV1 opts{RendererProfileV1::NativeHorizonV1,true,true};
+    opts.nativeBlackMeshSourceTriangleBudget=1024;
+    opts.nativeBlackMeshStreamedBaseRasterV1=true;
+    opts.nativeBlackMeshAdaptiveRootRasterV1=true;
+    opts.nativeBlackMeshCertifiedMixedRasterV1=true;
+    opts.nativeBlackMeshAdaptiveRootCoarsenPixelsV1=coarsen;
+    opts.nativeBlackMeshAdaptiveRootRefinePixelsV1=refine;
+    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh native certified mixed PBR",
+        WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
+    if(!window.value)return fail("mixed hidden window");
+    Renderer renderer;renderer.SetGpuHint(software?"warp":"nvidia");renderer.SetVsync(false);
+    renderer.SetVerificationReadbackEnabled(true);
+    if(!renderer.Initialize(window.value,extent,extent,api,opts))return fail("certified mixed renderer "+renderer.LastError());
+    const auto identity=renderer.Diagnostics();const auto backend=api==rhi::Api::Vulkan?"Vulkan":"Direct3D 12";
+    if(identity.backendName!=backend||renderer.IsVerifiedSoftwareAdapterV1()!=software||
+       (!software&&identity.adapterName.find(L"NVIDIA")==std::wstring::npos))return fail("mixed adapter identity");
+    const auto view=math::LookAtRH(camera,{0,0,0},{0,1,0});
+    renderer.SetView(view);renderer.SetProjection(projection);
+    TempFile temp{std::filesystem::temp_directory_path()/("black-native-certified-mixed-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bsx")};
+    std::string error;MappedBsxAsset mapped;BlackMeshRuntimeAsset loaded;
+    if(!WriteBlackMeshAsset(temp.path.wstring(),source,atlas,error,&layout)||
+       !mapped.Open(temp.path.wstring(),error)||!LoadBlackMeshRuntimeAsset(mapped,loaded,error)||
+       !loaded.pageLayout)return fail("mixed BSX "+error);
+    std::vector<BlackMeshPageFileRange> ranges;
+    for(std::uint32_t id=0;id<loaded.pageLayout->pages.size();++id){
+        BlackMeshPageFileRange range;
+        if(!GetBlackMeshPagePayloadFileRange(mapped,*loaded.pageLayout,id,range,error))
+            return fail("mixed BSX range "+error);
+        ranges.push_back(range);
+    }
+    mapped.Close();
+    const auto owner=std::make_shared<MeshData>(source);
+    Scene scene,mixedOracle,middleOracle,auxOracle;
+    auto configure=[&](Scene& target){
+        auto lighting=target.LightingV1();lighting.sun.enabled=false;
+        std::vector<horizon::LocalLightV1> lights(1);
+        lights[0].position={0,0,2};lights[0].radius=8;lights[0].intensityCandela=15;
+        return target.SetLightingV1(lighting)&&target.SetLocalLightsV1(lights);
+    };
+    if(!configure(scene)||!configure(mixedOracle)||!configure(middleOracle)||!configure(auxOracle))return fail("mixed unshadowed local lighting");
+    const auto actor=scene.Add({owner,math::Identity()});
+    if(!actor||!mixedOracle.Add({std::make_shared<MeshData>(mixedMesh),math::Identity()})||
+       !middleOracle.Add({std::make_shared<MeshData>(middleMesh),math::Identity()})||
+       !auxOracle.Add({std::make_shared<MeshData>(auxMesh),math::Identity()})||
+       !scene.SetBlackMeshLodEnabled(actor,true))return fail("mixed oracle scenes");
+    using Pixels=std::vector<std::uint8_t>;
+    auto capture=[&](const Scene& input,Pixels& output){
+        return renderer.Render(input)&&renderer.LastVerificationLinearHdrV1(output)&&output.size()==extent*extent*8u;
+    };
+    Pixels baseReference,mixedReference,middleReference,auxReference,actual;
+    if(!capture(scene,baseReference)||!capture(mixedOracle,mixedReference)||!capture(middleOracle,middleReference)||
+       !capture(auxOracle,auxReference)||baseReference==mixedReference)return fail("mixed independent HDR oracles "+renderer.LastError());
+    constexpr auto budget=4u*1024u*1024u;
+    if(!renderer.SetBlackMeshPreprocessedHierarchy(owner,loaded.hierarchy)||
+       !renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget))
+        return fail("mixed source registration "+renderer.LastError());
+    auto waitFor=[&](const CertifiedPbrFrontierV1& front,const Pixels& expectedPixels){
+        for(unsigned tries=0;tries<120;++tries){
+            if(!capture(scene,actual)){std::cerr<<renderer.LastError()<<'\n';return false;}
+            const auto d=renderer.Diagnostics();
+            if(d.blackMeshStreamingDrawEntities==0){
+                if(actual!=baseReference)return false;
+            }else{
+                if(d.blackMeshStreamingDrawEntities!=1||d.nativeBlackMeshResidentTrianglesV1!=front.selectedTriangles||
+                   !d.gpuIndirectDrawCalls||!d.blackHorizonLitDrawCalls||actual!=expectedPixels)return false;
+                if(front.coarseNodes&&front.baseClusters&&
+                   (d.nativeBlackMeshCertifiedMixedEntitiesV1!=1||d.nativeBlackMeshCertifiedMixedCoarseNodesV1!=front.coarseNodes||
+                    d.nativeBlackMeshCertifiedMixedBaseClustersV1!=front.baseClusters))return false;
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return false;
+    };
+    if(!waitFor(expected,mixedReference))return fail("certified mixed resident HDR oracle");
+    RendererLodView middleAux{view,projection,middleViewport};
+    if(!renderer.SetAdditionalLodViews(&middleAux,1)||!waitFor(middleExpected,middleReference))
+        return fail("certified mixed changed immutable indirect buffer HDR oracle");
+    renderer.ClearAdditionalLodViews();
+    if(!waitFor(expected,mixedReference))return fail("certified mixed restores earlier mixed buffer");
+    RendererLodView aux{view,projection,8192};
+    if(!renderer.SetAdditionalLodViews(&aux,1)||!waitFor(auxExpected,auxReference))
+        return fail("certified mixed auxiliary refinement HDR oracle");
+    renderer.ClearAdditionalLodViews();
+    if(!waitFor(expected,mixedReference))return fail("certified mixed repeated resident HDR oracle");
+    renderer.ClearBlackMeshStreamingSource(owner);
+    if(!capture(scene,actual)||actual!=baseReference||renderer.Diagnostics().blackMeshStreamingDrawEntities)
+        return fail("certified mixed clear full-source fallback");
+    std::cout<<"PASS native certified mixed PBR "<<(software?"verified WARP":"verified NVIDIA")
+             <<" backend="<<backend<<" base="<<source.indices.size()/3u<<" mixed="<<expected.selectedTriangles
+             <<" intermediate="<<middleExpected.selectedTriangles<<" auxiliary="<<auxExpected.selectedTriangles<<" triangles, coarse nodes="<<expected.coarseNodes
+             <<" base neighbors="<<expected.baseClusters<<", exact "<<extent*extent<<" HDR pixels per oracle, clear exact\n";
+    return 0;
+}
+}
 int main(int argc,char** argv){
     // No-argument CTest remains the strict WARP software gate.
     const bool software=argc==1;
     const std::string_view mode=argc==2?argv[1]:"";
+    if(mode=="--mixed-pbr-warp"||mode=="--mixed-pbr-d3d12"||mode=="--mixed-pbr-vulkan")
+        return VerifyNativeCertifiedMixedPbr(mode=="--mixed-pbr-warp",mode=="--mixed-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(mode=="--adaptive-pbr-warp"||mode=="--adaptive-pbr-d3d12"||mode=="--adaptive-pbr-vulkan")
         return VerifyNativeAdaptivePbr(mode=="--adaptive-pbr-warp",mode=="--adaptive-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(mode=="--pbr-warp"||mode=="--pbr-d3d12"||mode=="--pbr-vulkan")

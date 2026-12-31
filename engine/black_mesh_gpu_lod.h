@@ -4,6 +4,7 @@
 #include "black_mesh_recursive_spatial_lod.h"
 
 #include <cstdint>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -81,6 +82,59 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,
 bool ValidateGpuLodHierarchySource(const MeshData& source,
                                    const GpuLodHierarchy& hierarchy,
                                    bool preserveSecondarySkinning = false) noexcept;
+
+// Conservative prerequisite for mixed native static PBR frontiers: a node
+// may be coarsened without stitching only when its oriented, authored
+// corner-key boundary exactly matches its original source patch. This is
+// a boundary certificate, not an interior geometry or shading error bound.
+enum class NativePbrNodeBoundaryStatusV1 : std::uint8_t {
+    exact,
+    budgetExceeded,
+    nonManifoldOrDegenerate,
+    boundaryMismatch,
+};
+struct NativePbrNodeBoundaryProofV1 {
+    NativePbrNodeBoundaryStatusV1 status=NativePbrNodeBoundaryStatusV1::budgetExceeded;
+    std::uint32_t sourceTriangles=0;
+    std::uint32_t coarseTriangles=0;
+    std::uint32_t sourceBoundaryEdges=0;
+    std::uint32_t coarseBoundaryEdges=0;
+    bool operator==(const NativePbrNodeBoundaryProofV1&)const noexcept=default;
+    explicit operator bool()const noexcept{return status==NativePbrNodeBoundaryStatusV1::exact;}
+};
+struct NativePbrBoundaryLimitsV1 {
+    // Additional edge-comparison work, after the existing source/atlas
+    // validation. Upper bounds are deliberately fixed; larger nodes fail open.
+    std::uint32_t maxComparedTrianglesPerNode=16384;
+    std::uint32_t maxComparedTrianglesTotal=262144;
+};
+// Output indexed by hierarchy node ID. Rejects invalid/unsupported sources
+// transactionally; a valid scan can mark individual nodes uncertified. Static
+// position/color/normal/UV and optional tangent streams only; no skin or
+// per-triangle material IDs. Uncertified nodes must refine to lossless or be
+// stitched by a separate qualified path, not assumed watertight.
+bool CertifyGpuLodStaticPbrNodeBoundariesV1(const MeshData& source,
+    const GpuLodHierarchy& hierarchy,std::vector<NativePbrNodeBoundaryProofV1>& output,
+    const NativePbrBoundaryLimitsV1& limits={}) noexcept;
+
+struct CertifiedPbrFrontierV1 {
+    std::vector<std::uint32_t> clusters;
+    std::vector<std::uint8_t> coarseStates;
+    std::uint32_t coarseNodes=0;
+    std::uint32_t baseClusters=0;
+    std::uint64_t selectedTriangles=0;
+};
+// Bounded CPU selector for an immutable, previously source-validated atlas
+// and its trusted boundary certificates. Visits roots, chooses a certified
+// coarse node by hysteresis or descends, and proves exact source ancestry
+// partition before publishing. Does not stitch, render or claim GPU residency.
+// Invalid input/coverage or allocation failure leaves output unchanged.
+bool SelectCertifiedPbrFrontierV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const double> projectedErrorPixels,
+    std::span<const std::uint8_t> previousCoarseStates,
+    double refineThresholdPixels,double coarsenThresholdPixels,
+    CertifiedPbrFrontierV1& output) noexcept;
 
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 

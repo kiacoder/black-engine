@@ -357,6 +357,9 @@ struct RendererDiagnostics {
     // Actual native preview color-pass draws, not retained source/shadow budget.
     std::uint32_t nativeBlackMeshRootRasterEntitiesV1=0;
     std::uint64_t nativeBlackMeshResidentTrianglesV1=0;
+    std::uint32_t nativeBlackMeshCertifiedMixedEntitiesV1=0;
+    std::uint32_t nativeBlackMeshCertifiedMixedCoarseNodesV1=0;
+    std::uint32_t nativeBlackMeshCertifiedMixedBaseClustersV1=0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,
@@ -470,6 +473,9 @@ struct RendererOptionsV1 {
     bool nativeBlackMeshAdaptiveRootRasterV1=false;
     double nativeBlackMeshAdaptiveRootRefinePixelsV1=2.0;
     double nativeBlackMeshAdaptiveRootCoarsenPixelsV1=1.0;
+    // Opt-in CPU mixed frontier, coarsens only nodes with exact authored
+    // boundary certificates. Holds admitted pages, keeps ordinary fallback.
+    bool nativeBlackMeshCertifiedMixedRasterV1=false;
 };
 // World-space skin palettes; each bound Scene entity retains immutable
 // topology, UV/material ownership and its own GPU deformation buffers.

@@ -641,6 +641,86 @@ int main() {
           triangleCoverageResult.error == GpuLodHierarchyError::invalidGroupCoverage,
           "duplicate source-triangle ownership in the base atlas is rejected");
 
+    // Static PBR boundary prerequisite for a mixed resident frontier. This
+    // is an independent ordinary grid fixture, not a crafted file parser test.
+    {
+        auto staticSource=MakeGrid(16,8);
+        staticSource.jointIndices.clear();staticSource.jointWeights.clear();staticSource.triangleMaterialIds.clear();
+        RecursiveSpatialLodHierarchy staticRecursive;
+        std::vector<RecursiveSpatialLodGroupLink> staticLinks;
+        GpuLodHierarchy staticAtlas;
+        const bool builtStatic=BuildRecursiveSpatialLodHierarchy(staticSource,staticRecursive,options)&&
+           BuildRecursiveSpatialLodGroupLinks(staticRecursive,staticLinks)&&
+           BuildGpuLodHierarchy(staticRecursive,staticLinks,staticAtlas);
+        Check(builtStatic,"static PBR boundary hierarchy builds");
+        if(builtStatic){
+            using Status=NativePbrNodeBoundaryStatusV1;
+            std::vector<NativePbrNodeBoundaryProofV1> proofs,repeat;
+            Check(CertifyGpuLodStaticPbrNodeBoundariesV1(staticSource,staticAtlas,proofs)&&proofs.size()==staticAtlas.nodes.size(),
+                  "static PBR node boundary scan covers immutable hierarchy");
+            Check(CertifyGpuLodStaticPbrNodeBoundariesV1(staticSource,staticAtlas,repeat)&&repeat==proofs,
+                  "static PBR boundary proof deterministic");
+            const auto exact=std::find_if(proofs.begin(),proofs.end(),[](const auto& proof){return bool(proof)&&proof.sourceBoundaryEdges!=0;});
+            Check(exact!=proofs.end(),"at least one real simplified static node preserves its authored boundary");
+            if(exact!=proofs.end()){
+                const auto id=std::size_t(exact-proofs.begin());
+                auto edited=staticAtlas;
+                for(auto c:edited.nodes[id].coarseClusterIds){
+                    const auto& cluster=edited.geometry.clusters[c];
+                    for(std::size_t v=cluster.vertexOffset;v<std::size_t(cluster.vertexOffset)+cluster.vertexCount;++v)
+                        edited.geometry.texcoords0[v][0]+=.125f;
+                }
+                std::vector<NativePbrNodeBoundaryProofV1> changed;
+                Check(ValidateGpuLodHierarchySource(staticSource,edited)&&
+                      CertifyGpuLodStaticPbrNodeBoundariesV1(staticSource,edited,changed)&&
+                      changed.size()==proofs.size()&&changed[id].status==Status::boundaryMismatch,
+                      "ordinary coarse-only UV edit refuses exact authored boundary despite valid base provenance");
+            }
+            // Force one certified non-root node coarse while other nodes
+            // remain refined. The returned frontier must cover every source
+            // triangle once, with both selected representation kinds.
+            std::size_t mixedNode=staticAtlas.nodes.size();
+            for(std::size_t i=0;i<proofs.size();++i)
+                if(proofs[i]&&proofs[i].coarseTriangles<proofs[i].sourceTriangles&&
+                   std::find(staticAtlas.rootNodes.begin(),staticAtlas.rootNodes.end(),i)==staticAtlas.rootNodes.end()){
+                    mixedNode=i;break;
+                }
+            Check(mixedNode<proofs.size(),"mixed selection fixture has a certified non-root reduction");
+            if(mixedNode<proofs.size()){
+                std::vector<double> errors(proofs.size(),100.0);errors[mixedNode]=0.0;
+                std::vector<std::uint8_t> states(proofs.size(),0);
+                CertifiedPbrFrontierV1 mixed;
+                Check(SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,states,2,1,mixed)&&
+                      mixed.coarseNodes==1&&mixed.baseClusters>0&&mixed.selectedTriangles<staticSource.indices.size()/3u,
+                      "certified mixed frontier selects one coarse patch and lossless neighbors with exact ancestry");
+                const auto previous=mixed.clusters;
+                errors[mixedNode]=1.5;
+                Check(SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,mixed.coarseStates,2,1,mixed)&&mixed.clusters==previous,
+                      "certified mixed frontier preserves coarse node in hysteresis deadband");
+                CertifiedPbrFrontierV1 lossless;
+                auto uncertified=proofs;uncertified[mixedNode].status=Status::boundaryMismatch;
+                Check(SelectCertifiedPbrFrontierV1(staticAtlas,uncertified,errors,mixed.coarseStates,2,1,lossless)&&
+                      lossless.coarseNodes==0&&lossless.baseClusters==staticAtlas.baseClusterCount&&
+                      lossless.selectedTriangles==staticSource.indices.size()/3u,
+                      "uncertified coarse patch refines to lossless even when previously coarse");
+                errors[mixedNode]=std::numeric_limits<double>::quiet_NaN();
+                Check(!SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,states,2,1,mixed)&&mixed.clusters==previous,
+                      "invalid projected error leaves prior certified result unchanged");
+                std::cout<<"PBR certified mixed frontier "<<previous.size()<<" clusters, one coarse patch and lossless neighbors\n";
+            }
+            const auto before=proofs;
+            Check(!CertifyGpuLodStaticPbrNodeBoundariesV1(source,gpu,proofs)&&proofs==before,
+                  "unsupported skin/material stream leaves prior certificate unchanged");
+            std::vector<NativePbrNodeBoundaryProofV1> limited;
+            const NativePbrBoundaryLimitsV1 tiny{1,1};
+            Check(CertifyGpuLodStaticPbrNodeBoundariesV1(staticSource,staticAtlas,limited,tiny)&&
+                  limited.size()==before.size()&&std::all_of(limited.begin(),limited.end(),[](const auto& p){return p.status==Status::budgetExceeded;}),
+                  "bounded comparison budget marks all over-limit nodes uncertified");
+            std::cout<<"PBR boundary certificates "<<std::count_if(before.begin(),before.end(),[](const auto& p){return bool(p);})
+                     <<"/"<<before.size()<<" actual static nodes, exact authored boundaries only\n";
+        }
+    }
+
     if (failures) {
         std::cerr << failures << " GPU LOD hierarchy checks failed\n";
         return 1;

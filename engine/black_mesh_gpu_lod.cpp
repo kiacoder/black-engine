@@ -1,7 +1,9 @@
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_triangle_coverage.h"
+#include "black_mesh_lod_selection.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <new>
@@ -682,6 +684,218 @@ bool ValidateGpuLodHierarchySource(const MeshData& source,
     } catch (const std::bad_alloc&) {
         return false;
     }
+}
+
+namespace {
+// Key all authored corner attributes, not merely position. In particular,
+// UV/normal splits are separate source boundary edges rather than silently
+// welded seams. Signed zero is the sole canonicalization, matching the
+// existing numerical equality contract of exact source triangles.
+using PbrCornerKey=std::array<std::uint32_t,15>;
+struct PbrEdgeOccurrence {
+    PbrCornerKey a{},b{};
+    bool forward=false;
+    bool operator==(const PbrEdgeOccurrence&)const noexcept=default;
+};
+std::uint32_t PbrCornerBits(float value)noexcept{
+    return value==0.f?0u:std::bit_cast<std::uint32_t>(value);
+}
+template<class Geometry>
+PbrCornerKey MakePbrCornerKey(const Geometry& mesh,std::size_t vertex)noexcept{
+    PbrCornerKey key{};
+    const auto& v=mesh.vertices[vertex];
+    for(std::size_t i=0;i<3;++i){
+        key[i]=PbrCornerBits(v.position[i]);
+        key[3+i]=PbrCornerBits(v.color[i]);
+        key[6+i]=PbrCornerBits(mesh.normals[vertex][i]);
+    }
+    if(!mesh.tangents.empty())for(std::size_t i=0;i<4;++i)
+        key[9+i]=PbrCornerBits(mesh.tangents[vertex][i]);
+    key[13]=PbrCornerBits(mesh.texcoords0[vertex][0]);
+    key[14]=PbrCornerBits(mesh.texcoords0[vertex][1]);
+    return key;
+}
+bool SameCornerPosition(const PbrCornerKey& a,const PbrCornerKey& b)noexcept{
+    return a[0]==b[0]&&a[1]==b[1]&&a[2]==b[2];
+}
+template<class Geometry>
+bool AppendPbrTriangleEdges(const Geometry& mesh,std::size_t a,std::size_t b,std::size_t c,
+                            std::vector<PbrEdgeOccurrence>& edges){
+    const PbrCornerKey keys[3]={MakePbrCornerKey(mesh,a),MakePbrCornerKey(mesh,b),MakePbrCornerKey(mesh,c)};
+    // Reject a repeated geometric endpoint even if its attributes differ.
+    for(std::size_t i=0;i<3;++i){
+        const auto& u=keys[i];const auto& v=keys[(i+1)%3];
+        if(SameCornerPosition(u,v))return false;
+        const bool forward=u<v;
+        edges.push_back(forward?PbrEdgeOccurrence{u,v,true}:PbrEdgeOccurrence{v,u,false});
+    }
+    // Collinear faces have no reliable oriented surface boundary.
+    const auto& p=mesh.vertices[a];const auto& q=mesh.vertices[b];const auto& r=mesh.vertices[c];
+    const double ux=double(q.position[0])-p.position[0],uy=double(q.position[1])-p.position[1],uz=double(q.position[2])-p.position[2];
+    const double vx=double(r.position[0])-p.position[0],vy=double(r.position[1])-p.position[1],vz=double(r.position[2])-p.position[2];
+    const double x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx;
+    return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z)&&(x!=0.0||y!=0.0||z!=0.0);
+}
+bool CompactOrientedPbrBoundary(std::vector<PbrEdgeOccurrence>& edges){
+    const auto less=[](const auto& a,const auto& b){
+        return a.a!=b.a?a.a<b.a:a.b<b.b;
+    };
+    const auto same=[](const auto& a,const auto& b){return a.a==b.a&&a.b==b.b;};
+    std::sort(edges.begin(),edges.end(),less);
+    std::size_t boundary=0;
+    for(std::size_t i=0;i<edges.size();){
+        std::size_t j=i+1;
+        while(j<edges.size()&&same(edges[i],edges[j]))++j;
+        if(j-i==1)edges[boundary++]=edges[i];
+        else if(j-i!=2||edges[i].forward==edges[i+1].forward)return false;
+        i=j;
+    }
+    edges.resize(boundary);
+    return true;
+}
+}
+
+bool CertifyGpuLodStaticPbrNodeBoundariesV1(const MeshData& source,
+    const GpuLodHierarchy& hierarchy,std::vector<NativePbrNodeBoundaryProofV1>& output,
+    const NativePbrBoundaryLimitsV1& limits) noexcept {
+    try{
+        if(!limits.maxComparedTrianglesPerNode||limits.maxComparedTrianglesPerNode>16384||
+           !limits.maxComparedTrianglesTotal||limits.maxComparedTrianglesTotal>262144||
+           source.normals.empty()||source.texcoords0.empty()||
+           !source.jointIndices.empty()||!source.jointWeights.empty()||
+           !source.jointIndices1.empty()||!source.jointWeights1.empty()||
+           !source.triangleMaterialIds.empty()||
+           !ValidateGpuLodHierarchySource(source,hierarchy))return false;
+        std::vector<NativePbrNodeBoundaryProofV1> candidate(hierarchy.nodes.size());
+        const auto& g=hierarchy.geometry;
+        std::uint64_t total=0;
+        for(std::size_t i=0;i<hierarchy.nodes.size();++i){
+            auto& proof=candidate[i];
+            const auto& node=hierarchy.nodes[i];
+            std::uint64_t sourceCount=0,coarseCount=0;
+            for(const auto cid:node.coarseClusterIds){
+                sourceCount+=hierarchy.clusterSourceTriangleOffsets[cid+1]-hierarchy.clusterSourceTriangleOffsets[cid];
+                coarseCount+=g.clusters[cid].triangleCount;
+            }
+            if(sourceCount>UINT32_MAX||coarseCount>UINT32_MAX||
+               sourceCount+coarseCount>limits.maxComparedTrianglesPerNode||
+               sourceCount+coarseCount>limits.maxComparedTrianglesTotal-total)continue;
+            total+=sourceCount+coarseCount;
+            proof.sourceTriangles=static_cast<std::uint32_t>(sourceCount);
+            proof.coarseTriangles=static_cast<std::uint32_t>(coarseCount);
+            std::vector<std::uint32_t> ancestry;
+            ancestry.reserve(static_cast<std::size_t>(sourceCount));
+            for(const auto cid:node.coarseClusterIds){
+                const auto first=hierarchy.clusterSourceTriangleOffsets[cid];
+                const auto end=hierarchy.clusterSourceTriangleOffsets[cid+1];
+                for(auto j=first;j<end;++j)ancestry.push_back(hierarchy.clusterSourceTriangleIds[static_cast<std::size_t>(j)]);
+            }
+            std::sort(ancestry.begin(),ancestry.end());
+            if(std::adjacent_find(ancestry.begin(),ancestry.end())!=ancestry.end())return false;
+            std::vector<PbrEdgeOccurrence> sourceEdges,coarseEdges;
+            sourceEdges.reserve(3u*ancestry.size());
+            coarseEdges.reserve(static_cast<std::size_t>(3u*coarseCount));
+            bool valid=true;
+            for(const auto triangle:ancestry){
+                const auto j=std::size_t(triangle)*3u;
+                if(!AppendPbrTriangleEdges(source,source.indices[j],source.indices[j+1],source.indices[j+2],sourceEdges)){
+                    valid=false;break;
+                }
+            }
+            if(valid)for(const auto cid:node.coarseClusterIds){
+                const auto& c=g.clusters[cid];
+                for(std::size_t j=0;j<c.indexCount;j+=3u){
+                    const auto first=std::size_t(c.indexOffset)+j;
+                    const auto offset=std::size_t(c.vertexOffset);
+                    if(!AppendPbrTriangleEdges(g,offset+g.indices[first],offset+g.indices[first+1],offset+g.indices[first+2],coarseEdges)){
+                        valid=false;break;
+                    }
+                }
+                if(!valid)break;
+            }
+            if(!valid||!CompactOrientedPbrBoundary(sourceEdges)||!CompactOrientedPbrBoundary(coarseEdges)){
+                proof.status=NativePbrNodeBoundaryStatusV1::nonManifoldOrDegenerate;continue;
+            }
+            proof.sourceBoundaryEdges=static_cast<std::uint32_t>(sourceEdges.size());
+            proof.coarseBoundaryEdges=static_cast<std::uint32_t>(coarseEdges.size());
+            proof.status=sourceEdges==coarseEdges?NativePbrNodeBoundaryStatusV1::exact:
+                NativePbrNodeBoundaryStatusV1::boundaryMismatch;
+        }
+        output=std::move(candidate);
+        return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+
+bool SelectCertifiedPbrFrontierV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const double> projected,std::span<const std::uint8_t> previous,
+    double refine,double coarsen,CertifiedPbrFrontierV1& output) noexcept{
+    try{
+        constexpr std::size_t limit=262144;
+        const auto count=hierarchy.nodes.size(),clusters=hierarchy.geometry.clusters.size();
+        if(!count||count>limit||!clusters||clusters>limit||
+           !hierarchy.sourceTriangleCount||hierarchy.sourceTriangleCount>limit||
+           !hierarchy.baseClusterCount||hierarchy.baseClusterCount>clusters||
+           hierarchy.rootNodes.empty()||hierarchy.rootNodes.size()>count||
+           hierarchy.clusterSourceTriangleOffsets.size()!=clusters+1||
+           certificates.size()!=count||projected.size()!=count||previous.size()!=count||
+           !std::isfinite(refine)||!std::isfinite(coarsen)||coarsen<0.0||refine<=coarsen)return false;
+        for(std::size_t i=0;i<count;++i)
+            if(!std::isfinite(projected[i])||projected[i]<0.0||previous[i]>1)return false;
+        CertifiedPbrFrontierV1 candidate;
+        candidate.coarseStates.assign(previous.begin(),previous.end());
+        std::vector<std::uint8_t> visited(count,0);
+        std::vector<std::uint32_t> stack(hierarchy.rootNodes.begin(),hierarchy.rootNodes.end());
+        while(!stack.empty()){
+            const auto id=stack.back();stack.pop_back();
+            if(id>=count||visited[id])return false;
+            visited[id]=1;
+            const auto& node=hierarchy.nodes[id];
+            if(node.children.empty()||node.coarseClusterIds.empty())return false;
+            const auto decision=DecideLodTransition(projected[id],refine,coarsen,
+                previous[id]?RepresentationState::parent:RepresentationState::children);
+            if(!decision)return false;
+            const bool select=certificates[id]&&(previous[id]?
+                decision.transition!=LodTransition::refineToChildren:
+                decision.transition==LodTransition::coarsenToParent);
+            candidate.coarseStates[id]=select?1u:0u;
+            if(select){
+                if(node.coarseClusterIds.size()>clusters-candidate.clusters.size())return false;
+                for(auto cluster:node.coarseClusterIds){
+                    if(cluster<hierarchy.baseClusterCount||cluster>=clusters)return false;
+                    candidate.clusters.push_back(cluster);
+                }
+                ++candidate.coarseNodes;
+            }else{
+                for(const auto& child:node.children){
+                    if(child.kind==HierarchyChildKind::node){
+                        if(child.index>=count||stack.size()>=count)return false;
+                        stack.push_back(child.index);
+                    }else if(child.kind==HierarchyChildKind::cluster){
+                        if(child.index>=hierarchy.baseClusterCount||candidate.clusters.size()>=clusters)return false;
+                        candidate.clusters.push_back(child.index);++candidate.baseClusters;
+                    }else return false;
+                }
+            }
+        }
+        if(candidate.clusters.empty())return false;
+        std::sort(candidate.clusters.begin(),candidate.clusters.end());
+        if(std::adjacent_find(candidate.clusters.begin(),candidate.clusters.end())!=candidate.clusters.end())return false;
+        std::vector<std::uint8_t> covered(hierarchy.sourceTriangleCount,0);
+        std::size_t coveredCount=0;
+        for(const auto cid:candidate.clusters){
+            const auto first=hierarchy.clusterSourceTriangleOffsets[cid],end=hierarchy.clusterSourceTriangleOffsets[cid+1];
+            if(first>=end||end>hierarchy.clusterSourceTriangleIds.size())return false;
+            for(auto j=first;j<end;++j){
+                const auto source=hierarchy.clusterSourceTriangleIds[static_cast<std::size_t>(j)];
+                if(source>=covered.size()||covered[source])return false;
+                covered[source]=1;++coveredCount;
+            }
+            candidate.selectedTriangles+=hierarchy.geometry.clusters[cid].triangleCount;
+        }
+        if(coveredCount!=covered.size())return false;
+        output=std::move(candidate);return true;
+    }catch(const std::bad_alloc&){return false;}
 }
 
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept {

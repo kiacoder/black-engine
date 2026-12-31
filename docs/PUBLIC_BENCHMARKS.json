@@ -245,13 +245,19 @@
       "label": "Native Horizon lossless page PBR parity",
       "value": "18,432 exact HDR pixels/backend",
       "detail": "Actual Renderer native material path, eight BSX pages/eight clusters per textured and normal-mapped mode. Waiting fallback, rejected replacement, opt-out/re-enable and clear exact. Full source retained for shadows/fallback; not a memory or FPS claim.",
-      "scope": "Verified software WARP and physical NVIDIA Vulkan, Dec 31"
+      "scope": "Verified software WARP and physical NVIDIA D3D12/Vulkan, Dec 31; D3D12 repeat at 4128cba"
     },
     {
       "label": "Native Horizon adaptive root raster",
       "value": "128 to 60 drawn triangles",
       "detail": "53.125% fewer in a synthetic normal-mapped fixture. CPU owner-level two-frontier selection; 9,216 exact HDR pixels per appropriate independent root/base oracle across near/far, auxiliary, hysteresis, shared-owner and clear. Unshadowed local light; no FPS or memory claim.",
-      "scope": "Verified software WARP, Dec 31; physical adaptive not qualified"
+      "scope": "Verified software WARP and physical NVIDIA D3D12/Vulkan, Dec 31, exact 4128cba"
+    },
+    {
+      "label": "Native Horizon certified mixed raster",
+      "value": "256 to 186 drawn triangles",
+      "detail": "27.34375% fewer in a connected synthetic normal-mapped grid; intermediate 208, auxiliary 256, seven certified coarse nodes/two lossless neighbors; 9,216 exact HDR pixels per independent geometry oracle including restore and clear. Unshadowed local light; no FPS or memory claim.",
+      "scope": "Verified software WARP and physical NVIDIA D3D12, Dec 31; CPU-selected mixed frontier; native Vulkan deferred"
     },
     {
       "label": "Tracked source tree",
