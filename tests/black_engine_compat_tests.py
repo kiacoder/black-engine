@@ -59,6 +59,18 @@ class CompatibilityTests(unittest.TestCase):
         with patch.object(compat,"source_manifest",return_value=staged):
             self.assertEqual(compat.verify_lock(compat.lock_manifest(docs),staged,source_root=self.source)["result"],"refused")
 
+    def test_clean_checkout_content_staged_and_untracked(self):
+        for staged,untracked,working in ((False,b"",False),(True,b"",False),(False,b"a\\0",False),(False,b"",True)):
+            with patch.object(compat,"git",return_value=untracked),patch.object(compat,"git_diff_dirty",side_effect=[staged,working]):
+                self.assertEqual(compat.checkout_clean(self.source),not(staged or untracked or working))
+        completed=subprocess.CompletedProcess([],0,b"",b"")
+        with patch.object(compat.subprocess,"run",return_value=completed) as mocked:
+            self.assertFalse(compat.git_diff_dirty(self.source,staged=True))
+            self.assertIn("--cached",mocked.call_args.args[0])
+            self.assertIn("--no-ext-diff",mocked.call_args.args[0])
+            self.assertEqual(mocked.call_args.kwargs["timeout"],120)
+            self.assertEqual(mocked.call_args.kwargs["env"]["GIT_OPTIONAL_LOCKS"],"0")
+
     def test_real_repository_readonly_metadata(self):
         current=compat.source_manifest(ROOT)
         self.assertEqual(current["channel"],"development-preview")
@@ -111,11 +123,11 @@ class CompatibilityTests(unittest.TestCase):
     def test_public_cli_output_and_no_overwrite(self):
         output=self.root/"source.json"
         args=[sys.executable,"-B",str(ROOT/"tools"/"black_engine_compat.py"),"source","--repo",str(ROOT),"--output",str(output)]
-        result=subprocess.run(args,capture_output=True,timeout=60)
+        result=subprocess.run(args,capture_output=True,timeout=180)
         self.assertEqual(result.returncode,0,result.stderr.decode(errors="replace"))
         self.assertEqual(compat.load(output)["channel"],"development-preview")
         prior=output.read_bytes()
-        denied=subprocess.run(args,capture_output=True,timeout=60)
+        denied=subprocess.run(args,capture_output=True,timeout=180)
         self.assertEqual(denied.returncode,2)
         self.assertEqual(output.read_bytes(),prior)
 

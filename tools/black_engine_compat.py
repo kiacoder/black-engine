@@ -66,7 +66,29 @@ def write_new(path, obj):
 
 def git(repo, *args):
     return subprocess.check_output(["git", "-C", str(repo), *args],
-                                   stderr=subprocess.PIPE, timeout=30)
+                                   stderr=subprocess.PIPE, timeout=30,
+                                   env={**os.environ,"GIT_OPTIONAL_LOCKS":"0"})
+
+
+def git_diff_dirty(repo,staged=False):
+    args=["git","-C",str(repo),"-c","core.safecrlf=false","diff","--quiet",
+          "--no-ext-diff","--no-textconv","--ignore-submodules=none"]
+    if staged:args.append("--cached")
+    result=subprocess.run(args+["--"],stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=120,
+                          env={**os.environ,"GIT_OPTIONAL_LOCKS":"0"})
+    if result.returncode not in (0,1):
+        raise subprocess.CalledProcessError(result.returncode,args,stderr=result.stderr)
+    return result.returncode==1
+
+
+def checkout_clean(repo):
+    # Git status can report stale stat/line-ending churn on a shared Windows/WSL
+    # checkout. Compare Git-normalized content, staged changes and untracked
+    # files explicitly; do not refresh or modify a consumer index ourselves.
+    # Check inexpensive dirty categories first and stop at the first difference.
+    return not (git_diff_dirty(repo,staged=True) or
+                git(repo,"ls-files","--others","--exclude-standard","-z") or
+                git_diff_dirty(repo))
 
 
 def source_manifest(repo, revision="HEAD"):
@@ -94,8 +116,7 @@ def source_manifest(repo, revision="HEAD"):
         raise ValueError("no tracked engine headers")
     existing = {r[0] for r in records}
     head = git(repo, "rev-parse", "HEAD").decode().strip()
-    clean = None if head != sha else not bool(git(
-        repo, "-c", "core.safecrlf=false", "status", "--porcelain=v1", "--untracked-files=normal"))
+    clean = None if head != sha else checkout_clean(repo)
     return {"schema": SCHEMA, "kind": "source", "channel": PREVIEW,
             "source": {"revision": sha, "tree": tree, "product_version": match.group(1),
                        "observed_checkout_clean": clean,
