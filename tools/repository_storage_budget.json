@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "7106ad029a2b8d9970f089c5c3b01179690b9ceb",
-      "bytes": 858083,
-      "reason": "Reviewed opt-in native lossless base-page PBR raster; complete source fallback retained, exact WARP HDR and existing renderer regressions passed. Storage caps unchanged."
+      "oid": "231c0863cf5f4734d2dbc1d44965033726a5635f",
+      "bytes": 864765,
+      "reason": "Reviewed optional native two-frontier CPU selection with actual resident PBR draws, exact WARP root/base HDR oracles, conservative view hysteresis and unchanged fallback. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

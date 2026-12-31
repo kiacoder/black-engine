@@ -354,6 +354,9 @@ struct RendererDiagnostics {
     std::uint32_t blackMeshHzbFailOpenClusters = 0;
     std::uint32_t blackMeshHzbDroppedQueryFrames = 0;
     std::uint64_t blackMeshHzbFailureCount = 0;
+    // Actual native preview color-pass draws, not retained source/shadow budget.
+    std::uint32_t nativeBlackMeshRootRasterEntitiesV1=0;
+    std::uint64_t nativeBlackMeshResidentTrianglesV1=0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,
@@ -461,6 +464,12 @@ struct RendererOptionsV1 {
     // Explicit, lossless base-page PBR raster preview. The full source remains
     // resident for shadows and complete fallback; no adaptive LOD claim.
     bool nativeBlackMeshStreamedBaseRasterV1=false;
+    // Explicit two-frontier CPU selection preview. Choose all roots or all
+    // lossless leaves per owner, using every current instance and LOD view.
+    // Keep source, shadow representation and page working-set budget unchanged.
+    bool nativeBlackMeshAdaptiveRootRasterV1=false;
+    double nativeBlackMeshAdaptiveRootRefinePixelsV1=2.0;
+    double nativeBlackMeshAdaptiveRootCoarsenPixelsV1=1.0;
 };
 // World-space skin palettes; each bound Scene entity retains immutable
 // topology, UV/material ownership and its own GPU deformation buffers.

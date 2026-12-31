@@ -242,6 +242,18 @@
       "scope": "Verified software WARP and native RTX 4060 D3D12/Vulkan, Dec 31"
     },
     {
+      "label": "Native Horizon lossless page PBR parity",
+      "value": "18,432 exact HDR pixels/backend",
+      "detail": "Actual Renderer native material path, eight BSX pages/eight clusters per textured and normal-mapped mode. Waiting fallback, rejected replacement, opt-out/re-enable and clear exact. Full source retained for shadows/fallback; not a memory or FPS claim.",
+      "scope": "Verified software WARP and physical NVIDIA Vulkan, Dec 31"
+    },
+    {
+      "label": "Native Horizon adaptive root raster",
+      "value": "128 to 60 drawn triangles",
+      "detail": "53.125% fewer in a synthetic normal-mapped fixture. CPU owner-level two-frontier selection; 9,216 exact HDR pixels per appropriate independent root/base oracle across near/far, auxiliary, hysteresis, shared-owner and clear. Unshadowed local light; no FPS or memory claim.",
+      "scope": "Verified software WARP, Dec 31; physical adaptive not qualified"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

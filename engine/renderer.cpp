@@ -15,6 +15,7 @@
 #include "black_mesh_culling.h"
 #include "black_mesh_gpu_lod.h"
 #include "black_mesh_lod_runtime.h"
+#include "black_mesh_lod_selection.h"
 #include "black_mesh_virtual_geometry_runtime.h"
 #include "black_mesh_page_skin.h"
 #include "render_animated_page_culling.h"
@@ -428,6 +429,9 @@ struct Renderer::Impl {
     std::uint64_t nativeBlackMeshSourceTriangleBudget_=0;
     bool nativeBlackMeshClusterRaster_=false;
     bool nativeBlackMeshStreamedBaseRasterV1_=false;
+    bool nativeBlackMeshAdaptiveRootRasterV1_=false;
+    double nativeBlackMeshAdaptiveRootRefinePixelsV1_=2.0;
+    double nativeBlackMeshAdaptiveRootCoarsenPixelsV1_=1.0;
     float nativeShadowReceiverBiasV1_=.0001f;
     bool nativeShadowReceiverBypassV1_=false;
     std::uint32_t pointShadowLightIndex_=UINT32_MAX,pointShadowLightCount_=1;
@@ -904,6 +908,11 @@ struct Renderer::Impl {
         // Native opaque base frontier is independent of the flat GPU atlas.
         bool nativeBaseRaster=false;
         bool nativeBaseReady=false;
+        bool nativeRootSelected=false;
+        bool nativeRootEligible=false;
+        std::vector<std::uint32_t> nativeBaseClusters;
+        std::vector<rhi::DrawIndexedIndirectArgs> nativeRootArguments;
+        rhi::BufferHandle nativeRootArgs{};
         std::vector<std::uint32_t> nativeBasePages;
         std::vector<mesh::BlackMeshResidentDrawBatch> nativeBasePlan;
         std::vector<rhi::DrawIndexedIndirectArgs> nativeBaseArguments;
@@ -2639,6 +2648,15 @@ void main() {
         if(options.nativeBlackMeshStreamedBaseRasterV1&&(!native||!nativeBlackMeshSourceTriangleBudget_||
            nativeBlackMeshClusterRaster_))return Fail("Native streamed base raster requires native profile and source fallback budget, without cluster raster");
         nativeBlackMeshStreamedBaseRasterV1_=options.nativeBlackMeshStreamedBaseRasterV1;
+        if(options.nativeBlackMeshAdaptiveRootRasterV1&&(!nativeBlackMeshStreamedBaseRasterV1_||
+           !std::isfinite(options.nativeBlackMeshAdaptiveRootRefinePixelsV1)||
+           !std::isfinite(options.nativeBlackMeshAdaptiveRootCoarsenPixelsV1)||
+           options.nativeBlackMeshAdaptiveRootCoarsenPixelsV1<=0.0||
+           options.nativeBlackMeshAdaptiveRootRefinePixelsV1<=options.nativeBlackMeshAdaptiveRootCoarsenPixelsV1))
+            return Fail("Native adaptive root raster requires base raster and finite ordered positive thresholds");
+        nativeBlackMeshAdaptiveRootRasterV1_=options.nativeBlackMeshAdaptiveRootRasterV1;
+        nativeBlackMeshAdaptiveRootRefinePixelsV1_=options.nativeBlackMeshAdaptiveRootRefinePixelsV1;
+        nativeBlackMeshAdaptiveRootCoarsenPixelsV1_=options.nativeBlackMeshAdaptiveRootCoarsenPixelsV1;
         if(options.nativeBlackMeshShadowSourceRanges&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native shadow source ranges require native source budget");
         nativeBlackMeshShadowSourceRanges_=options.nativeBlackMeshShadowSourceRanges;
         if(options.nativeOrdinaryShadowRangesV1&&!native)return Fail("Ordinary shadow ranges require native profile");
@@ -6726,6 +6744,9 @@ void main() {
         StreamingBinding& binding) noexcept {
         if (!device) return;
         if(binding.nativeBaseArgs)device->Destroy(binding.nativeBaseArgs);
+        if(binding.nativeRootArgs)device->Destroy(binding.nativeRootArgs);
+        binding.nativeRootArgs={};
+        binding.nativeRootArguments.clear();
         binding.nativeBaseArgs={};
         binding.nativeBaseReady=false;
         binding.nativeBasePlan.clear();
@@ -7129,11 +7150,18 @@ void main() {
                 if(!baseCount||baseCount>pageLayout->clusterToPage.size()){
                     next.runtime->Stop();return Fail("Native streamed base frontier is invalid");
                 }
-                next.demandClusters.reserve(baseCount);
+                next.nativeBaseClusters.reserve(baseCount);
                 next.nativeBasePages.reserve(baseCount);
                 for(std::uint32_t cluster=0;cluster<baseCount;++cluster){
-                    next.demandClusters.push_back(cluster);
+                    next.nativeBaseClusters.push_back(cluster);
                     next.nativeBasePages.push_back(pageLayout->clusterToPage[cluster]);
+                }
+                next.demandClusters=next.nativeBaseClusters;
+                if(nativeBlackMeshAdaptiveRootRasterV1_){
+                    std::uint64_t rootTriangles=0;
+                    for(auto id:pinnedFallbackClusters)
+                        rootTriangles+=hierarchyIt->second->geometry.clusters[id].triangleCount;
+                    next.nativeRootEligible=rootTriangles!=0&&rootTriangles<meshOwner->indices.size()/3u;
                 }
                 std::sort(next.nativeBasePages.begin(),next.nativeBasePages.end());
                 next.nativeBasePages.erase(std::unique(next.nativeBasePages.begin(),next.nativeBasePages.end()),next.nativeBasePages.end());
@@ -7209,6 +7237,57 @@ void main() {
     // Native first milestone: all lossless base clusters or the unchanged
     // ordinary source. No GPU hierarchy selection, partial draws or shadow
     // residency dependency. Page demand is protected for the full lifetime.
+    // Two complete ancestry frontiers only. A single owner-level maximum
+    // over all live instances/LOD cameras avoids mixed-level cracks and
+    // prevents another instance's coarse decision from dropping detail.
+    bool NativeAdaptiveRootSelected(const Scene& scene,const StreamingBinding& binding)const{
+        if(!nativeBlackMeshAdaptiveRootRasterV1_||!binding.nativeRootEligible)return false;
+        const auto found=preprocessedHierarchies_.find(binding.sourceMesh);
+        if(found==preprocessedHierarchies_.end()||!found->second)return false;
+        struct CameraState{math::Vec3 center;double fov=0,nearPlane=0;std::uint32_t pixels=0;};
+        std::array<CameraState,kMaxLodViews> cameras{};
+        auto getCamera=[](const math::Mat4& v,const math::Mat4& p,std::uint32_t h,CameraState& out){
+            out.pixels=h;
+            return h&&mesh::BlackMeshLodRuntime::ComputeCameraState(v,p,out.center,out.fov,out.nearPlane);
+        };
+        if(!getCamera(view,projection,height,cameras[0]))return false;
+        for(std::size_t i=0;i<additionalLodViewCount;++i){
+            const auto& aux=additionalLodViews[i];
+            if(!getCamera(aux.view,aux.projection,aux.viewportHeightPixels?aux.viewportHeightPixels:height,cameras[i+1]))return false;
+        }
+        double maximumError=0.0;
+        bool sawOwner=false;
+        for(const auto& batch:geometryBatches){
+            if(batch.sourceMesh!=binding.sourceMesh||!scene.IsBlackMeshLodEnabled(batch.entity)||
+               batch.activeCpuMesh!=batch.sourceMesh||batch.activeMesh.vertices!=batch.mesh.vertices)continue;
+            sawOwner=true;
+            const auto& world=batch.world;
+            if(world.at(0,3)!=0.f||world.at(1,3)!=0.f||world.at(2,3)!=0.f||world.at(3,3)!=1.f||
+               !std::all_of(world.values.begin(),world.values.end(),[](float v){return std::isfinite(v);}))return false;
+            const double scale=WorldScaleBound(world);
+            if(!std::isfinite(scale)||scale<=0.0)return false;
+            for(const auto root:found->second->rootNodes){
+                const auto& node=found->second->nodes[root];
+                math::Vec3 center{};
+                if(!math::TryTransformPoint({node.bounds.sphereCenter[0],node.bounds.sphereCenter[1],node.bounds.sphereCenter[2]},world,center))return false;
+                for(std::size_t i=0;i<=additionalLodViewCount;++i){
+                    const auto& camera=cameras[i];
+                    const double dx=double(center.x)-camera.center.x,dy=double(center.y)-camera.center.y,dz=double(center.z)-camera.center.z;
+                    const auto error=mesh::EstimateProjectedErrorPixels({node.cumulativeGeometricError*scale,
+                        std::sqrt(dx*dx+dy*dy+dz*dz),double(node.bounds.sphereRadius)*scale,camera.fov,camera.pixels,camera.nearPlane});
+                    if(!error)return false;
+                    maximumError=(std::max)(maximumError,error.pixelError);
+                }
+            }
+        }
+        if(!sawOwner)return false;
+        const auto decision=mesh::DecideLodTransition(maximumError,nativeBlackMeshAdaptiveRootRefinePixelsV1_,
+            nativeBlackMeshAdaptiveRootCoarsenPixelsV1_,binding.nativeRootSelected?
+                mesh::RepresentationState::parent:mesh::RepresentationState::children);
+        return decision&&(binding.nativeRootSelected?decision.transition!=mesh::LodTransition::refineToChildren:
+            decision.transition==mesh::LodTransition::coarsenToParent);
+    }
+
     void PrepareNativeBaseRaster(const Scene& scene,std::uint64_t frameSerial){
         if(!nativeBlackMeshStreamedBaseRasterV1_)return;
         for(auto& [owner,binding]:streamingBindings_){
@@ -7220,6 +7299,14 @@ void main() {
             });
             if(!active)continue;
             try{
+                const bool selectRoot=NativeAdaptiveRootSelected(scene,binding);
+                if(selectRoot!=binding.nativeRootSelected){
+                    binding.demandClusters=selectRoot?binding.pinnedFallbackClusters:binding.nativeBaseClusters;
+                    binding.nativeRootSelected=selectRoot;
+                }
+                // Root pages are already pinned. Keep the full base working
+                // set protected/requested even when coarse is selected; this
+                // preview changes raster triangle selection, not residency budget.
                 if(!binding.runtime->SetActivePages(binding.nativeBasePages,frameSerial)){
                     ++binding.rendererFailureCount;continue;
                 }
@@ -7249,9 +7336,11 @@ void main() {
                     args.insert(args.end(),page.arguments.begin(),page.arguments.end());
                 }
                 if(args.size()!=binding.demandClusters.size())continue;
-                if(binding.nativeBaseArgs){
-                    if(args.size()!=binding.nativeBaseArguments.size()||
-                       std::memcmp(args.data(),binding.nativeBaseArguments.data(),args.size()*sizeof(args[0]))!=0){
+                auto& bufferOwner=binding.nativeRootSelected?binding.nativeRootArgs:binding.nativeBaseArgs;
+                auto& immutable=binding.nativeRootSelected?binding.nativeRootArguments:binding.nativeBaseArguments;
+                if(bufferOwner){
+                    if(args.size()!=immutable.size()||
+                       std::memcmp(args.data(),immutable.data(),args.size()*sizeof(args[0]))!=0){
                         ++binding.rendererFailureCount;continue;
                     }
                 }else{
@@ -7266,8 +7355,8 @@ void main() {
                     if(!device->UpdateBuffer(buffer,0,args.data(),desc.sizeBytes)){
                         device->Destroy(buffer);++binding.rendererFailureCount;continue;
                     }
-                    binding.nativeBaseArgs=buffer;
-                    binding.nativeBaseArguments=std::move(args);
+                    bufferOwner=buffer;
+                    immutable=std::move(args);
                 }
                 binding.nativeBasePlan=std::move(plan);
                 binding.nativeBaseReady=true;
@@ -7278,15 +7367,17 @@ void main() {
     // The existing ordinary PBR material pipeline and per-entity constants
     // are already bound. Override ONLY the complete page geometry streams.
     bool DrawNativeBaseRaster(rhi::CommandListHandle commandList,const GeometryBatch& batch,const Scene& scene,
-        bool normalMapped,bool& used,std::uint32_t& pages,std::uint32_t& clusters){
+        bool normalMapped,bool& used,std::uint32_t& pages,std::uint32_t& clusters,
+        std::uint32_t& roots,std::uint64_t& triangles){
         used=false;
         if(!nativeBlackMeshStreamedBaseRasterV1_||!scene.IsBlackMeshLodEnabled(batch.entity)||
            batch.activeCpuMesh!=batch.sourceMesh||batch.activeMesh.vertices!=batch.mesh.vertices)return true;
         const auto found=streamingBindings_.find(batch.sourceMesh);
         if(found==streamingBindings_.end())return true;
         const auto& binding=found->second;
-        if(!binding.nativeBaseRaster||!binding.nativeBaseReady||!binding.nativeBaseArgs)return true;
-        if(!device->TransitionBuffer(commandList,binding.nativeBaseArgs,rhi::BufferState::IndirectArgument))return false;
+        const auto args=binding.nativeRootSelected?binding.nativeRootArgs:binding.nativeBaseArgs;
+        if(!binding.nativeBaseRaster||!binding.nativeBaseReady||!args)return true;
+        if(!device->TransitionBuffer(commandList,args,rhi::BufferState::IndirectArgument))return false;
         std::uint64_t offset=0;
         for(const auto& page:binding.nativeBasePlan){
             const auto& stream=page.packedLayout.streams;
@@ -7295,12 +7386,14 @@ void main() {
                !device->BindNormalBufferRangeV1(commandList,page.packedBuffer,stream[2].offset,stream[2].bytes,sizeof(MeshNormal))||
                !device->BindTexcoordBufferRangeV1(commandList,page.packedBuffer,stream[4].offset,stream[4].bytes,sizeof(MeshTexcoord))||
                (normalMapped&&!device->BindTangentBufferRangeV1(commandList,page.packedBuffer,stream[3].offset,stream[3].bytes,sizeof(MeshTangent)))||
-               !device->DrawIndexedIndirect(commandList,binding.nativeBaseArgs,offset,static_cast<std::uint32_t>(page.arguments.size()),
+               !device->DrawIndexedIndirect(commandList,args,offset,static_cast<std::uint32_t>(page.arguments.size()),
                                             sizeof(rhi::DrawIndexedIndirectArgs)))return false;
             offset+=std::uint64_t(page.arguments.size())*sizeof(rhi::DrawIndexedIndirectArgs);
             ++pages;clusters+=static_cast<std::uint32_t>(page.arguments.size());
+            for(const auto& arg:page.arguments)triangles+=arg.indexCountPerInstance/3u;
             ++gpuIndirectDrawCalls_;instancesSubmitted_+=static_cast<std::uint32_t>(page.arguments.size());
         }
+        if(binding.nativeRootSelected)++roots;
         used=true;
         return true;
     }
@@ -11372,6 +11465,7 @@ void main() {
         };
 
         std::uint32_t nativeBaseDrawEntities=0,nativeBaseDrawPages=0,nativeBaseDrawClusters=0;
+        std::uint32_t nativeRootDrawEntities=0;std::uint64_t nativeResidentTriangles=0;
         const auto drawAtlasOrStreamed =
             [&](BatchLodAtlas* atlas) -> bool {
                 device->BindInstanceBuffer(commandList, {}, 0);
@@ -12018,7 +12112,7 @@ void main() {
                 }
                 if(nativeBaseMaterialBound){
                     bool used=false;
-                    if(!DrawNativeBaseRaster(commandList,batch,scene,normalMappedDraw,used,nativeBaseDrawPages,nativeBaseDrawClusters))
+                    if(!DrawNativeBaseRaster(commandList,batch,scene,normalMappedDraw,used,nativeBaseDrawPages,nativeBaseDrawClusters,nativeRootDrawEntities,nativeResidentTriangles))
                         return Fail("Native streamed base material draw: "+device->LastError());
                     if(used){
                         ++nativeBaseDrawEntities;
@@ -13091,6 +13185,8 @@ void main() {
         frameDiagnostics_.blackMeshStreamingDrawEntities = nativeBaseDrawEntities;
         frameDiagnostics_.blackMeshStreamingDrawPageBatches = nativeBaseDrawPages;
         frameDiagnostics_.blackMeshStreamingDrawClusters = nativeBaseDrawClusters;
+        frameDiagnostics_.nativeBlackMeshRootRasterEntitiesV1=nativeRootDrawEntities;
+        frameDiagnostics_.nativeBlackMeshResidentTrianglesV1=nativeResidentTriangles;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities = 0u;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawClusters = 0u;
         frameDiagnostics_.blackMeshStreamingAtlasFallbackEntities = 0u;

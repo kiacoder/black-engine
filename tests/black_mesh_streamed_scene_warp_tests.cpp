@@ -3,6 +3,7 @@
 #include "skin_deform.h"
 #include "black_mesh_asset.h"
 #include "black_mesh_page_residency.h"
+#include "black_mesh_lod_selection.h"
 #include "render_animated_page_culling.h"
 #define NOMINMAX
 #include <windows.h>
@@ -471,10 +472,188 @@ int VerifyNativeBasePbr(bool software,rhi::Api api){
     return 0;
 }
 }
+namespace {
+int VerifyNativeAdaptivePbr(bool software,rhi::Api api){
+    auto source=MakeGrid(false,false);
+    source.jointIndices.clear();source.jointWeights.clear();
+    source.jointIndices1.clear();source.jointWeights1.clear();
+    for(auto& v:source.vertices)v.position[2]+=.35f*v.position[0]*v.position[0]+.25f*v.position[1]*v.position[1];
+    auto material=std::make_shared<horizon::MaterialAssetV1>();
+    material->baseColor={2,2,horizon::ColorEncodingV1::SRGB,{180,70,30,255,90,170,70,255,70,90,200,255,210,190,60,255}};
+    material->metallicRoughness={1,1,horizon::ColorEncodingV1::Linear,{0,180,35,255}};
+    material->normalMap={1,1,horizon::ColorEncodingV1::Linear,{210,128,220,255}};
+    material->doubleSided=true;source.material=material;
+    RecursiveSpatialLodOptions prep;
+    prep.maximumLevels=2;prep.minimumTriangles=8;
+    prep.mergedClustering.maxTrianglesPerCluster=16;
+    prep.spatial.maximumTrianglesPerGroup=32;prep.spatial.targetTriangleRatio=.6;
+    prep.spatial.parent.parentClustering.maxTrianglesPerCluster=16;
+    prep.spatial.parent.geometricError.subdivisionDepth=2;
+    RecursiveSpatialLodHierarchy recursive;
+    std::vector<RecursiveSpatialLodGroupLink> links;
+    GpuLodHierarchy atlas;BlackMeshPageLayout layout;
+    BlackMeshPageLayoutOptions pages;pages.targetPageBytes=2048;
+    if(!BuildRecursiveSpatialLodHierarchy(source,recursive,prep)||
+       !BuildRecursiveSpatialLodGroupLinks(recursive,links)||
+       !BuildGpuLodHierarchy(recursive,links,atlas)||
+       !BuildBlackMeshPageLayout(atlas,layout,pages))return fail("adaptive root hierarchy");
+    MeshData root;
+    if(!MakeRootMesh(atlas,root)||root.indices.size()>=source.indices.size())return fail("adaptive root triangle reduction");
+    root.material=material;
+    constexpr double fov=.8,nearPlane=.1;
+    const auto nearView=math::LookAtRH({0,0,2.4f},{0,0,0},{0,1,0});
+    const auto farView=math::LookAtRH({0,0,6.f},{0,0,0},{0,1,0});
+    const auto projection=math::PerspectiveFovRH(float(fov),1.f,float(nearPlane),100.f);
+    auto maximumError=[&](double z){
+        double maximum=0;
+        for(auto id:atlas.rootNodes){
+            const auto& node=atlas.nodes[id];const auto* c=node.bounds.sphereCenter;
+            const auto distance=std::sqrt(double(c[0])*c[0]+double(c[1])*c[1]+(z-c[2])*(z-c[2]));
+            const auto projected=EstimateProjectedErrorPixels({node.cumulativeGeometricError,distance,node.bounds.sphereRadius,fov,extent,nearPlane});
+            if(!projected)return -1.;
+            maximum=(std::max)(maximum,projected.pixelError);
+        }
+        return maximum;
+    };
+    const double closeError=maximumError(2.4),farError=maximumError(6.);
+    if(!(closeError>farError&&farError>=0.0))return fail("adaptive root projected error separation");
+    RendererOptionsV1 opts{RendererProfileV1::NativeHorizonV1,true,true};
+    opts.nativeBlackMeshSourceTriangleBudget=1024;
+    opts.nativeBlackMeshStreamedBaseRasterV1=true;
+    opts.nativeBlackMeshAdaptiveRootRasterV1=true;
+    opts.nativeBlackMeshAdaptiveRootCoarsenPixelsV1=(closeError+2.*farError)/3.;
+    opts.nativeBlackMeshAdaptiveRootRefinePixelsV1=(2.*closeError+farError)/3.;
+    double lo=2.4,hi=6.;const double target=(opts.nativeBlackMeshAdaptiveRootRefinePixelsV1+opts.nativeBlackMeshAdaptiveRootCoarsenPixelsV1)*.5;
+    for(unsigned i=0;i<32;++i){const double z=(lo+hi)*.5;if(maximumError(z)>target)lo=z;else hi=z;}
+    const float midZ=static_cast<float>((lo+hi)*.5);
+    const auto midView=math::LookAtRH({0,0,midZ},{0,0,0},{0,1,0});
+    if(!(maximumError(midZ)>opts.nativeBlackMeshAdaptiveRootCoarsenPixelsV1&&
+         maximumError(midZ)<opts.nativeBlackMeshAdaptiveRootRefinePixelsV1))return fail("adaptive root hysteresis fixture");
+    HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh native adaptive root PBR",
+        WS_POPUP,0,0,extent,extent,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr)};
+    if(!window.value)return fail("adaptive root hidden window");
+    Renderer renderer;renderer.SetGpuHint(software?"warp":"nvidia");renderer.SetVsync(false);
+    renderer.SetVerificationReadbackEnabled(true);
+    if(!renderer.Initialize(window.value,extent,extent,api,opts))return fail("adaptive root renderer "+renderer.LastError());
+    const auto identity=renderer.Diagnostics();const auto backend=api==rhi::Api::Vulkan?"Vulkan":"Direct3D 12";
+    if(identity.backendName!=backend||renderer.IsVerifiedSoftwareAdapterV1()!=software||
+       (!software&&identity.adapterName.find(L"NVIDIA")==std::wstring::npos))return fail("adaptive root adapter identity");
+    renderer.SetProjection(projection);
+    TempFile temp{std::filesystem::temp_directory_path()/("black-native-adaptive-pbr-"+
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bsx")};
+    std::string error;MappedBsxAsset mapped;BlackMeshRuntimeAsset loaded;
+    if(!WriteBlackMeshAsset(temp.path.wstring(),source,atlas,error,&layout)||
+       !mapped.Open(temp.path.wstring(),error)||!LoadBlackMeshRuntimeAsset(mapped,loaded,error)||
+       !loaded.pageLayout)return fail("adaptive root BSX "+error);
+    std::vector<BlackMeshPageFileRange> ranges;
+    for(std::uint32_t id=0;id<loaded.pageLayout->pages.size();++id){
+        BlackMeshPageFileRange range;
+        if(!GetBlackMeshPagePayloadFileRange(mapped,*loaded.pageLayout,id,range,error))
+            return fail("adaptive root BSX range "+error);
+        ranges.push_back(range);
+    }
+    mapped.Close();
+    const auto owner=std::make_shared<MeshData>(source);
+    Scene scene,rootOracle;
+    // Unshadowed local lighting isolates the color raster oracle. The source
+    // shadow path was independently checked by the base-raster regression.
+    auto configure=[&](Scene& target){
+        auto lighting=target.LightingV1();lighting.sun.enabled=false;
+        std::vector<horizon::LocalLightV1> lights(1);
+        lights[0].position={0,0,2};lights[0].radius=8;lights[0].intensityCandela=15;
+        return target.SetLightingV1(lighting)&&target.SetLocalLightsV1(lights);
+    };
+    if(!configure(scene)||!configure(rootOracle))return fail("adaptive root unshadowed local lighting");
+    const auto actor=scene.Add({owner,math::Identity()});
+    const auto coarse=rootOracle.Add({std::make_shared<MeshData>(root),math::Identity()});
+    if(!actor||!coarse||!scene.SetBlackMeshLodEnabled(actor,true))return fail("adaptive root scenes");
+    using Pixels=std::vector<std::uint8_t>;
+    auto capture=[&](const Scene& input,Pixels& output){
+        return renderer.Render(input)&&renderer.LastVerificationLinearHdrV1(output)&&output.size()==extent*extent*8u;
+    };
+    Pixels nearReference,farBase,farRoot,midBase,midRoot,actual;
+    renderer.SetView(nearView);
+    if(!capture(scene,nearReference)||!renderer.Diagnostics().blackHorizonLitDrawCalls)return fail("adaptive root near oracle "+renderer.LastError());
+    renderer.SetView(farView);
+    if(!capture(scene,farBase)||!capture(rootOracle,farRoot)||farBase==farRoot)
+        return fail("adaptive root separate far source/coarse oracle "+renderer.LastError());
+    renderer.SetView(midView);
+    if(!capture(scene,midBase)||!capture(rootOracle,midRoot)||midBase==midRoot)
+        return fail("adaptive root separate hysteresis oracles");
+    renderer.SetView(farView);
+    std::set<std::array<std::uint8_t,8>> colors;
+    for(std::size_t i=0;i<farRoot.size();i+=8){
+        std::array<std::uint8_t,8> pixel{};std::copy_n(farRoot.begin()+i,8,pixel.begin());colors.insert(pixel);
+    }
+    if(colors.size()<8)return fail("adaptive root material oracle empty");
+    constexpr auto budget=2u*1024u*1024u;
+    if(!renderer.SetBlackMeshPreprocessedHierarchy(owner,loaded.hierarchy)||
+       !renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget))
+        return fail("adaptive root source registration "+renderer.LastError());
+    const auto expectedBase=source.indices.size()/3u,expectedRoot=root.indices.size()/3u;
+    auto waitFor=[&](bool rootSelected,const Pixels& expected,const Pixels& fallback,unsigned entities=1u){
+        for(unsigned tries=0;tries<160;++tries){
+            if(!capture(scene,actual)){std::cerr<<renderer.LastError()<<'\n';return false;}
+            const auto d=renderer.Diagnostics();
+            if(d.blackMeshStreamingDrawEntities==0){
+                if(actual!=fallback)return false; // complete ordinary source, never a partial frontier
+            }else{
+                if(d.blackMeshStreamingDrawEntities!=entities||d.nativeBlackMeshRootRasterEntitiesV1!=(rootSelected?entities:0u)||
+                   d.nativeBlackMeshResidentTrianglesV1!=entities*(rootSelected?expectedRoot:expectedBase)||
+                   !d.gpuIndirectDrawCalls||!d.blackHorizonLitDrawCalls||actual!=expected)return false;
+                return true;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+        return false;
+    };
+    if(!waitFor(true,farRoot,farBase))return fail("adaptive root far coarse framebuffer");
+    renderer.SetView(midView);
+    if(!waitFor(true,midRoot,midBase))return fail("adaptive root coarse hysteresis hold");
+    renderer.SetView(nearView);
+    if(!waitFor(false,nearReference,nearReference))return fail("adaptive root refine across threshold");
+    renderer.SetView(midView);
+    if(!waitFor(false,midBase,midBase))return fail("adaptive root fine hysteresis hold");
+    renderer.SetView(farView);
+    if(!waitFor(true,farRoot,farBase))return fail("adaptive root coarsen across threshold");
+    RendererLodView aux{nearView,projection,extent};
+    if(!renderer.SetAdditionalLodViews(&aux,1)||!waitFor(false,farBase,farBase))
+        return fail("adaptive root additional closer view must refine owner");
+    renderer.ClearAdditionalLodViews();
+    if(!waitFor(true,farRoot,farBase))return fail("adaptive root clear auxiliary coarsens");
+    renderer.SetView(nearView);
+    if(!waitFor(false,nearReference,nearReference))return fail("adaptive root near base framebuffer");
+    renderer.SetView(farView);
+    if(!waitFor(true,farRoot,farBase))return fail("adaptive root move far coarsens");
+    // A genuinely closer instance sharing the owner must promote both to
+    // lossless without permitting the farther instance to use stale args.
+    auto closeWorld=math::Identity();closeWorld.at(3,0)=.35f;closeWorld.at(3,2)=3.9f;
+    Scene pairOracle;
+    if(!configure(pairOracle)||!pairOracle.Add({owner,math::Identity()})||!pairOracle.Add({owner,closeWorld}))
+        return fail("adaptive root shared-owner oracle");
+    Pixels pairReference;
+    if(!capture(pairOracle,pairReference)||pairReference==farBase)return fail("adaptive root shared-owner image");
+    const auto neighbor=scene.Add({owner,closeWorld});
+    if(!neighbor||!scene.SetBlackMeshLodEnabled(neighbor,true)||!waitFor(false,pairReference,pairReference,2))
+        return fail("adaptive root closer shared owner must refine both");
+    if(!scene.Remove(neighbor)||!waitFor(true,farRoot,farBase))
+        return fail("adaptive root removed shared owner must restore coarse");
+    renderer.ClearBlackMeshStreamingSource(owner);
+    if(!capture(scene,actual)||actual!=farBase||renderer.Diagnostics().blackMeshStreamingDrawEntities)
+        return fail("adaptive root clear full-source fallback");
+    std::cout<<"PASS native adaptive two-frontier PBR "<<(software?"verified WARP":"verified NVIDIA")
+             <<" backend="<<backend<<" base="<<expectedBase<<" root="<<expectedRoot
+             <<" triangles, near/far/auxiliary/hysteresis/shared-owner/root clear "<<extent*extent
+             <<" HDR pixels exact per oracle; projected near="<<closeError<<" far="<<farError<<"\n";
+    return 0;
+}
+}
 int main(int argc,char** argv){
     // No-argument CTest remains the strict WARP software gate.
     const bool software=argc==1;
     const std::string_view mode=argc==2?argv[1]:"";
+    if(mode=="--adaptive-pbr-warp"||mode=="--adaptive-pbr-d3d12"||mode=="--adaptive-pbr-vulkan")
+        return VerifyNativeAdaptivePbr(mode=="--adaptive-pbr-warp",mode=="--adaptive-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(mode=="--pbr-warp"||mode=="--pbr-d3d12"||mode=="--pbr-vulkan")
         return VerifyNativeBasePbr(mode=="--pbr-warp",mode=="--pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(!software&&mode!="--d3d12"&&mode!="--vulkan")
