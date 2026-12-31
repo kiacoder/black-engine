@@ -2261,8 +2261,11 @@ public:
                 return FailText("BindStorageBuffer: writable binding requires BufferUsage::Storage");
             if (writable && entry->state != BufferState::StorageWrite && entry->state != BufferState::StorageReadWrite)
                 return FailText("BindStorageBuffer: writable binding requires StorageWrite/StorageReadWrite state");
-            if (!writable && entry->state != BufferState::StorageRead && entry->state != BufferState::StorageReadWrite)
-                return FailText("BindStorageBuffer: read-only binding requires StorageRead/StorageReadWrite state");
+            // Read-only bindings are root SRVs. Unlike writable root UAVs,
+            // they cannot access a resource in UNORDERED_ACCESS state even
+            // when its logical state includes read access.
+            if (!writable && entry->state != BufferState::StorageRead)
+                return FailText("BindStorageBuffer: D3D12 read-only binding requires StorageRead state");
             const D3D12_GPU_VIRTUAL_ADDRESS address = entry->gpuAddress + offsetBytes;
             if (writable) {
                 commandList_->SetComputeRootUnorderedAccessView(i, address);

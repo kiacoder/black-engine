@@ -122,11 +122,19 @@ jobs:
       - name: Require verified WARP adapter, exact buffers, teardown and rendered cloud edits
         # The test explicitly selects the software adapter. Missing support
         # appears as NOT RUN / skipped and the strict gate rejects it.
-        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_streamed_scene_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
+        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|rhi_d3d12_warp_compute|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_streamed_scene_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
       - name: Verify WARP skin retry evidence
         shell: pwsh
         run: |
           [xml]$receipt = Get-Content -Raw "$env:RUNNER_TEMP/warp-d3d12.xml"
+          $compute = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'rhi_d3d12_warp_compute' })
+          if ($compute.Count -ne 1) { throw 'Missing unique WARP compute receipt' }
+          $computeProof = [string]$compute[0].'system-out'
+          if (!$computeProof.Contains('D3D12 RHI suite verified software WARP adapter') -or
+              !$computeProof.Contains('D3D12 read-only SRV state check: PASS') -or
+              !$computeProof.Contains('D3D12 multi-pipeline compute readback: PASS | actual=12,15,18,21')) {
+            throw 'Missing explicit WARP read-only SRV rejection and legal transition proof'
+          }
           $case = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'skin_gpu_warp' })
           if ($case.Count -ne 1) { throw 'Missing unique WARP skin test receipt' }
           $proof = [string]$case[0].'system-out'

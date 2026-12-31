@@ -70,12 +70,24 @@ static int RunD3D12Tests(HWND& hiddenWindow, std::string_view shard) {
     // v1.4 potato-tier support: BLACK_ENGINE_GPU=igpu runs the integrated GPU
     // on purpose (CMake registers an iGPU variant of this suite).
     desc.gpuHint = std::getenv("BLACK_ENGINE_GPU");
+    const bool requireWarp = desc.gpuHint && std::strcmp(desc.gpuHint, "warp") == 0;
     auto device = CreateDevice(Api::Direct3D, desc, error);
     TeardownTrace beforeDevice{"D3D12 device teardown begin"};
     if (!device) {
+        if (requireWarp) {
+            std::cerr << "FAIL: explicitly requested software WARP unavailable: " << error << "\n";
+            return EXIT_FAILURE;
+        }
         std::cout << "note: D3D12 backend unavailable in this environment (" << error
                   << "); backend suite skipped\n";
         return EXIT_SUCCESS;
+    }
+    if (requireWarp) {
+        if (!device->IsVerifiedSoftwareAdapterV1()) {
+            std::cerr << "FAIL: WARP RHI suite did not select a verified software adapter\n";
+            return EXIT_FAILURE;
+        }
+        std::cout << "D3D12 RHI suite verified software WARP adapter\n";
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
@@ -1595,6 +1607,18 @@ void CSMain(uint3 id : SV_DispatchThreadID) { values[id.x] += 1; }
         ok &= device->Dispatch(computeCommands, kComputeWords, 1, 1);
         check(ok, ok ? "first compute dispatch recorded" : device->LastError().c_str());
         if (ok) {
+            // D3D12 read-only storage uses a root SRV, not a UAV. Check the
+            // invalid logical state at bind time, never dispatch with it.
+            ok &= device->TransitionBuffer(computeCommands, computeIntermediate, BufferState::StorageReadWrite);
+            ok &= device->BindComputePipeline(computeCommands, readerWriterPipeline);
+            if (ok) {
+                const bool rejected = !device->BindStorageBuffer(computeCommands, 0, computeIntermediate, 0,
+                                                                 sizeof(std::uint32_t) * kComputeWords);
+                check(rejected, "D3D12 read-only SRV rejects StorageReadWrite UAV state");
+                std::cout << "D3D12 read-only SRV state check: " << (rejected ? "PASS" : "FAIL") << "\n";
+            }
+            // Rebind after the negative check, transition to the legal state,
+            // and continue with the original exact readback regression.
             ok &= device->TransitionBuffer(computeCommands, computeIntermediate, BufferState::StorageRead);
             ok &= device->BindComputePipeline(computeCommands, readerWriterPipeline);
             ok &= device->BindStorageBuffer(computeCommands, 0, computeIntermediate, 0,

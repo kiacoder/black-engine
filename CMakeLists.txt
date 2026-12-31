@@ -1347,6 +1347,14 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
         endforeach()
     endfunction()
     black_add_d3d12_shards("" "")
+    add_test(NAME rhi_d3d12_warp_compute
+        COMMAND ${CMAKE_COMMAND}
+            "-DTEST_EXE=$<TARGET_FILE:rhi_d3d12_tests>"
+            "-DTEST_GPU=warp" "-DTEST_SHARD=compute"
+            -P "${BLACK_ENGINE_D3D12_CTEST_WRAPPER}")
+    set_tests_properties(rhi_d3d12_warp_compute PROPERTIES
+        TIMEOUT 150 RUN_SERIAL TRUE LABELS "software-graphics"
+        ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
     add_test(NAME rhi_d3d12_shard_invalid COMMAND rhi_d3d12_tests --shard=invalid)
     set_tests_properties(rhi_d3d12_shard_invalid PROPERTIES
         WILL_FAIL TRUE TIMEOUT 5 LABELS "rhi-shard-cli")
