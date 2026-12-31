@@ -228,6 +228,18 @@
       "reason": "Specific research, one-off scene preparation, capture, or benchmark driver; preserve reproduction output and do not infer generic CLI or safe bulk execution.",
       "role": "research-fixture"
     },
+    "black_engine_compat.py": {
+      "current_references": [
+        "docs/VERSION_POLICY.md",
+        "cmake/BlackEngineCompatibility.cmake"
+      ],
+      "entrypoint": "argparse",
+      "exit_status": "0 result/exact lock match; 1 refused lock; 2 invalid input or operational failure",
+      "reason": "Public offline preview consumer provenance, content integrity and lock checker; no network or mutation of engine packages.",
+      "role": "supported-cli",
+      "stdout": "JSON result",
+      "stdout_print_sites": 1
+    },
     "black_horizon_aerial_verify.py": {
       "current_references": [
         "CMakeLists.txt"

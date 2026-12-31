@@ -1,0 +1,36 @@
+name: Offline consumer compatibility
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/black_engine_compat.py'
+      - 'tools/cli_diagnostics.py'
+      - 'cmake/BlackEngineCompatibility.cmake'
+      - 'tests/black_engine_compat_tests.py'
+      - 'docs/VERSION_POLICY.md'
+      - '.github/workflows/consumer-compatibility.yml'
+  pull_request:
+    paths:
+      - 'tools/black_engine_compat.py'
+      - 'tools/cli_diagnostics.py'
+      - 'cmake/BlackEngineCompatibility.cmake'
+      - 'tests/black_engine_compat_tests.py'
+      - 'docs/VERSION_POLICY.md'
+      - '.github/workflows/consumer-compatibility.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline-compatibility:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025-vs2026]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify offline source and package locks
+        run: python -B tests/black_engine_compat_tests.py

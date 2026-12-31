@@ -242,6 +242,11 @@
       "workflow": ".github/workflows/linux-research.yml",
       "reason": "Direct regression invocation; the named workflow specifies native binaries, fixtures and dependencies."
     },
+    "tests/black_engine_compat_tests.py": {
+      "kind": "workflow",
+      "workflow": ".github/workflows/consumer-compatibility.yml",
+      "reason": "Offline source identity, artifact integrity, rollback and CMake configure/build guard fixtures on Windows and Linux."
+    },
     "tests/blender_asset_bridge_tests.py": {
       "kind": "workflow",
       "workflow": ".github/workflows/scene-interchange.yml",

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Offline compatibility lock and package-integrity contracts."""
+from pathlib import Path
+import copy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path.insert(0,str(ROOT/"tools"))
+import black_engine_compat as compat
+
+
+class CompatibilityTests(unittest.TestCase):
+    def setUp(self):
+        self.temp=tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root=Path(self.temp.name)
+        self.source=self.root/"source"
+        self.source.mkdir()
+        self.baseline={"schema":1,"kind":"source","channel":"development-preview",
+                       "source":{"revision":"1"*40,"tree":"2"*40,"product_version":"0.1.0",
+                                 "observed_checkout_clean":True,"header_fingerprint":"3"*64,
+                                 "preview_entrypoints":["engine/rhi/rhi_device.h"]},"capabilities":{}}
+        self.artifacts=self.root/"artifacts"
+        self.artifacts.mkdir()
+        (self.artifacts/"black_engine.lib").write_bytes(b"engine-v1")
+        (self.artifacts/"black_rhi.lib").write_bytes(b"rhi-v1")
+        self.build={"platform":"Windows","architecture":"x64","compiler":"MSVC 18 test fixture",
+                    "configuration":"Release","runtime":"static"}
+        self.capabilities={"material_ranges":{"status":"verified","evidence":"fixture proof"},
+                           "native_linux":{"status":"unknown"}}
+        self.package=compat.package_manifest(self.baseline,self.artifacts,["black_*.lib"],self.build,self.capabilities)
+        self.lock=compat.lock_manifest(self.package)
+
+    def test_exact_source_and_dirty_refusal(self):
+        with patch.object(compat,"source_manifest",return_value=self.baseline):
+            result=compat.verify_lock(compat.lock_manifest(self.baseline),self.baseline,source_root=self.source)
+        self.assertEqual(result["result"],"match")
+        dirty=copy.deepcopy(self.baseline)
+        dirty["source"]["observed_checkout_clean"]=False
+        with patch.object(compat,"source_manifest",return_value=dirty):
+            self.assertEqual(compat.verify_lock(compat.lock_manifest(self.baseline),self.baseline,source_root=self.source)["result"],"refused")
+        with self.assertRaises(ValueError):
+            compat.lock_manifest(dirty)
+
+    def test_metadata_then_header_change(self):
+        docs=copy.deepcopy(self.baseline);docs["source"]["revision"]="4"*40;docs["source"]["tree"]="5"*40
+        with patch.object(compat,"source_manifest",side_effect=[self.baseline,docs]),patch.object(compat,"git",return_value=b"docs/version.md\0"):
+            self.assertEqual(compat.classify(self.source,"old","new")["change"],"docs-or-storage-metadata")
+        staged=copy.deepcopy(docs);staged["source"]["revision"]="6"*40;staged["source"]["header_fingerprint"]="7"*64
+        with patch.object(compat,"source_manifest",side_effect=[docs,staged]),patch.object(compat,"git",return_value=b"engine/rhi/rhi_device.h\0"):
+            result=compat.classify(self.source,"old","new")
+        self.assertEqual(result["abi"],"coherent-rebuild-required-preview")
+        self.assertEqual(result["source_api"],"unknown-additive-or-breaking")
+        with patch.object(compat,"source_manifest",return_value=staged):
+            self.assertEqual(compat.verify_lock(compat.lock_manifest(docs),staged,source_root=self.source)["result"],"refused")
+
+    def test_real_repository_readonly_metadata(self):
+        current=compat.source_manifest(ROOT)
+        self.assertEqual(current["channel"],"development-preview")
+        self.assertTrue(current["source"]["preview_entrypoints"])
+        self.assertEqual(len(current["source"]["header_fingerprint"]),64)
+
+    def test_offline_package_and_unknown_not_abi_certified(self):
+        with patch.object(compat.subprocess,"check_output",side_effect=AssertionError("package check must not run git/network")):
+            result=compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts,required=["material_ranges"])
+        self.assertEqual(result["result"],"match")
+        self.assertEqual(result["binary_abi_compatibility"],"unknown-not-abi-tested")
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts,required=["native_linux"])["result"],"refused")
+        self.assertEqual(compat.verify_lock(self.lock,self.package)["result"],"refused")
+
+    def test_wrong_build_identity_and_mixed_libraries(self):
+        candidate=copy.deepcopy(self.package)
+        candidate["build"]["runtime"]="dynamic"
+        self.assertEqual(compat.verify_lock(self.lock,candidate,artifact_root=self.artifacts)["result"],"refused")
+        (self.artifacts/"black_rhi.lib").write_bytes(b"wrong-rhi")
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts)["result"],"refused")
+        (self.artifacts/"black_rhi.lib").write_bytes(b"rhi-v1")
+        (self.artifacts/"black_extra.lib").write_bytes(b"unexpected")
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts)["result"],"refused")
+        (self.artifacts/"black_extra.lib").unlink()
+        (self.artifacts/"black_rhi.lib").unlink()
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts)["result"],"refused")
+
+    def test_side_by_side_rollback_without_mutation(self):
+        new=self.root/"candidate"
+        shutil.copytree(self.artifacts,new)
+        (new/"black_rhi.lib").write_bytes(b"candidate")
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=new)["result"],"refused")
+        self.assertEqual(compat.verify_lock(self.lock,self.package,artifact_root=self.artifacts)["result"],"match")
+        self.assertEqual((new/"black_rhi.lib").read_bytes(),b"candidate")
+        self.assertEqual((self.artifacts/"black_rhi.lib").read_bytes(),b"rhi-v1")
+
+    def test_lock_exclusive_and_duplicate_metadata(self):
+        lock_file=self.root/"lock.json"
+        compat.write_new(lock_file,self.lock)
+        with self.assertRaises(FileExistsError):
+            compat.write_new(lock_file,self.lock)
+        duplicate=self.root/"duplicate.json"
+        duplicate.write_text('{"schema":1,"schema":1}',encoding="utf-8")
+        with self.assertRaises(ValueError):
+            compat.load(duplicate)
+        malformed=copy.deepcopy(self.lock);malformed["manifest"]["source"]["revision"]="0"*40
+        with self.assertRaises(ValueError):
+            compat.verify_lock(malformed,self.package,artifact_root=self.artifacts)
+
+    def test_public_cli_output_and_no_overwrite(self):
+        output=self.root/"source.json"
+        args=[sys.executable,"-B",str(ROOT/"tools"/"black_engine_compat.py"),"source","--repo",str(ROOT),"--output",str(output)]
+        result=subprocess.run(args,capture_output=True,timeout=60)
+        self.assertEqual(result.returncode,0,result.stderr.decode(errors="replace"))
+        self.assertEqual(compat.load(output)["channel"],"development-preview")
+        prior=output.read_bytes()
+        denied=subprocess.run(args,capture_output=True,timeout=60)
+        self.assertEqual(denied.returncode,2)
+        self.assertEqual(output.read_bytes(),prior)
+
+    def test_platform_patterns_and_absent_inventory(self):
+        linux=self.root/"linux"
+        linux.mkdir()
+        (linux/"libblack_engine.a").write_bytes(b"archive")
+        build={**self.build,"platform":"Linux","compiler":"GCC fixture"}
+        p=compat.package_manifest(self.baseline,linux,["libblack_*.a"],build,{})
+        self.assertEqual(compat.verify_lock(compat.lock_manifest(p),p,artifact_root=linux)["result"],"match")
+        with self.assertRaises(ValueError):
+            compat.inventory(linux,["../*.a"])
+        with self.assertRaises(ValueError):
+            compat.inventory(linux,["libblack_*.a","*.so"])
+
+    def test_cmake_configure_style_guard(self):
+        cmake=shutil.which("cmake")
+        self.assertIsNotNone(cmake,"CMake required by CI")
+        local_lock=self.root/"lock.json";candidate=self.root/"candidate.json"
+        compat.write_new(local_lock,self.lock);compat.write_new(candidate,self.package)
+        wrapper=self.root/"verify.cmake"
+        def q(p):
+            return str(p).replace("\\","/")
+        wrapper.write_text(f'include("{q(ROOT/"cmake"/"BlackEngineCompatibility.cmake")}")\n'
+                           f'black_engine_verify_consumer_lock(LOCK "{q(local_lock)}" CANDIDATE "{q(candidate)}" '
+                           f'ARTIFACT_ROOT "{q(self.artifacts)}" PYTHON "{q(Path(sys.executable))}" REQUIRE material_ranges)\n',encoding="utf-8")
+        args=[cmake,"-P",str(wrapper)]
+        self.assertEqual(subprocess.run(args,capture_output=True,timeout=30).returncode,0)
+        (self.artifacts/"black_rhi.lib").write_bytes(b"wrong")
+        self.assertNotEqual(subprocess.run(args,capture_output=True,timeout=30).returncode,0)
+
+    def test_cmake_build_time_guard(self):
+        cmake=shutil.which("cmake")
+        self.assertIsNotNone(cmake)
+        local_lock=self.root/"lock.json";candidate=self.root/"candidate.json"
+        compat.write_new(local_lock,self.lock);compat.write_new(candidate,self.package)
+        project=self.root/"consumer";project.mkdir()
+        build=self.root/"build"
+        def q(p):
+            return str(p).replace("\\","/")
+        (project/"CMakeLists.txt").write_text(
+            'cmake_minimum_required(VERSION 3.24)\nproject(Consumer NONE)\nadd_custom_target(consumer ALL)\n'
+            f'include("{q(ROOT/"cmake"/"BlackEngineCompatibility.cmake")}")\n'
+            f'black_engine_verify_consumer_lock(LOCK "{q(local_lock)}" CANDIDATE "{q(candidate)}" '
+            f'ARTIFACT_ROOT "{q(self.artifacts)}" PYTHON "{q(Path(sys.executable))}" TARGET consumer)\n',
+            encoding="utf-8")
+        configured=subprocess.run([cmake,"-S",str(project),"-B",str(build)],capture_output=True,timeout=60)
+        self.assertEqual(configured.returncode,0,configured.stderr.decode(errors="replace"))
+        self.assertEqual(subprocess.run([cmake,"--build",str(build)],capture_output=True,timeout=60).returncode,0)
+        (self.artifacts/"black_engine.lib").write_bytes(b"wrong-engine")
+        self.assertNotEqual(subprocess.run([cmake,"--build",str(build)],capture_output=True,timeout=60).returncode,0)
+
+
+if __name__=="__main__":
+    unittest.main()

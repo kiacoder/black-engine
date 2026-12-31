@@ -1854,6 +1854,10 @@
     {
       "title": "Opaque coplanar color ordering across recycled scene slots (documented; hosted regression verified)",
       "url": "https://github.com/kiacoder/black-engine/issues/18"
+    },
+    {
+      "title": "Public consumer compatibility and opt-in engine updates (staged development task)",
+      "url": "https://github.com/kiacoder/black-engine/issues/19"
     }
   ]
 }

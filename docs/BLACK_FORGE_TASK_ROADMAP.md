@@ -24,12 +24,12 @@ This is the consolidated task inventory, preserving existing identities and evid
 | Audio roadmap | 25 |
 | Audio verified milestones | 9 |
 | Black-Mesh detailed backlog | 47 |
-| Current engineering continuation | 7 |
+| Current engineering continuation | 8 |
 | Research review queue | 274 |
 | Historical follow-up review | 19 |
-| **Total registered rows** | **1897** |
+| **Total registered rows** | **1898** |
 
-Status provenance: legacy-open=1263, verified-source=15, planned=151, gate=61, review=397, partial=10. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
+Status provenance: legacy-open=1263, verified-source=15, planned=151, gate=61, review=397, partial=11. Research, design gates and implementation work overlap; totals are registry rows, not independent features or a remaining-work estimate.
 
 ## Source coverage
 
@@ -1986,6 +1986,7 @@ Source: [NEXT.md](NEXT.md).
 - [ ] **FORGE-NEXT-005** **Review / reconcile:** Continue native editor physical interaction, background save/load conflict tests, active-user recovery behavior, arbitrary asset import/cook, project asset identities and GPU streaming; selection-outline audit ticket stays in Bug Towers.
 - [ ] **FORGE-NEXT-006** **Review / reconcile:** Measure full end-to-end UI/disk latency independently of isolated CPU encode/decode benchmarks, preserve exact fixtures and commits.
 - [ ] **FORGE-NEXT-007** **Review / reconcile:** Design native Black Engine MCP only after stable editor API and command transactions; build typed scene/camera/material/environment/capture/undo operations.
+- [ ] **FORGE-NEXT-008** **Partial:** [Public consumer compatibility and opt-in engine updates (#19)](https://github.com/kiacoder/black-engine/issues/19). Offline source/package manifest, exact lock and CMake configure/build guard locally verified on Windows/Linux; [version policy](VERSION_POLICY.md). Remaining: hosted confirmation, source archive metadata, reviewed API/ABI/format compatibility records, explicit upstream checks and migration guidance. No automatic replacement.
 
 ## Research work queue and source reconciliation
 
