@@ -45,3 +45,50 @@ assert by_id[7]["error"]["code"] == -32022 and by_id[8]["error"]["code"] == -326
 assert json.loads(by_id[9]["result"]["content"][0]["text"]) == scene
 assert by_id[None]["error"]["code"] == -32700
 print("Black Intelligence MCP stdio disposable fixture: 10 responses, exact scene/diagnostics, unsupported mutation, malformed and oversized input refused")
+
+
+# Deterministic repetitive protocol boundary: every request is independently
+# validated, valid reads must remain detached and unsupported requests must
+# not affect the sample. No network, secrets or live project data involved.
+stress = []
+expected = {}
+def add(method, params, code=None):
+    i = len(stress) + 1
+    stress.append({"jsonrpc": "2.0", "id": i, "method": method, "params": params})
+    expected[i] = code
+
+for i in range(64):
+    add("tools/call", {"_meta": meta, "name": "read_scene"})
+    add("tools/call", {"_meta": meta, "name": "read_scene_diagnostics"})
+    add("tools/call", {"_meta": meta, "name": "approve_transform", "arguments": {}}, -32602)
+    add("tools/call", {"_meta": meta, "name": "read_scene", "arguments": {"unexpected": i}}, -32602)
+    add("tools/call", {"_meta": meta, "name": "open_file"}, -32602)
+    add("unknown_method", {"_meta": meta}, -32601)
+    add("tools/list", {"_meta": {**meta, "io.modelcontextprotocol/protocolVersion": "1900-01-01"}}, -32022)
+    add("tools/list", {"_meta": {}}, -32602)
+stress_input = b"".join(json.dumps(row).encode() + b"\n" for row in stress)
+stress_run = subprocess.run([sys.executable, str(root / "tools/black_intelligence_mcp.py"),
+                             "--snapshot-exe", str(exe)], input=stress_input, capture_output=True,
+                            timeout=20, check=True)
+stress_rows = [json.loads(line) for line in stress_run.stdout.splitlines()]
+assert len(stress_rows) == 512
+baseline_scene = None
+baseline_diagnostics = None
+for response in stress_rows:
+    code = expected.pop(response["id"])
+    if code is not None:
+        assert response["error"]["code"] == code
+        continue
+    payload = json.loads(response["result"]["content"][0]["text"])
+    if "records" in payload:
+        assert len(payload["records"]) == 2
+        if baseline_scene is None:
+            baseline_scene = payload
+        assert payload == baseline_scene
+    else:
+        assert payload["entities"] == 2
+        if baseline_diagnostics is None:
+            baseline_diagnostics = payload
+        assert payload == baseline_diagnostics
+assert not expected
+print("Offline MCP boundary stress: 512 replies, 128 reads, 384 refusals, snapshot unchanged")

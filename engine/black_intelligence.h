@@ -3,7 +3,9 @@
 #include <array>
 #include <cstdint>
 #include <thread>
+#include <optional>
 
+namespace black { struct RendererDiagnostics; namespace echo {class MixerV1;} }
 namespace black::intelligence {
 // In-process preview contract, not a wire layout or a stable binary ABI.
 // The host owns authorization and transport. A session ID is not a credential.
@@ -17,7 +19,8 @@ enum class ErrorV1 : std::uint8_t {
     notApproved, resourceFailure, unsupported
 };
 enum class CapabilityV1 : std::uint32_t {
-    sceneRead=1u, sceneDiagnostics=2u, transformProposal=4u
+    sceneRead=1u, sceneDiagnostics=2u, transformProposal=4u,
+    primitiveCreationProposal=8u, sunProposal=16u, lightingRead=32u, rendererDiagnostics=64u, echoDiagnostics=128u
 };
 struct CapabilitiesV1 {
     std::uint32_t protocol=kProtocolV1;
@@ -53,16 +56,60 @@ struct SceneDiagnosticsV1 {
     bool sunEnabled=false;
     // Renderer/GPU/audio timing data is not part of this first capability.
 };
+// Detached metrics from a host-published completed frame. Optional values
+// are deliberately absent when their native source has not reported a sample.
+struct RendererPassTimingV1 {std::uint32_t scope=0;std::uint64_t submissionSerial=0,durationNanoseconds=0;};
+struct RendererMetricsV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0,frameSerial=0,submissionSerial=0;
+    std::uint32_t directDrawCalls=0,instancedDrawCalls=0,indirectDrawCalls=0,horizonLitDrawCalls=0;
+    // Exact public RHI enum values and runtime feature mask, not raw handles.
+    std::uint32_t backendApi=0,backendTier=0;
+    std::uint64_t runtimeFeatures=0;
+    std::uint64_t offlineShaderHits=0,onlineShaderCompileCalls=0,offlineShadersVerified=0;
+    std::uint64_t blackMeshStreamingFailures=0;
+    std::uint64_t lodSourceTriangles=0,lodSelectedTriangles=0,streamingGpuResidentBytes=0;
+    std::uint64_t transientTextureBytes=0;
+    std::optional<std::uint64_t> cpuRenderNanoseconds,gpuFrameNanoseconds,gpuTimestampSerial;
+    bool frameGraphEnabled=false,streamingEnabled=false;
+    std::uint32_t passCount=0;
+    std::array<RendererPassTimingV1,32> passes{};
+    // No total system/driver VRAM or error string is inferred from logical bytes.
+};
+struct EchoMetricsV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0;
+    std::uint32_t sampleRate=0,capacity=0,activeVoices=0;
+};
 struct TransformRequestV1 {
     std::uint64_t sceneIdentity=0,sceneRevision=0;
     EntityHandle target{};
     math::Mat4 world{};
+};
+enum class MutationKindV1 : std::uint8_t {transform,createPrimitive,setSun};
+enum class PrimitiveV1 : std::uint8_t {triangle,cube};
+struct CreatePrimitiveRequestV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0;
+    PrimitiveV1 primitive=PrimitiveV1::triangle;
+    math::Mat4 world{};
+    std::array<float,3> color{1.f,1.f,1.f};
+};
+struct SunRequestV1 {
+    std::uint64_t sceneIdentity=0,sceneRevision=0;
+    horizon::SunLightV1 sun{};
+};
+struct MutationResultV1 {
+    MutationKindV1 kind=MutationKindV1::transform;
+    EntityHandle entity{};
+    std::uint64_t sceneRevision=0;
 };
 struct ProposalTicketV1 {std::uint64_t session=0,id=0;};
 struct ProposalV1 {
     std::uint64_t session=0,id=0,sceneIdentity=0,sceneRevision=0;
     EntityHandle target{};
     math::Mat4 before{},after{};
+    MutationKindV1 kind=MutationKindV1::transform;
+    PrimitiveV1 primitive=PrimitiveV1::triangle;
+    std::array<float,3> color{1.f,1.f,1.f};
+    horizon::SunLightV1 sunBefore{},sunAfter{};
 };
 
 // Construct, open, query, propose, approve, dispatch and revoke on one host
@@ -79,21 +126,34 @@ public:
     ErrorV1 ReadScene(const RequestV1&,const Scene&,SceneCursorV1,
                       std::uint32_t limit,ScenePageV1&) noexcept;
     ErrorV1 ReadDiagnostics(const RequestV1&,const Scene&,SceneDiagnosticsV1&) noexcept;
+    ErrorV1 ReadLighting(const RequestV1&,const Scene&,horizon::SceneLightingV1&) noexcept;
+    ErrorV1 ReadRendererDiagnostics(const RequestV1&,const Scene&,RendererMetricsV1&) noexcept;
+    ErrorV1 ReadEchoDiagnostics(const RequestV1&,const Scene&,EchoMetricsV1&) noexcept;
+    // Host only: capture after a successful render of this Scene/revision;
+    // publish Echo only on the mixer owner thread between audio renders.
+    ErrorV1 PublishRendererDiagnostics(const Scene&,const RendererDiagnostics&) noexcept;
+    ErrorV1 PublishEchoDiagnostics(const Scene&,const echo::MixerV1&) noexcept;
     ErrorV1 ProposeTransform(const RequestV1&,const Scene&,const TransformRequestV1&,ProposalTicketV1&) noexcept;
+    ErrorV1 ProposeCreatePrimitive(const RequestV1&,const Scene&,const CreatePrimitiveRequestV1&,ProposalTicketV1&) noexcept;
+    ErrorV1 ProposeSun(const RequestV1&,const Scene&,const SunRequestV1&,ProposalTicketV1&) noexcept;
     // Host-only calls: a provider may propose but must not be given these
     // methods by an adapter. Approval binds to the exact immutable proposal.
     ErrorV1 InspectProposal(const Scene&,ProposalTicketV1,ProposalV1&) noexcept;
     ErrorV1 Approve(const Scene&,const ProposalV1&) noexcept;
     ErrorV1 Dispatch(Scene&,std::uint64_t session,std::uint64_t proposalId) noexcept;
+    ErrorV1 Dispatch(Scene&,std::uint64_t session,std::uint64_t proposalId,MutationResultV1&) noexcept;
 private:
     struct Pending {ProposalV1 proposal{}; bool used=false,approved=false;};
     const std::thread::id owner_=std::this_thread::get_id();
     std::uint64_t session_=0,sceneIdentity_=0,lastSequence_=0;
     GrantsV1 grants_{};
     std::array<Pending,kMaxPendingV1> pending_{};
+    std::optional<RendererMetricsV1> rendererMetrics_;
+    std::optional<EchoMetricsV1> echoMetrics_;
     bool OnOwner() const noexcept;
     ErrorV1 CheckOwnerScene(const Scene&) const noexcept;
     ErrorV1 Admit(const RequestV1&,const Scene&,bool mutation) noexcept;
     Pending* Find(std::uint64_t session,std::uint64_t id) noexcept;
+    ErrorV1 Enqueue(const ProposalV1&,ProposalTicketV1&) noexcept;
 };
 } // namespace black::intelligence

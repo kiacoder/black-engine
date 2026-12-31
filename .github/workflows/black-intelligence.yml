@@ -45,3 +45,29 @@ jobs:
           $snapshot = if ($IsWindows) { 'build/Release/black_intelligence_snapshot.exe' } else { 'build/black_intelligence_snapshot' }
           python tests/black_intelligence_mcp_tests.py $snapshot
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  native-warp:
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: KhronosGroup/Vulkan-Headers
+          ref: 2cd90f9d20df57eac214c148f3aed885372ddcfe
+          path: .ci-deps/vulkan-headers
+          persist-credentials: false
+      - name: Build and verify real renderer metrics on software WARP
+        shell: pwsh
+        run: |
+          cmake -S . -B build-native -G "Visual Studio 18 2026" -A x64 -DBLACK_ENGINE_INTELLIGENCE=ON "-DBLACK_ENGINE_VULKAN_HEADERS=$pwd/.ci-deps/vulkan-headers/include" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build build-native --config Release --parallel 2 --target black_intelligence_renderer_warp_tests
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python tools/run_ctest_gate.py --build-dir build-native --config Release --names black_intelligence_renderer_warp --receipt "$env:RUNNER_TEMP/intelligence-warp.xml"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          [xml]$receipt = Get-Content -Raw "$env:RUNNER_TEMP/intelligence-warp.xml"
+          $proof=[string]$receipt.testsuite.testcase.'system-out'
+          if (!$proof.Contains("verified software=yes") -or !$proof.Contains("PASS: actual Renderer diagnostics")) { throw "Missing WARP evidence" }
