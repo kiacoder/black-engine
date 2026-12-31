@@ -360,6 +360,11 @@ struct RendererDiagnostics {
     std::uint32_t nativeBlackMeshCertifiedMixedEntitiesV1=0;
     std::uint32_t nativeBlackMeshCertifiedMixedCoarseNodesV1=0;
     std::uint32_t nativeBlackMeshCertifiedMixedBaseClustersV1=0;
+    // Actual resident draws whose current complete plan came from GPU output.
+    std::uint32_t nativeBlackMeshGpuCertifiedMixedEntitiesV1=0;
+    // Logical active+retired query reservations, not physical VRAM usage.
+    std::uint32_t nativeBlackMeshGpuFrontierQueriesV1=0;
+    std::uint64_t nativeBlackMeshGpuFrontierReservedBytesV1=0;
 };
 
 // Owns all GPU state (D3D12 device, swap chain, command queue, fences,
@@ -476,6 +481,9 @@ struct RendererOptionsV1 {
     // Opt-in CPU mixed frontier, coarsens only nodes with exact authored
     // boundary certificates. Holds admitted pages, keeps ordinary fallback.
     bool nativeBlackMeshCertifiedMixedRasterV1=false;
+    // Opt-in asynchronous GPU membership selection with current CPU-projected
+    // error keys. Exact current owner/scene snapshot or CPU fallback.
+    bool nativeBlackMeshGpuCertifiedMixedRasterV1=false;
 };
 // World-space skin palettes; each bound Scene entity retains immutable
 // topology, UV/material ownership and its own GPU deformation buffers.

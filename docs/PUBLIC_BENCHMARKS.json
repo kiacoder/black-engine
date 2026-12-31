@@ -266,6 +266,12 @@
       "scope": "Canonical offline shader; verified software WARP and RTX 4060 native Vulkan/D3D12, Jan 1 Tehran"
     },
     {
+      "label": "GPU-selected resident PBR color parity",
+      "value": "9,216 exact HDR pixels per oracle",
+      "detail": "Actual opt-in resident GPU membership selection with CPU-projected errors: 186 mixed, 208 intermediate, 256 refined triangles; stale view CPU fallback, restore, replacement, clear and bounded query reservations. No FPS or memory claim.",
+      "scope": "Verified software WARP, Jan 1 Tehran; physical native renderer repeat deferred"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

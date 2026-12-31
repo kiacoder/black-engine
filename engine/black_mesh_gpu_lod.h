@@ -154,14 +154,17 @@ bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
 // One thread per atlas cluster can inspect its owner and ancestors (<=64).
 struct CertifiedPbrGpuNodeV1 {
     std::uint32_t parent=UINT32_MAX,flags=0,errorLow=0,errorHigh=0;
+    bool operator==(const CertifiedPbrGpuNodeV1&)const noexcept=default;
 };
 struct CertifiedPbrGpuClusterV1 {
     std::uint32_t owner=UINT32_MAX,coarse=0;
+    bool operator==(const CertifiedPbrGpuClusterV1&)const noexcept=default;
 };
 struct CertifiedPbrGpuSelectionInputV1 {
     std::vector<CertifiedPbrGpuNodeV1> nodes;
     std::vector<CertifiedPbrGpuClusterV1> clusters;
     std::uint32_t refineLow=0,refineHigh=0,coarsenLow=0,coarsenHigh=0;
+    bool operator==(const CertifiedPbrGpuSelectionInputV1&)const noexcept=default;
 };
 static_assert(sizeof(CertifiedPbrGpuNodeV1)==16);
 static_assert(sizeof(CertifiedPbrGpuClusterV1)==8);

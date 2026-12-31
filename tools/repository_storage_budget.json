@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "e46d519a3721dbeb95dcd486112bcd923e76b33e",
-      "bytes": 871514,
-      "reason": "Reviewed opt-in certified CPU mixed selection, bounded exact boundary proofs, transactional indirect replacement and exact WARP mixed/base/intermediate HDR oracles. Existing fallback and storage caps unchanged."
+      "oid": "0bbc7cb8daec33fc96cf3b3cbf400a1a85b24c97",
+      "bytes": 884771,
+      "reason": "Reviewed opt-in asynchronous certified GPU membership, exact current snapshot and CPU fallback, completion-fenced bounded active/retired queries and exact WARP resident raster. Existing fallback and storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

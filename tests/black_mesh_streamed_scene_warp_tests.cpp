@@ -760,7 +760,7 @@ int VerifyCertifiedGpuKeyPlan(bool software,rhi::Api api,const GpuLodHierarchy& 
     return 0;
 }
 
-int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=false){
+int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=false,bool gpuMixed=false){
     // One connected static surface with varying camera distance and
     // continuous authored position/color/normal/tangent/UV boundaries.
     MeshData source;
@@ -864,6 +864,7 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
     opts.nativeBlackMeshStreamedBaseRasterV1=true;
     opts.nativeBlackMeshAdaptiveRootRasterV1=true;
     opts.nativeBlackMeshCertifiedMixedRasterV1=true;
+    opts.nativeBlackMeshGpuCertifiedMixedRasterV1=gpuMixed;
     opts.nativeBlackMeshAdaptiveRootCoarsenPixelsV1=coarsen;
     opts.nativeBlackMeshAdaptiveRootRefinePixelsV1=refine;
     HiddenWindow window{CreateWindowW(L"STATIC",L"Black-Mesh native certified mixed PBR",
@@ -928,7 +929,9 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
                 if(front.coarseNodes&&front.baseClusters&&
                    (d.nativeBlackMeshCertifiedMixedEntitiesV1!=1||d.nativeBlackMeshCertifiedMixedCoarseNodesV1!=front.coarseNodes||
                     d.nativeBlackMeshCertifiedMixedBaseClustersV1!=front.baseClusters))return false;
-                return true;
+                if(gpuMixed&&(d.nativeBlackMeshGpuFrontierQueriesV1>8||
+                    d.nativeBlackMeshGpuFrontierReservedBytesV1>8u*1024u*1024u))return false;
+                if(!gpuMixed||d.nativeBlackMeshGpuCertifiedMixedEntitiesV1==1)return true;
             }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
@@ -936,7 +939,12 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
     };
     if(!waitFor(expected,mixedReference))return fail("certified mixed resident HDR oracle");
     RendererLodView middleAux{view,projection,middleViewport};
-    if(!renderer.SetAdditionalLodViews(&middleAux,1)||!waitFor(middleExpected,middleReference))
+    if(!renderer.SetAdditionalLodViews(&middleAux,1))return fail("mixed intermediate view");
+    if(gpuMixed){
+        if(!capture(scene,actual)||renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1||
+           (actual!=baseReference&&actual!=middleReference))return fail("stale GPU result not rejected on changed view");
+    }
+    if(!waitFor(middleExpected,middleReference))
         return fail("certified mixed changed immutable indirect buffer HDR oracle");
     renderer.ClearAdditionalLodViews();
     if(!waitFor(expected,mixedReference))return fail("certified mixed restores earlier mixed buffer");
@@ -945,9 +953,23 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
         return fail("certified mixed auxiliary refinement HDR oracle");
     renderer.ClearAdditionalLodViews();
     if(!waitFor(expected,mixedReference))return fail("certified mixed repeated resident HDR oracle");
+    if(gpuMixed){
+        // Submit without the test's forced HDR readback before replacing the
+        // owner; old in-flight query handles/reservation must remain retired.
+        renderer.SetVerificationReadbackEnabled(false);
+        if(!renderer.Render(scene))return fail("GPU query submit without verification readback");
+        renderer.SetVerificationReadbackEnabled(true);
+        if(!renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget))
+            return fail("GPU certified replacement registration");
+        if(!capture(scene,actual)||renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1||
+           (actual!=baseReference&&actual!=mixedReference))return fail("old GPU result crossed replacement ownership");
+        if(!waitFor(expected,mixedReference))return fail("replacement GPU frontier recovery");
+    }
     renderer.ClearBlackMeshStreamingSource(owner);
-    if(!capture(scene,actual)||actual!=baseReference||renderer.Diagnostics().blackMeshStreamingDrawEntities)
+    if(!capture(scene,actual)||actual!=baseReference||renderer.Diagnostics().blackMeshStreamingDrawEntities||
+       renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1)
         return fail("certified mixed clear full-source fallback");
+    if(gpuMixed)std::cout<<"PASS native GPU certified mixed resident selection: actual GPU draw, changed-view CPU fallback, restore/refine/replacement/clear exact; bounded query reservations\n";
     std::cout<<"PASS native certified mixed PBR "<<(software?"verified WARP":"verified NVIDIA")
              <<" backend="<<backend<<" base="<<source.indices.size()/3u<<" mixed="<<expected.selectedTriangles
              <<" intermediate="<<middleExpected.selectedTriangles<<" auxiliary="<<auxExpected.selectedTriangles<<" triangles, coarse nodes="<<expected.coarseNodes
@@ -961,6 +983,8 @@ int main(int argc,char** argv){
     const std::string_view mode=argc==2?argv[1]:"";
     if(mode=="--gpu-key-warp"||mode=="--gpu-key-d3d12"||mode=="--gpu-key-vulkan")
         return VerifyNativeCertifiedMixedPbr(mode=="--gpu-key-warp",mode=="--gpu-key-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,true);
+    if(mode=="--gpu-mixed-pbr-warp"||mode=="--gpu-mixed-pbr-d3d12"||mode=="--gpu-mixed-pbr-vulkan")
+        return VerifyNativeCertifiedMixedPbr(mode=="--gpu-mixed-pbr-warp",mode=="--gpu-mixed-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,false,true);
     if(mode=="--mixed-pbr-warp"||mode=="--mixed-pbr-d3d12"||mode=="--mixed-pbr-vulkan")
         return VerifyNativeCertifiedMixedPbr(mode=="--mixed-pbr-warp",mode=="--mixed-pbr-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D);
     if(mode=="--adaptive-pbr-warp"||mode=="--adaptive-pbr-d3d12"||mode=="--adaptive-pbr-vulkan")

@@ -1365,7 +1365,7 @@
       "id": "BE-046",
       "area": "GPU",
       "severity": "medium",
-      "title": "Native PBR certified CPU mixed-frontier preview; GPU-selected LOD remains open",
+      "title": "Native PBR certified GPU membership preview; full GPU-driven LOD remains open",
       "status": "open",
       "kind": "enhancement"
     },
