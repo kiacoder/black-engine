@@ -1,5 +1,6 @@
 #include "black_mesh_page_residency.h"
 #include "black_mesh_lod_runtime.h"
+#include "black_mesh_triangle_coverage.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -66,6 +67,55 @@ std::shared_ptr<black::MeshData> MakeGrid(
     return mesh;
 }
 
+void CheckExactTriangleCoverage() {
+    using black::mesh::detail::ExactTriangleCoverage;
+    Check(ExactTriangleCoverage::WordCount(UINT32_MAX)==67108864u,
+          "maximum ID-domain word count rounds without overflow");
+    for (const auto prefix : {1u,63u,64u,65u,127u,128u,129u}) {
+        ExactTriangleCoverage coverage(prefix+3u);
+        bool exact=true;
+        for (std::uint32_t id=0;id<prefix;++id)
+            exact=coverage.Visit(id)&&exact;
+        exact=!coverage.Complete()&&!coverage.Visit(prefix-1u)&&exact;
+        exact=coverage.Visit(prefix+2u)&&!coverage.Complete()&&exact;
+        exact=!coverage.Visit(0u)&&!coverage.Visit(prefix-1u)&&exact;
+        exact=coverage.Visit(prefix)&&!coverage.Complete()&&exact;
+        exact=coverage.Visit(prefix+1u)&&coverage.Complete()&&exact;
+        Check(exact,"linear prefix materializes exactly across word boundaries");
+    }
+    ExactTriangleCoverage sorted(129u);
+    bool ordered=true;
+    for (std::uint32_t id=0;id<129u;++id)
+        ordered=sorted.Visit(id)&&ordered;
+    Check(ordered&&sorted.Complete()&&!sorted.Visit(128u),
+          "all-linear coverage completes without materializing the prefix");
+    constexpr std::uint32_t counts[]{0u,1u,7u,8u,63u,64u,65u,127u,128u,129u,1000003u};
+    for (const auto count : counts) {
+        ExactTriangleCoverage coverage(count);
+        std::vector<std::uint8_t> oracle(count,0u);
+        bool exact=coverage.StorageBytes()==
+            (std::size_t(count)/64u+(count%64u!=0u?1u:0u))*8u;
+        auto compare=[&](std::uint32_t id) {
+            const bool expected=id<count&&oracle[id]==0u;
+            if(expected) oracle[id]=1u;
+            exact=coverage.Visit(id)==expected&&exact;
+        };
+        compare(count);
+        compare(UINT32_MAX);
+        // Reverse order crosses word boundaries; visit every second ID twice,
+        // then fill the remaining IDs. Completion must depend on unique visits.
+        for (std::uint32_t i=count;i>0;--i) {
+            const auto id=i-1u;
+            if(id%2u==0u) { compare(id); compare(id); }
+        }
+        exact=(coverage.Complete()==(count<=1u))&&exact;
+        for (std::uint32_t i=count;i>0;--i) compare(i-1u);
+        exact=coverage.Complete()&&exact;
+        compare(count);
+        Check(exact&&coverage.Complete(),
+              "packed coverage matches byte oracle across boundary, duplicate and missing cases");
+    }
+}
 bool SameLayout(const black::mesh::BlackMeshPageLayout& a,
                 const black::mesh::BlackMeshPageLayout& b) {
     if (a.pageClusterIds != b.pageClusterIds ||
@@ -213,6 +263,7 @@ void CheckResidencyModel(const black::mesh::BlackMeshPageLayout& layout) {
 
 int main() {
     using namespace black::mesh;
+    CheckExactTriangleCoverage();
 
     auto source = MakeGrid(32,16);
     BlackMeshLodRuntime runtime;

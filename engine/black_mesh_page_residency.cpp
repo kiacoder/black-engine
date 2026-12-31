@@ -1,4 +1,5 @@
 #include "black_mesh_page_residency.h"
+#include "black_mesh_triangle_coverage.h"
 
 #include <algorithm>
 #include <limits>
@@ -124,8 +125,7 @@ BlackMeshPageLayoutResult BuildBlackMeshPinnedFallbackClusterSet(
         std::vector<std::uint32_t> candidate;
         std::vector<std::uint8_t> clusterSeen(
             hierarchy.geometry.clusters.size(), 0u);
-        std::vector<std::uint8_t> triangleSeen(
-            hierarchy.sourceTriangleCount, 0u);
+        detail::ExactTriangleCoverage triangleSeen(hierarchy.sourceTriangleCount);
 
         for (const auto root : hierarchy.rootNodes) {
             if (root >= hierarchy.nodes.size()) {
@@ -165,19 +165,15 @@ BlackMeshPageLayoutResult BuildBlackMeshPinnedFallbackClusterSet(
                     const auto triangle =
                         hierarchy.clusterSourceTriangleIds[
                             static_cast<std::size_t>(i)];
-                    if (triangle >= hierarchy.sourceTriangleCount ||
-                        triangleSeen[triangle] != 0u) {
+                    if (!triangleSeen.Visit(triangle)) {
                         result.error = BlackMeshPageLayoutError::invalidHierarchy;
                         return result;
                     }
-                    triangleSeen[triangle] = 1u;
                 }
             }
         }
 
-        if (candidate.empty() ||
-            std::find(triangleSeen.begin(), triangleSeen.end(), 0u) !=
-                triangleSeen.end()) {
+        if (candidate.empty() || !triangleSeen.Complete()) {
             result.error = BlackMeshPageLayoutError::invalidHierarchy;
             return result;
         }

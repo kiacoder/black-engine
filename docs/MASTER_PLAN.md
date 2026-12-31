@@ -22,7 +22,7 @@ Current user direction: build Project Horizon and rendering technology together,
 
 **Status date:** 2026-11-17
 **Scope:** product direction, system boundaries, engineering doctrine, and phase gates.
-**Not this document:** a current task ledger or a session handoff. Use CURRENT_STATUS.md for implementation truth, BACKEND_OPEN_TASKS.md for active work, and NEXT.md for the next continuation point.
+**Not this document:** a current task ledger or a session handoff. Use [CURRENT_STATUS](CURRENT_STATUS.md) for implementation truth, [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) for active development tasks, [Bug Towers](PUBLIC_ISSUES.md) for audit findings, and [NEXT](NEXT.md) for the next continuation point. [BACKEND_OPEN_TASKS](BACKEND_OPEN_TASKS.md) preserves detailed Black-Mesh scope and dated evidence.
 
 ## 1. Mission
 

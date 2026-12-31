@@ -1,4 +1,5 @@
 #include "black_mesh_gpu_lod.h"
+#include "black_mesh_triangle_coverage.h"
 
 #include <algorithm>
 #include <cmath>
@@ -500,8 +501,7 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,bool preserveExten
             hierarchy.clusterSourceTriangleIds.size() ||
         !ValidClusteredMesh(hierarchy.geometry,preserveExtended)) return false;
 
-    std::vector<std::uint8_t> baseAncestryCoverage(
-        hierarchy.sourceTriangleCount, 0u);
+    detail::ExactTriangleCoverage baseAncestryCoverage(hierarchy.sourceTriangleCount);
     for (std::size_t cluster = 0;
          cluster < hierarchy.geometry.clusters.size(); ++cluster) {
         const auto first = hierarchy.clusterSourceTriangleOffsets[cluster];
@@ -514,19 +514,14 @@ bool ValidateGpuLodHierarchy(const GpuLodHierarchy& hierarchy,bool preserveExten
             const auto triangle =
                 hierarchy.clusterSourceTriangleIds[static_cast<std::size_t>(i)];
             if (triangle >= hierarchy.sourceTriangleCount) return false;
-            if (cluster < hierarchy.baseClusterCount) {
-                if (baseAncestryCoverage[triangle] != 0u) return false;
-                baseAncestryCoverage[triangle] = 1u;
-            }
+            if (cluster < hierarchy.baseClusterCount &&
+                !baseAncestryCoverage.Visit(triangle)) return false;
         }
         if (cluster < hierarchy.baseClusterCount &&
             last - first != hierarchy.geometry.clusters[cluster].triangleCount)
             return false;
     }
-    if (std::find(baseAncestryCoverage.begin(),
-                  baseAncestryCoverage.end(), 0u) !=
-        baseAncestryCoverage.end())
-        return false;
+    if (!baseAncestryCoverage.Complete()) return false;
 
     const auto contains = [](const ClusterBounds& outer, const ClusterBounds& inner) noexcept {
         constexpr double epsilon = 1.0e-4;

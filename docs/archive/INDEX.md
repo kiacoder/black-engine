@@ -10,7 +10,9 @@
 - ../README.md — documentation map and source-of-truth policy.
 - ../CURRENT_STATUS.md — one current implementation and verification snapshot.
 - ../MASTER_PLAN.md — current product constitution and strategic gates.
-- ../BACKEND_OPEN_TASKS.md — one active prioritized engineering queue.
+- [Black Forge](../BLACK_FORGE_TASK_ROADMAP.md) — unified development task roadmap.
+- [Bug Towers](../PUBLIC_ISSUES.md) — separate audit finding register.
+- [BACKEND_OPEN_TASKS](../BACKEND_OPEN_TASKS.md) — retained Black-Mesh detail and dated evidence.
 - ../NEXT.md — one continuation checkpoint.
 - ../../research/README.md — curated research index.
 - ../../research/BLACK_MESH_FINDINGS.md — consolidated Black-Mesh findings.

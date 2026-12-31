@@ -170,6 +170,12 @@
       "scope": "Local GCC 15.2 CPU traversal benchmark, Dec 31"
     },
     {
+      "label": "Exact triangle coverage scratch",
+      "value": "87.5% smaller",
+      "detail": "1000003 to 125008 bytes; 8000003 to 1000008 bytes. Seven alternating CPU proof pairs, linear 3.47 to 4.23 ms and shuffled 11.73 to 6.79 ms at 8M IDs. Packed word storage only, not whole-process RAM or FPS.",
+      "scope": "Local GCC 15.2 CPU proof microbenchmark, Dec 31"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

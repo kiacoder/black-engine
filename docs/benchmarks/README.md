@@ -197,7 +197,7 @@ rows (do not hand-author them):
 1. Build the benchmark: `cmake --build build --config Release`.
 2. Run a mode, e.g. `BLACK_ENGINE_BACKEND=d3d12 tools/benchmark/run_bench.ps1 -Workload transformMutation -Instances 20000 -Opt 4.8-fastpath`.
 3. Append the emitted `{"type":"bench", ...}` line to `2026-11-14.jsonl` (or a dated file).
-4. Update `BACKEND_OPEN_TASKS.md` §4 to reference the appended row.
+4. Link the dated raw row from the current [Black Forge task roadmap](../BLACK_FORGE_TASK_ROADMAP.md) and, when suitable for public reporting, the [benchmark register](../PUBLIC_BENCHMARKS.md). The older `BACKEND_OPEN_TASKS.md` §4 retains its dated measurements.
 
 This keeps the "verified, not promised" rule intact: numbers come from the harness,
 not from prose.

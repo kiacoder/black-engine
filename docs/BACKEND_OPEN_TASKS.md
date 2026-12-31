@@ -2,9 +2,9 @@
 
 **Roadmap consolidation (2026-12-30):** [Black Forge](BLACK_FORGE_TASK_ROADMAP.md) is the unified development task inventory. This document retains detailed scope, original IDs and dated evidence; reconcile task status in the Forge. [Bug Towers](PUBLIC_ISSUES.md) remains separate.
 
-## Current audit boundary (2026-12-25)
+## Dated audit boundary (2026-12-25)
 
-This remains the separate subsystem backlog. For whole-engine prioritization use [NEXT](NEXT.md) and the [24–25 December retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md): 35 GPU and 44 Core records remain active, with historical BE-001 pending. Retained old task lists and approvals below are snapshots, not current instructions or evidence of release readiness.
+This was the separate subsystem backlog. At the 25 December checkpoint, 35 GPU and 44 Core records remained active, with historical BE-001 pending; these are not live counts. For current task priority use [Black Forge](BLACK_FORGE_TASK_ROADMAP.md), [Bug Towers](PUBLIC_ISSUES.md) and [NEXT](NEXT.md); the [24–25 December retrospective](BLACK_ENGINE_AUDIT_RETROSPECTIVE_2026-12-25.md) records that checkpoint. Retained old task lists and approvals below are snapshots, not current instructions or evidence of release readiness.
 
 ## Public preview status (2026-12-08)
 
