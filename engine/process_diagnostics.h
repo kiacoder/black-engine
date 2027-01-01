@@ -56,6 +56,6 @@ struct ProcessDiagnostics {
 // Memory" counter sets filtered to the calling process id. Utilization
 // reflects the interval since the previous call; call about once per second.
 // Concurrent callers are serialized; utilization is the shared sampling interval.
-ProcessDiagnostics QueryProcessDiagnostics();
+ProcessDiagnostics QueryProcessDiagnostics(const wchar_t* adapterName = nullptr);
 
 } // namespace black

@@ -123,6 +123,7 @@ static constexpr VkStructureType kVkStructureTypeWin32SurfaceCreateInfoKHR =
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cstring>
 #include <cstdio>
 #include <cwchar>
@@ -1453,11 +1454,25 @@ public:
         if (!width || !height) return true;
         if (encoderOpen_ || encoderReadyForSubmit_ || swapImageAcquired_ || acquireWaitPending_ || skipFrame_)
             return FailText("ResizeSwapChain: finish or abort the current frame first");
+        const std::uint32_t oldWidth = width_;
+        const std::uint32_t oldHeight = height_;
         if (!DestroySwapChainObjects()) return false;
-        width_ = width;
-        height_ = height;
-        if (!CreateSwapChainObjects(width_, height_)) return false;
-        return true;
+        if (CreateSwapChainObjects(width, height)) {
+            width_ = width;
+            height_ = height;
+            return true;
+        }
+        const std::string resizeError = lastError_;
+        if (CreateSwapChainObjects(oldWidth, oldHeight)) {
+            width_ = oldWidth;
+            height_ = oldHeight;
+            lastError_ = resizeError;
+            return false;
+        }
+        const std::string rollbackError = lastError_;
+        width_ = height_ = 0;
+        lastError_ = resizeError + " | restoring previous swap chain failed: " + rollbackError;
+        return false;
     }
 
     // --- 4.1 staging ring + arena helpers (open tasks §4.1) ------------------
@@ -5084,8 +5099,8 @@ public:
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
         if (!ValidCommandList(handle) || renderingActive_ || skipFrame_ ||
-            swapImageAcquired_ || acquireWaitPending_)
-            return FailText("BeginRenderPass: invalid list/pass or duplicate acquire");
+            swapImageAcquired_ || acquireWaitPending_ || !clearColor)
+            return FailText("BeginRenderPass: invalid list/pass, clear color, or duplicate acquire");
         if (target != swapChainHandle_ || !swapChainPopulated_)
             return FailText("BeginRenderPass: invalid swap chain");
         TextureEntry* depthEntry = textures_.Get(depth);
@@ -6626,9 +6641,12 @@ private:
         if (!gpuHint_.empty()) {
             std::vector<VkPhysicalDevice> filtered;
             if (gpuHint_.rfind("index:", 0) == 0) {
-                const int ordinal = std::atoi(gpuHint_.c_str() + 6);
-                if (ordinal >= 0 && static_cast<std::size_t>(ordinal) < devices.size())
-                    filtered.push_back(devices[static_cast<std::size_t>(ordinal)]);
+                std::uint32_t ordinal = 0;
+                const char* begin = gpuHint_.data() + 6;
+                const char* end = gpuHint_.data() + gpuHint_.size();
+                const auto parsed = std::from_chars(begin, end, ordinal);
+                if (parsed.ec == std::errc{} && parsed.ptr == end && ordinal < devices.size())
+                    filtered.push_back(devices[ordinal]);
             } else {
                 const bool wantIntel = gpuHint_ == "intel" || gpuHint_ == "igpu";
                 const bool wantIntegrated = gpuHint_ == "igpu";

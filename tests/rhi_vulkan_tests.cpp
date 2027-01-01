@@ -174,6 +174,16 @@ int main(int argc, char** argv) {
         UnregisterClassW(wc.lpszClassName, wc.hInstance);
         return (legacyMode || shard != "all") ? (failures ? EXIT_FAILURE : 77) : EXIT_SUCCESS;
     }
+    for (const char* invalidHint : {"index:", "index:0tail", "index:-1",
+                                    "index:4294967296", "index:999999"}) {
+        DeviceDesc invalidIndexDesc = desc;
+        invalidIndexDesc.gpuHint = invalidHint;
+        std::string invalidIndexError;
+        auto invalidIndexDevice = CreateDevice(Api::Vulkan, invalidIndexDesc, invalidIndexError);
+        check(!invalidIndexDevice &&
+              invalidIndexError.find("no Vulkan device matches gpuHint") != std::string::npos,
+              "invalid Vulkan adapter index hint rejected");
+    }
     std::cout << "adapter: " << device->AdapterName() << "\n" << std::flush;
     check(device->Api() == Api::Vulkan, "device reports its family");
     check(device->SupportsBufferUpdates(), "Vulkan supports mapped HostVisible updates");
@@ -2286,6 +2296,8 @@ int main(int argc, char** argv) {
     // reuse over many frames, pixel readback, then rejection after Present.
     bool resizeOk = true;
     unsigned resizeFrames = 0;
+    std::uint32_t restoreWidth = 0;
+    std::uint32_t restoreHeight = 0;
     for (unsigned round = 0; round < 3 && resizeOk; ++round) {
         const int windowW = round % 2 ? 640 : 720;
         const int windowH = round % 2 ? 480 : 540;
@@ -2296,6 +2308,8 @@ int main(int argc, char** argv) {
         const auto rw = static_cast<std::uint32_t>(resized.right);
         const auto rh = static_cast<std::uint32_t>(resized.bottom);
         if (!rw || !rh || !device->ResizeSwapChain(rw, rh)) { resizeOk = false; break; }
+        restoreWidth = rw;
+        restoreHeight = rh;
         auto resizedDepthDesc = depthDesc;
         resizedDepthDesc.width = rw;
         resizedDepthDesc.height = rh;
@@ -2332,6 +2346,36 @@ int main(int argc, char** argv) {
     }
     std::cout << "WSI resize/present frames: " << resizeFrames << "/27\n";
     check(resizeOk && resizeFrames == 27, "Vulkan resize, semaphore reuse and readback lifecycle");
+    if (resizeOk) {
+        const auto nullColorCommand = device->BeginCommandList();
+        const bool nullColorRejected = nullColorCommand &&
+            !device->BeginRenderPass(nullColorCommand, swapChain, depth, nullptr);
+        check(nullColorRejected, "Vulkan rejects null swapchain clear color");
+        if (nullColorCommand) device->AbortCommandList(nullColorCommand);
+        const bool rejected = !device->ResizeSwapChain(0x10000u, restoreHeight);
+        check(rejected, "Vulkan over-limit resize is rejected");
+        if (rejected) {
+            auto recoveryDepthDesc = depthDesc;
+            recoveryDepthDesc.width = restoreWidth;
+            recoveryDepthDesc.height = restoreHeight;
+            const auto recoveryDepth = device->CreateTexture(recoveryDepthDesc);
+            const auto command = device->BeginCommandList();
+            const float clear[4] = {0.1f, 0.2f, 0.3f, 1.0f};
+            const bool began = command && recoveryDepth &&
+                device->BeginRenderPass(command, swapChain, recoveryDepth, clear);
+            if (!began && command) device->AbortCommandList(command);
+            check(began, "Vulkan old surface begins after resize failure");
+            if (began) {
+                device->EndRenderPass(command);
+                device->EndCommandList(command);
+                const auto serial = device->Submit(command);
+                const bool presented = serial && device->WaitForValue(serial) &&
+                                       device->Present(swapChain);
+                check(presented, "Vulkan old surface presents after resize failure");
+            }
+            if (recoveryDepth) device->Destroy(recoveryDepth);
+        }
+    }
 
     }
 

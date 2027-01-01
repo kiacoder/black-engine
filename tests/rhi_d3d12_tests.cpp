@@ -53,6 +53,95 @@ float4 PSMain(PixelInput input) : SV_TARGET { return float4(input.color, 1.0); }
 )";
 } // namespace
 
+static int RunLongPipelineCachePathTest() {
+    wchar_t tempPath[MAX_PATH]{};
+    const DWORD tempLength = GetTempPathW(MAX_PATH, tempPath);
+    if (!tempLength || tempLength >= MAX_PATH) return EXIT_FAILURE;
+    std::wstring tempRoot = L"\\\\?\\" + std::wstring(tempPath);
+    if (!tempRoot.empty() && tempRoot.back() != L'\\') tempRoot.push_back(L'\\');
+    tempRoot += L"BlackEnginePsoPath-" + std::to_wstring(GetCurrentProcessId());
+    if (!CreateDirectoryW(tempRoot.c_str(), nullptr)) return EXIT_FAILURE;
+    std::wstring longLocalAppData = tempRoot + L"\\" + std::wstring(210, L'x');
+    if (!CreateDirectoryW(longLocalAppData.c_str(), nullptr)) {
+        std::wcerr << L"long cache directory creation failed: " << GetLastError() << L'\n';
+        return EXIT_FAILURE;
+    }
+
+    const DWORD oldLength = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+    std::wstring oldLocalAppData;
+    if (oldLength) {
+        oldLocalAppData.resize(oldLength);
+        const DWORD copied = GetEnvironmentVariableW(L"LOCALAPPDATA", oldLocalAppData.data(), oldLength);
+        if (!copied || copied >= oldLength) return EXIT_FAILURE;
+        oldLocalAppData.resize(copied);
+    }
+    if (!SetEnvironmentVariableW(L"LOCALAPPDATA", longLocalAppData.c_str())) return EXIT_FAILURE;
+
+    const auto createPipeline = [](std::unique_ptr<IDevice>& device, std::string& error) {
+        DeviceDesc desc{};
+        desc.gpuHint = "nvidia";
+        device = CreateDevice(Api::Direct3D, desc, error);
+        if (!device) return false;
+        const auto vertex = device->CreateShader(
+            ShaderStage::Vertex, kVertexShader, sizeof(kVertexShader) - 1, "VSMain", "vs_5_0");
+        const auto pixel = device->CreateShader(
+            ShaderStage::Pixel, kPixelShader, sizeof(kPixelShader) - 1, "PSMain", "ps_5_0");
+        PipelineDesc pipelineDesc{};
+        pipelineDesc.vertexShader = vertex;
+        pipelineDesc.pixelShader = pixel;
+        pipelineDesc.renderTargetCount = 1;
+        pipelineDesc.renderTargetFormats[0] = TextureFormat::RGBA8_Unorm;
+        pipelineDesc.depthFormat = TextureFormat::Depth32_Float;
+        const auto pipeline = device->CreatePipeline(pipelineDesc);
+        const bool ok = vertex && pixel && pipeline;
+        if (pipeline) device->Destroy(pipeline);
+        if (vertex) device->Destroy(vertex);
+        if (pixel) device->Destroy(pixel);
+        return ok;
+    };
+
+    std::string error;
+    std::unique_ptr<IDevice> first;
+    const bool firstCreated = createPipeline(first, error);
+    first.reset();
+    const std::wstring cacheDirectory = longLocalAppData + L"\\BlackEngine\\pso_cache";
+    WIN32_FIND_DATAW findData{};
+    HANDLE cacheFiles = FindFirstFileW((cacheDirectory + L"\\*.bin").c_str(), &findData);
+    const bool cacheSaved = cacheFiles != INVALID_HANDLE_VALUE;
+    if (cacheSaved) FindClose(cacheFiles);
+
+    std::unique_ptr<IDevice> second;
+    const bool secondCreated = createPipeline(second, error);
+    const bool cacheLoaded = second && second->ShaderStartupStats().graphicsLibraryHits != 0;
+    second.reset();
+    SetEnvironmentVariableW(L"LOCALAPPDATA", oldLength ? oldLocalAppData.c_str() : nullptr);
+    const auto deleteCacheFiles = [](const std::wstring& directory) {
+        WIN32_FIND_DATAW entry{};
+        HANDLE files = FindFirstFileW((directory + L"\\*.bin").c_str(), &entry);
+        if (files == INVALID_HANDLE_VALUE) return;
+        do { DeleteFileW((directory + L"\\" + entry.cFileName).c_str()); }
+        while (FindNextFileW(files, &entry));
+        FindClose(files);
+    };
+    if (cacheSaved) DeleteFileW((cacheDirectory + L"\\" + findData.cFileName).c_str());
+    RemoveDirectoryW(cacheDirectory.c_str());
+    RemoveDirectoryW((longLocalAppData + L"\\BlackEngine").c_str());
+    const std::wstring legacyTruncatedPath = longLocalAppData.substr(0, MAX_PATH - 1);
+    const std::wstring legacyCacheDirectory = legacyTruncatedPath + L"\\BlackEngine\\pso_cache";
+    deleteCacheFiles(legacyCacheDirectory);
+    RemoveDirectoryW(legacyCacheDirectory.c_str());
+    RemoveDirectoryW((legacyTruncatedPath + L"\\BlackEngine").c_str());
+    RemoveDirectoryW(legacyTruncatedPath.c_str());
+    RemoveDirectoryW(longLocalAppData.c_str());
+    RemoveDirectoryW(tempRoot.c_str());
+
+    const bool ok = firstCreated && cacheSaved && secondCreated && cacheLoaded;
+    std::cout << "long LOCALAPPDATA PSO cache: " << (ok ? "PASS" : "FAIL")
+              << " | saved=" << cacheSaved << " loaded=" << cacheLoaded << '\n';
+    if (!ok && !error.empty()) std::cerr << error << '\n';
+    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+
 static int RunD3D12Tests(HWND& hiddenWindow, std::string_view shard) {
     // Emit each checkpoint immediately so a late crash cannot hide the actual last phase.
     std::cout << std::unitbuf;
@@ -88,6 +177,17 @@ static int RunD3D12Tests(HWND& hiddenWindow, std::string_view shard) {
             return EXIT_FAILURE;
         }
         std::cout << "D3D12 RHI suite verified software WARP adapter\n";
+    }
+
+    for (const char* invalidHint : {"index:", "index:0tail", "index:-1",
+                                    "index:4294967296", "index:999999"}) {
+        DeviceDesc invalidIndexDesc = desc;
+        invalidIndexDesc.gpuHint = invalidHint;
+        std::string invalidIndexError;
+        auto invalidIndexDevice = CreateDevice(Api::Direct3D, invalidIndexDesc, invalidIndexError);
+        check(!invalidIndexDevice &&
+              invalidIndexError.find("No D3D12 adapter matches gpuHint") != std::string::npos,
+              "invalid D3D12 adapter index hint rejected");
     }
 
     check(device->Api() == Api::Direct3D, "device reports its family");
@@ -2178,6 +2278,65 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
         }
     }
 
+    HWND resizeWindow = rhi_test::CreateHiddenWindow(L"BlackEngineResizeRecoveryTest");
+    check(resizeWindow != nullptr, "resize recovery hidden window created");
+    if (resizeWindow) {
+        DeviceDesc resizeDesc = desc;
+        resizeDesc.nativeWindow = resizeWindow;
+        resizeDesc.surfaceWidth = surfaceW;
+        resizeDesc.surfaceHeight = surfaceH;
+        resizeDesc.vsync = false;
+        resizeDesc.gpuHint = "warp";
+        std::string resizeError;
+        auto resizeDevice = CreateDevice(Api::Direct3D, resizeDesc, resizeError);
+        check(resizeDevice && resizeDevice->IsVerifiedSoftwareAdapterV1(),
+              "resize recovery uses verified software WARP");
+        if (resizeDevice && resizeDevice->IsVerifiedSoftwareAdapterV1()) {
+            const auto resizeSwap = resizeDevice->CreateSwapChain(resizeDesc);
+            TextureDesc resizeDepthDesc = depthDesc;
+            const auto resizeDepth = resizeDevice->CreateTexture(resizeDepthDesc);
+            check(resizeSwap && resizeDepth, "resize recovery surface resources created");
+            if (resizeSwap && resizeDepth) {
+                const auto nullColorCommand = resizeDevice->BeginCommandList();
+                const bool nullColorRejected = nullColorCommand &&
+                    !resizeDevice->BeginRenderPass(nullColorCommand, resizeSwap, resizeDepth, nullptr);
+                check(nullColorRejected, "D3D12 rejects null swapchain clear color");
+                if (nullColorCommand) resizeDevice->AbortCommandList(nullColorCommand);
+                const bool rejected = !resizeDevice->ResizeSwapChain(0xFFFFFFFFu, 0xFFFFFFFFu);
+                check(rejected, "oversized resize is rejected");
+                if (rejected) {
+                    const auto command = resizeDevice->BeginCommandList();
+                    const bool began = command && resizeDevice->BeginRenderPass(
+                        command, resizeSwap, resizeDepth, rhi_test::ReferenceTriangle::clearColor);
+                    check(began, "old surface begins a render pass after resize failure");
+                    if (began) {
+                        resizeDevice->EndRenderPass(command);
+                        resizeDevice->EndCommandList(command);
+                        const auto fence = resizeDevice->Submit(command);
+                        if (!fence)
+                            std::cout << "resize recovery submit error: " << resizeDevice->LastError() << '\n';
+                        check(fence != 0, "old surface render submits after resize failure");
+                        const bool waited = fence != 0 && resizeDevice->WaitForValue(fence);
+                        if (!waited)
+                            std::cout << "resize recovery wait error: " << resizeDevice->LastError() << '\n';
+                        check(waited, "old surface render completes after resize failure");
+                        const bool presented = waited && resizeDevice->Present(resizeSwap);
+                        if (waited && !presented)
+                            std::cout << "resize recovery present error: " << resizeDevice->LastError() << '\n';
+                        check(presented, "old surface presents after resize failure");
+                    } else {
+                        std::cout << "resize recovery pass setup error: "
+                                  << resizeDevice->LastError() << '\n';
+                    }
+                }
+            }
+            if (resizeDepth) resizeDevice->Destroy(resizeDepth);
+        }
+        resizeDevice.reset();
+        DestroyWindow(resizeWindow);
+        UnregisterClassW(L"BlackEngineResizeRecoveryTest", GetModuleHandleW(nullptr));
+    }
+
     }
 
     std::cout << (failures ? "D3D12 backend tests FAILED\n" : "D3D12 backend tests passed\n");
@@ -2186,6 +2345,8 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
 
 int main(int argc, char** argv) {
     black::CrashDiagnosticsScope crashDiagnostics;
+    if (argc == 2 && std::strcmp(argv[1], "--long-pso-cache-path-only") == 0)
+        return RunLongPipelineCachePathTest();
     const bool warpOnly=argc==2&&std::strcmp(argv[1],"--warp-placed-buffers-only")==0;
     if(warpOnly||(argc==2&&std::strcmp(argv[1],"--placed-buffers-only")==0)){
         const char* configuredHint=std::getenv("BLACK_ENGINE_GPU");

@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -287,6 +288,16 @@ public:
 
     bool Initialize(const DeviceDesc& initDesc) {
         gpuHint_ = initDesc.gpuHint ? initDesc.gpuHint : "";
+        std::uint32_t requestedOrdinal = 0;
+        if (gpuHint_.rfind("index:", 0) == 0) {
+            const char* begin = gpuHint_.data() + 6;
+            const char* end = gpuHint_.data() + gpuHint_.size();
+            const auto parsed = std::from_chars(begin, end, requestedOrdinal);
+            if (parsed.ec != std::errc{} || parsed.ptr != end) {
+                const std::string hintError = "No D3D12 adapter matches gpuHint \"" + gpuHint_ + "\"";
+                return FailText(hintError.c_str());
+            }
+        }
         HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&factory_));
         if (FAILED(hr)) return Fail("CreateDXGIFactory2", hr);
 
@@ -343,8 +354,7 @@ public:
                     if (luid.LowPart == desc.AdapterLuid.LowPart &&
                         luid.HighPart == desc.AdapterLuid.HighPart) { seen = true; break; }
                 if (seen) { adapter_.Reset(); continue; }
-                const int ordinal = std::atoi(gpuHint_.c_str() + 6);
-                if (ordinal != static_cast<int>(usedLuids_.size())) { adapter_.Reset(); continue; }
+                if (requestedOrdinal != usedLuids_.size()) { adapter_.Reset(); continue; }
             }
             usedLuids_.push_back(desc.AdapterLuid);
             selectedDesc = desc;
@@ -624,27 +634,83 @@ public:
         if (!width || !height) return true;
         SwapChainEntry* entry = swapChains_.Get(swapChainHandle_);
         if (!entry) return FailText("ResizeSwapChain: no swap chain");
-        // A failed wait cannot authorize releasing swap-chain buffers or
-        // resetting frame fences. Leave the existing surface untouched.
         if (!WaitAll()) return false;
         for (auto& value : frameFenceValues_) value = 0;
+        const std::uint32_t oldWidth = width_;
+        const std::uint32_t oldHeight = height_;
         for (auto& target : entry->targets) target.Reset();
+
+        const auto acquireTargets = [entry](
+            std::array<ComPtr<ID3D12Resource>, kSwapChainBufferCount>& targets) {
+            for (UINT i = 0; i < kSwapChainBufferCount; ++i) {
+                const HRESULT result = entry->swapChain->GetBuffer(i, IID_PPV_ARGS(&targets[i]));
+                if (FAILED(result)) return result;
+            }
+            return S_OK;
+        };
+        const auto createRtvs = [this, entry](
+            const std::array<ComPtr<ID3D12Resource>, kSwapChainBufferCount>& targets) {
+            D3D12_CPU_DESCRIPTOR_HANDLE rtv = entry->rtvHeap->GetCPUDescriptorHandleForHeapStart();
+            for (UINT i = 0; i < kSwapChainBufferCount; ++i) {
+                device_->CreateRenderTargetView(targets[i].Get(), nullptr, rtv);
+                rtv.ptr += entry->rtvStride;
+            }
+        };
+
         HRESULT hr = entry->swapChain->ResizeBuffers(kSwapChainBufferCount, width, height,
                                                      DXGI_FORMAT_R8G8B8A8_UNORM, 0);
         if (FAILED(hr)) {
-            width_ = height_ = 0;
+            std::array<ComPtr<ID3D12Resource>, kSwapChainBufferCount> restoredTargets{};
+            HRESULT restoreResult = acquireTargets(restoredTargets);
+            if (FAILED(restoreResult)) {
+                for (auto& target : restoredTargets) target.Reset();
+                const HRESULT rollbackResult = entry->swapChain->ResizeBuffers(
+                    kSwapChainBufferCount, oldWidth, oldHeight,
+                    DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+                if (FAILED(rollbackResult)) {
+                    width_ = height_ = 0;
+                    return Fail("Rollback swap-chain buffers after ResizeBuffers", rollbackResult);
+                }
+                restoreResult = acquireTargets(restoredTargets);
+                if (FAILED(restoreResult)) {
+                    width_ = height_ = 0;
+                    return Fail("Restore swap-chain buffers after ResizeBuffers", restoreResult);
+                }
+            }
+            createRtvs(restoredTargets);
+            entry->targets = std::move(restoredTargets);
+            entry->frameIndex = entry->swapChain->GetCurrentBackBufferIndex();
             return Fail("ResizeBuffers", hr);
         }
+
+        std::array<ComPtr<ID3D12Resource>, kSwapChainBufferCount> resizedTargets{};
+        hr = acquireTargets(resizedTargets);
+        if (FAILED(hr)) {
+            for (auto& target : resizedTargets) target.Reset();
+            const HRESULT rollbackResult = entry->swapChain->ResizeBuffers(
+                kSwapChainBufferCount, oldWidth, oldHeight,
+                DXGI_FORMAT_R8G8B8A8_UNORM, 0);
+            if (FAILED(rollbackResult)) {
+                width_ = height_ = 0;
+                return Fail("Rollback swap-chain buffers after GetBuffer", rollbackResult);
+            }
+            std::array<ComPtr<ID3D12Resource>, kSwapChainBufferCount> restoredTargets{};
+            const HRESULT restoreResult = acquireTargets(restoredTargets);
+            if (FAILED(restoreResult)) {
+                width_ = height_ = 0;
+                return Fail("Restore swap-chain buffers after GetBuffer", restoreResult);
+            }
+            createRtvs(restoredTargets);
+            entry->targets = std::move(restoredTargets);
+            entry->frameIndex = entry->swapChain->GetCurrentBackBufferIndex();
+            return Fail("Get swap-chain buffer", hr);
+        }
+
+        createRtvs(resizedTargets);
+        entry->targets = std::move(resizedTargets);
+        entry->frameIndex = entry->swapChain->GetCurrentBackBufferIndex();
         width_ = width;
         height_ = height;
-        D3D12_CPU_DESCRIPTOR_HANDLE rtv = entry->rtvHeap->GetCPUDescriptorHandleForHeapStart();
-        for (UINT i = 0; i < kSwapChainBufferCount; ++i) {
-            if (FAILED(hr = entry->swapChain->GetBuffer(i, IID_PPV_ARGS(&entry->targets[i]))))
-                return Fail("Get swap-chain buffer", hr);
-            device_->CreateRenderTargetView(entry->targets[i].Get(), nullptr, rtv);
-            rtv.ptr += entry->rtvStride;
-        }
-        entry->frameIndex = entry->swapChain->GetCurrentBackBufferIndex();
         return true;
     }
 
@@ -2593,7 +2659,8 @@ public:
 
     bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target, TextureHandle depth,
                          const float clearColor[4]) override {
-        if (!ValidCommandList(handle)) return FailText("BeginRenderPass: invalid command list");
+        if (!ValidCommandList(handle) || !clearColor)
+            return FailText("BeginRenderPass: invalid command list or clear color");
         SwapChainEntry* swap = swapChains_.Get(target);
         const TextureEntry* depthEntry = textures_.Get(depth);
         if (!swap || !depthEntry || !depthEntry->depthStencil)
@@ -4151,9 +4218,14 @@ private:
     void LoadPipelineLibraryFromDisk() {
         ComPtr<ID3D12Device1> device1;
         if (FAILED(device_.As(&device1))) return;
-        wchar_t localAppData[MAX_PATH]{};
-        if (!GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH)) return;
-        std::wstring dir = std::wstring(localAppData) + L"\\BlackEngine";
+        const DWORD localAppDataLength = GetEnvironmentVariableW(L"LOCALAPPDATA", nullptr, 0);
+        if (!localAppDataLength) return;
+        std::wstring localAppData(localAppDataLength, L'\0');
+        const DWORD copied = GetEnvironmentVariableW(
+            L"LOCALAPPDATA", localAppData.data(), localAppDataLength);
+        if (!copied || copied >= localAppDataLength) return;
+        localAppData.resize(copied);
+        std::wstring dir = localAppData + L"\\BlackEngine";
         CreateDirectoryW(dir.c_str(), nullptr);
         dir += L"\\pso_cache";
         CreateDirectoryW(dir.c_str(), nullptr);

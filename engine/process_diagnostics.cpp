@@ -26,6 +26,16 @@ struct DxgiVramWatcher {
     HANDLE budgetEvent = nullptr;
     DWORD cookie = 0;
     bool initialized = false;
+    std::wstring requestedAdapter;
+
+    void Reset() {
+        if (adapter3 && cookie) adapter3->UnregisterVideoMemoryBudgetChangeNotification(cookie);
+        if (budgetEvent) CloseHandle(budgetEvent);
+        adapter3.Reset();
+        budgetEvent = nullptr;
+        cookie = 0;
+        initialized = false;
+    }
 
     ~DxgiVramWatcher() {
         if (adapter3 && cookie) {
@@ -44,8 +54,9 @@ struct DxgiVramWatcher {
         Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter1;
         for (UINT i = 0; factory->EnumAdapters1(i, &adapter1) != DXGI_ERROR_NOT_FOUND; ++i) {
             DXGI_ADAPTER_DESC1 desc{};
-            adapter1->GetDesc1(&desc);
-            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) {
+            if (FAILED(adapter1->GetDesc1(&desc))) { adapter1.Reset(); continue; }
+            if (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE ||
+                (!requestedAdapter.empty() && requestedAdapter != desc.Description)) {
                 adapter1.Reset();
                 continue;
             }
@@ -65,8 +76,15 @@ struct DxgiVramWatcher {
         }
     }
 
-    void Query(std::uint64_t& outBudget, std::uint64_t& outUsage, bool& outPressure) {
+    void Query(const wchar_t* adapterName, std::uint64_t& outBudget,
+               std::uint64_t& outUsage, bool& outPressure) {
+        const std::wstring requested = adapterName ? adapterName : L"";
+        if (requested != requestedAdapter) {
+            Reset();
+            requestedAdapter = requested;
+        }
         EnsureInit();
+        if (!adapter3) return;
         if (!adapter3) return;
         const bool eventSignaled = budgetEvent &&
                                    (WaitForSingleObject(budgetEvent, 0) == WAIT_OBJECT_0);
@@ -201,7 +219,7 @@ std::uint64_t SumFormattedLarge(const std::vector<PDH_HCOUNTER>& counters) {
 
 } // namespace
 
-ProcessDiagnostics QueryProcessDiagnostics() {
+ProcessDiagnostics QueryProcessDiagnostics(const wchar_t* adapterName) {
     ProcessDiagnostics result;
 
     // RAM: private commit and working set of this process only.
@@ -247,7 +265,7 @@ ProcessDiagnostics QueryProcessDiagnostics() {
     }
 
     static DxgiVramWatcher vramWatcher;
-    vramWatcher.Query(result.dxgiVramBudgetBytes, result.dxgiVramUsageBytes,
+    vramWatcher.Query(adapterName, result.dxgiVramBudgetBytes, result.dxgiVramUsageBytes,
                       result.vramPressureWarning);
     return result;
 }

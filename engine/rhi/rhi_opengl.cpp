@@ -187,16 +187,38 @@ public:
             return FailHandle("CreateBuffer: OpenGL dynamic updates are only enabled for vertex buffers");
         if (desc.sizeBytes > static_cast<std::uint64_t>((std::numeric_limits<GLsizeiptrT>::max)()))
             return FailHandle("CreateBuffer: size exceeds GLsizeiptr limit");
+        while (glGetError() != GL_NO_ERROR) {}
+        char failCreate[2]{};
+        if (GetEnvironmentVariableA("BLACK_ENGINE_TEST_GL_BUFFER_CREATE_FAIL_ONCE", failCreate, 2) == 1 &&
+            failCreate[0] == '1') {
+            SetEnvironmentVariableA("BLACK_ENGINE_TEST_GL_BUFFER_CREATE_FAIL_ONCE", nullptr);
+            return FailHandle("CreateBuffer: injected GL allocation failure");
+        }
         GLuint buffer = 0;
         glGenBuffers_(1, &buffer);
+        if (!buffer || glGetError() != GL_NO_ERROR) {
+            if (buffer) glDeleteBuffers_(1, &buffer);
+            return FailHandle("CreateBuffer: OpenGL buffer object creation failed");
+        }
         const GLenum target = (desc.usage & static_cast<std::uint16_t>(BufferUsage::Index))
                                   ? kGlElementArrayBuffer
                                   : kGlArrayBuffer;
         glBindBuffer_(target, buffer);
         glBufferData_(target, static_cast<GLsizeiptrT>(desc.sizeBytes), desc.initialData,
                       desc.persistentMap ? kGlDynamicDraw : kGlStaticDraw);
+        const GLenum storageError = glGetError();
         glBindBuffer_(target, 0);
-        return buffers_.Add(BufferEntry{buffer, target, desc.sizeBytes, desc.persistentMap});
+        const GLenum unbindError = glGetError();
+        if (storageError != GL_NO_ERROR || unbindError != GL_NO_ERROR) {
+            glDeleteBuffers_(1, &buffer);
+            return FailHandle("CreateBuffer: OpenGL buffer storage allocation failed");
+        }
+        try {
+            return buffers_.Add(BufferEntry{buffer, target, desc.sizeBytes, desc.persistentMap});
+        } catch (...) {
+            glDeleteBuffers_(1, &buffer);
+            return FailHandle("CreateBuffer: buffer tracking allocation failed");
+        }
     }
 
     bool UpdateBuffer(BufferHandle handle, std::uint64_t offsetBytes,

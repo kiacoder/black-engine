@@ -5,6 +5,8 @@
 #include <array>
 #include <windows.h>
 #include <pdh.h>
+#include <dxgi1_4.h>
+#include <wrl/client.h>
 #include <cwchar>
 
 int main() {
@@ -47,6 +49,35 @@ int main() {
     } else std::cout<<"note: GPU counter schema unavailable\n";
     // RAM accounting must always work; two calls give a usable snapshot.
     const auto first = black::QueryProcessDiagnostics();
+    Microsoft::WRL::ComPtr<IDXGIFactory4> dxgiFactory;
+    if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&dxgiFactory)))) {
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> firstHardware;
+        Microsoft::WRL::ComPtr<IDXGIAdapter1> laterHardware;
+        for (UINT index = 0; dxgiFactory->EnumAdapters1(index, &firstHardware) != DXGI_ERROR_NOT_FOUND; ++index) {
+            DXGI_ADAPTER_DESC1 adapterDesc{};
+            firstHardware->GetDesc1(&adapterDesc);
+            if (adapterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) { firstHardware.Reset(); continue; }
+            for (UINT later = index + 1; dxgiFactory->EnumAdapters1(later, &laterHardware) != DXGI_ERROR_NOT_FOUND; ++later) {
+                DXGI_ADAPTER_DESC1 laterDesc{};
+                laterHardware->GetDesc1(&laterDesc);
+                if (laterDesc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) { laterHardware.Reset(); continue; }
+                Microsoft::WRL::ComPtr<IDXGIAdapter3> expectedAdapter;
+                DXGI_QUERY_VIDEO_MEMORY_INFO expectedInfo{};
+                const bool haveExpected = SUCCEEDED(laterHardware.As(&expectedAdapter)) &&
+                    SUCCEEDED(expectedAdapter->QueryVideoMemoryInfo(
+                        0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &expectedInfo));
+                const auto selected = black::QueryProcessDiagnostics(laterDesc.Description);
+                check(haveExpected && selected.dxgiVramBudgetBytes == expectedInfo.Budget &&
+                      selected.dxgiVramUsageBytes == expectedInfo.CurrentUsage,
+                      "selected non-first DXGI adapter reports its own VRAM budget");
+                std::wcout << L"selected DXGI adapter budget checked: " << laterDesc.Description << L'\n';
+                goto adapterSelectionChecked;
+            }
+            firstHardware.Reset();
+            break;
+        }
+    }
+adapterSelectionChecked:
     check(first.ramWorkingSetBytes > 0, "working set is reported");
     check(first.ramPrivateBytes > 0, "private commit is reported");
     check(first.ramWorkingSetBytes <= first.ramPrivateBytes + (256ull << 20),

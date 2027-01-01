@@ -2,6 +2,24 @@
 #include <cstdlib>
 #include <iostream>
 #include <memory>
+#include <new>
+
+namespace {
+thread_local int allocationsUntilFailure = -1;
+}
+
+void* operator new(std::size_t size) {
+    if (allocationsUntilFailure == 0) {
+        allocationsUntilFailure = -1;
+        throw std::bad_alloc{};
+    }
+    if (allocationsUntilFailure > 0) --allocationsUntilFailure;
+    if (void* allocation = std::malloc(size ? size : 1)) return allocation;
+    throw std::bad_alloc{};
+}
+
+void operator delete(void* allocation) noexcept { std::free(allocation); }
+void operator delete(void* allocation, std::size_t) noexcept { std::free(allocation); }
 
 namespace {
 
@@ -92,6 +110,23 @@ int main() {
         retirement.TagPendingWith(3);
         check(retirement.Sweep(3) == 2, "both copies release together");
         check(value.use_count() == 1, "shared item survives while caller holds it");
+    }
+
+    {
+        black::DeferredRetirement<std::shared_ptr<int>> retirement;
+        retirement.Retire(std::make_shared<int>(7));
+        retirement.TagPendingWith(1);
+        int callbackCount = 0;
+        bool threw = false;
+        allocationsUntilFailure = 0;
+        try {
+            retirement.Sweep(1, [&](std::shared_ptr<int>&&) { ++callbackCount; });
+        } catch (const std::bad_alloc&) {
+            threw = true;
+        }
+        allocationsUntilFailure = -1;
+        check(!threw && callbackCount == 1 && retirement.Empty(),
+              "completed callback sweep does not allocate or throw");
     }
 
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;

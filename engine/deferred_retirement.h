@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <utility>
-#include <vector>
 
 namespace black {
 
@@ -48,16 +48,14 @@ public:
     // Returns the number of items released. Never blocks.
     std::size_t Sweep(std::uint64_t completedFenceValue) {
         std::size_t released = 0;
-        std::vector<Entry> kept;
-        kept.reserve(entries_.size());
-        for (auto& entry : entries_) {
-            if (entry.tagged && entry.fenceValue <= completedFenceValue) {
+        for (auto entry = entries_.begin(); entry != entries_.end();) {
+            if (entry->tagged && entry->fenceValue <= completedFenceValue) {
+                entry = entries_.erase(entry);
                 ++released;
             } else {
-                kept.push_back(std::move(entry));
+                ++entry;
             }
         }
-        entries_.swap(kept);
         return released;
     }
 
@@ -66,17 +64,15 @@ public:
     template <typename F>
     std::size_t Sweep(std::uint64_t completedFenceValue, F&& release) {
         std::size_t released = 0;
-        std::vector<Entry> kept;
-        kept.reserve(entries_.size());
-        for (auto& entry : entries_) {
-            if (entry.tagged && entry.fenceValue <= completedFenceValue) {
-                release(std::move(entry.item));
+        for (auto entry = entries_.begin(); entry != entries_.end();) {
+            if (entry->tagged && entry->fenceValue <= completedFenceValue) {
+                release(std::move(entry->item));
+                entry = entries_.erase(entry);
                 ++released;
             } else {
-                kept.push_back(std::move(entry));
+                ++entry;
             }
         }
-        entries_.swap(kept);
         return released;
     }
 
@@ -97,7 +93,7 @@ private:
         std::uint64_t fenceValue = 0;
         bool tagged = false;
     };
-    std::vector<Entry> entries_;
+    std::list<Entry> entries_;
 };
 
 } // namespace black

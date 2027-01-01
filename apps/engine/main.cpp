@@ -3991,8 +3991,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int) {
             wchar_t renderRate[64]{};
             if (idleOnDemand) wcscpy_s(renderRate, L"idle (on-demand)");
             else swprintf_s(renderRate, L"%.0f fps (on-demand)", gFramesPerSecond);
-            const black::ProcessDiagnostics process = black::QueryProcessDiagnostics();
             const black::RendererDiagnostics diagnostics = gRenderer->Diagnostics();
+            const black::ProcessDiagnostics process =
+                black::QueryProcessDiagnostics(diagnostics.adapterName.c_str());
             wchar_t title[300]{};
             const wchar_t* appName=gProjectHorizonDemo?L"Project Horizon":L"Black Engine";
             if (process.gpuCountersAvailable) {
