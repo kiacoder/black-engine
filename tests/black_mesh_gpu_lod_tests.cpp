@@ -770,15 +770,15 @@ int main() {
                         const bool equal=n.errorHigh==hi&&n.errorLow==lo;
                         return (n.flags&1u)!=0u&&(less||((n.flags&2u)!=0u&&equal));
                     };
-                    std::vector<std::uint32_t> result;
+                    std::vector<std::uint32_t> flags(input.clusters.size());
                     for(std::size_t c=0;c<input.clusters.size();++c){
                         const auto record=input.clusters[c];
                         bool selected=coarse(input.nodes[record.owner])==(record.coarse!=0u);
                         for(auto p=input.nodes[record.owner].parent;selected&&p!=UINT32_MAX;p=input.nodes[p].parent)
                             selected=!coarse(input.nodes[p]);
-                        if(selected)result.push_back(static_cast<std::uint32_t>(c));
+                        flags[c]=selected?1u:0u;
                     }
-                    Check(ValidateCertifiedPbrFrontierClustersV1(staticAtlas,certs,result,prior,decoded)&&
+                    Check(AdmitCertifiedPbrGpuFrontierV1(staticAtlas,certs,prior,input,flags,decoded)&&
                         decoded.clusters==cpu.clusters&&decoded.coarseStates==cpu.coarseStates&&
                         decoded.selectedTriangles==cpu.selectedTriangles,label);
                 };
@@ -793,6 +793,26 @@ int main() {
                 CertifiedPbrGpuSelectionInputV1 packed;
                 Check(BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,proofs,errors,states,2,1,packed),
                     "GPU selection input valid");
+                std::vector<std::uint32_t> readback(packed.clusters.size());
+                for(const auto cluster:mixed.clusters)readback[cluster]=1u;
+                Check(!AdmitCertifiedPbrGpuFrontierV1(staticAtlas,proofs,states,packed,readback,admitted)&&
+                    admitted.clusters==lossless.clusters&&admitted.coarseStates==lossless.coarseStates,
+                    "complete GPU frontier with premature coarsening rejected transactionally");
+                errors[mixedNode]=0.0;
+                Check(BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,proofs,errors,states,2,1,packed),
+                    "GPU selection input updated to allow coarsening");
+                std::fill(readback.begin(),readback.end(),0u);
+                for(const auto cluster:lossless.clusters)readback[cluster]=1u;
+                Check(!AdmitCertifiedPbrGpuFrontierV1(staticAtlas,proofs,states,packed,readback,admitted)&&
+                    admitted.clusters==lossless.clusters&&admitted.coarseStates==lossless.coarseStates,
+                    "complete GPU frontier with unnecessary refinement rejected transactionally");
+                std::fill(readback.begin(),readback.end(),0u);
+                for(const auto cluster:mixed.clusters)readback[cluster]=1u;
+                Check(AdmitCertifiedPbrGpuFrontierV1(staticAtlas,proofs,states,packed,readback,admitted)&&
+                    admitted.clusters==mixed.clusters,"exact mixed GPU frontier admitted");
+                readback[mixed.clusters.front()]=2u;
+                Check(!AdmitCertifiedPbrGpuFrontierV1(staticAtlas,proofs,states,packed,readback,admitted)&&
+                    admitted.clusters==mixed.clusters,"invalid GPU flag rejected transactionally");
                 const auto packedCount=packed.nodes.size();
                 auto malformed=staticAtlas;malformed.rootNodes.push_back(malformed.rootNodes.front());
                 Check(!BuildCertifiedPbrGpuSelectionInputV1(malformed,proofs,errors,states,2,1,packed)&&

@@ -898,11 +898,12 @@ bool SelectCertifiedPbrFrontierV1(const GpuLodHierarchy& hierarchy,
     }catch(const std::bad_alloc&){return false;}
 }
 
-bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
+static bool ValidateCertifiedPbrFrontierClusters(const GpuLodHierarchy& hierarchy,
     std::span<const NativePbrNodeBoundaryProofV1> certificates,
     std::span<const std::uint32_t> proposed,
     std::span<const std::uint8_t> previous,
-    CertifiedPbrFrontierV1& output) noexcept{
+    CertifiedPbrFrontierV1& output,
+    const CertifiedPbrGpuSelectionInputV1* input) noexcept{
     try{
         constexpr std::size_t limit=262144;
         const auto count=hierarchy.nodes.size(),clusters=hierarchy.geometry.clusters.size();
@@ -943,6 +944,16 @@ bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
                 if(cid<hierarchy.baseClusterCount||cid>=clusters)return false;
                 if(membership[cid])coarse=true;
             }
+            if(input){
+                const auto& key=input->nodes[id];
+                const bool wasCoarse=previous[id]!=0;
+                const auto high=wasCoarse?input->refineHigh:input->coarsenHigh;
+                const auto low=wasCoarse?input->refineLow:input->coarsenLow;
+                const bool below=key.errorHigh<high||(key.errorHigh==high&&key.errorLow<low);
+                const bool equal=key.errorHigh==high&&key.errorLow==low;
+                const bool expected=certificates[id]&&(below||(wasCoarse&&equal));
+                if(coarse!=expected)return false;
+            }
             candidate.coarseStates[id]=coarse?1u:0u;
             if(coarse){
                 if(!certificates[id])return false;
@@ -977,6 +988,33 @@ bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
         }
         if(coveredCount!=covered.size())return false;
         output=std::move(candidate);return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+
+bool ValidateCertifiedPbrFrontierClustersV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const std::uint32_t> proposed,
+    std::span<const std::uint8_t> previous,
+    CertifiedPbrFrontierV1& output) noexcept{
+    return ValidateCertifiedPbrFrontierClusters(hierarchy,certificates,proposed,previous,output,nullptr);
+}
+
+bool AdmitCertifiedPbrGpuFrontierV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const std::uint8_t> previous,
+    const CertifiedPbrGpuSelectionInputV1& input,
+    std::span<const std::uint32_t> flags,
+    CertifiedPbrFrontierV1& output) noexcept{
+    if(input.nodes.size()!=hierarchy.nodes.size()||flags.size()!=hierarchy.geometry.clusters.size()||
+       flags.size()>262144)return false;
+    try{
+        std::vector<std::uint32_t> proposed;
+        proposed.reserve(flags.size());
+        for(std::size_t cluster=0;cluster<flags.size();++cluster){
+            if(flags[cluster]>1u)return false;
+            if(flags[cluster])proposed.push_back(static_cast<std::uint32_t>(cluster));
+        }
+        return ValidateCertifiedPbrFrontierClusters(hierarchy,certificates,proposed,previous,output,&input);
     }catch(const std::bad_alloc&){return false;}
 }
 

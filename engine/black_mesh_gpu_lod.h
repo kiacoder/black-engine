@@ -178,6 +178,16 @@ bool BuildCertifiedPbrGpuSelectionInputV1(const GpuLodHierarchy& hierarchy,
     double refineThresholdPixels,double coarsenThresholdPixels,
     CertifiedPbrGpuSelectionInputV1& output) noexcept;
 
+// Admit readback flags against the current packed input and the same
+// hierarchy, certificates and prior states used to build it. Every reached
+// node must follow the exact hysteresis decision. Output is transactional.
+bool AdmitCertifiedPbrGpuFrontierV1(const GpuLodHierarchy& hierarchy,
+    std::span<const NativePbrNodeBoundaryProofV1> certificates,
+    std::span<const std::uint8_t> previous,
+    const CertifiedPbrGpuSelectionInputV1& input,
+    std::span<const std::uint32_t> flags,
+    CertifiedPbrFrontierV1& output) noexcept;
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 
 } // namespace black::mesh

@@ -7453,27 +7453,15 @@ void main() {
             device->CompletedValue()>=binding.nativeGpuQuery->fence){
             const auto& q=*binding.nativeGpuQuery;
             if(q.sceneKey==NativeGpuFrontierSceneKey(scene)&&q.input==current){
-                std::vector<std::uint32_t> flags(q.input.clusters.size()+1u);
-                if(device->ReadBuffer(q.readback,0,flags.data(),q.sizes[3])&&flags.back()==kNativeGpuFrontierGuard){
-                    std::vector<std::uint32_t> ids;ids.reserve(flags.size()-1u);
-                    bool valid=true;
-                    for(std::size_t c=0;c+1u<flags.size();++c){
-                        if(flags[c]>1u){valid=false;break;}
-                        if(!flags[c])continue;
-                        const auto node=current.clusters[c];
-                        if(node.coarse){
-                            // Independently reject any coarse choice outside
-                            // the current exact CPU quality/hysteresis bound.
-                            const auto d=mesh::DecideLodTransition(errors[node.owner],
-                                nativeBlackMeshAdaptiveRootRefinePixelsV1_,nativeBlackMeshAdaptiveRootCoarsenPixelsV1_,
-                                binding.nativeMixedStates[node.owner]?mesh::RepresentationState::parent:mesh::RepresentationState::children);
-                            if(!d||!(binding.nativeMixedStates[node.owner]?d.transition!=mesh::LodTransition::refineToChildren:
-                                d.transition==mesh::LodTransition::coarsenToParent)){valid=false;break;}
-                        }
-                        ids.push_back(static_cast<std::uint32_t>(c));
+                try{
+                    std::vector<std::uint32_t> flags(q.input.clusters.size()+1u);
+                    if(device->ReadBuffer(q.readback,0,flags.data(),q.sizes[3])&&flags.back()==kNativeGpuFrontierGuard){
+                        flags.pop_back();
+                        accepted=mesh::AdmitCertifiedPbrGpuFrontierV1(hierarchy,binding.nativeMixedCertificates,
+                            binding.nativeMixedStates,current,flags,selected);
                     }
-                    accepted=valid&&mesh::ValidateCertifiedPbrFrontierClustersV1(hierarchy,binding.nativeMixedCertificates,
-                        ids,binding.nativeMixedStates,selected);
+                }catch(const std::bad_alloc&){
+                    // The CPU selector can still admit this frame.
                 }
             }
             ReleaseNativeGpuFrontier(binding);
