@@ -316,6 +316,8 @@ public:
     // exact draw loop: clear, viewport, pipeline, one 64-byte root-constant
     // block (world-view-projection), indexed draws.
     virtual CommandListHandle BeginCommandList() = 0;
+    // clearColor must be non-null. Depth must already be in DepthAttachment
+    // state, except a fresh Undefined target which the backend transitions.
     virtual bool BeginRenderPass(CommandListHandle handle, SwapChainHandle target,
                                  TextureHandle depth, const float clearColor[4]) = 0;
     virtual void SetViewport(CommandListHandle handle, std::uint32_t width, std::uint32_t height) = 0;

@@ -5104,7 +5104,11 @@ public:
         if (target != swapChainHandle_ || !swapChainPopulated_)
             return FailText("BeginRenderPass: invalid swap chain");
         TextureEntry* depthEntry = textures_.Get(depth);
-        if (!depthEntry) return FailText("BeginRenderPass: invalid depth target");
+        if (!depthEntry || !depthEntry->depthStencil)
+            return FailText("BeginRenderPass: invalid depth target");
+        if (depthEntry->state != TextureState::Undefined &&
+            depthEntry->state != TextureState::DepthAttachment)
+            return FailText("BeginRenderPass: depth target must be in DepthAttachment state");
         if (!RememberTextureState(depth, *depthEntry)) return false;
         SwapChainEntry& swap = swapChainObjects_;
 

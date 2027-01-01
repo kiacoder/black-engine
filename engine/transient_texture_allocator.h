@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace black {
@@ -22,6 +23,16 @@ public:
     ~TransientTextureAllocator() { Reset(); }
     TransientTextureAllocator(const TransientTextureAllocator&) = delete;
     TransientTextureAllocator& operator=(const TransientTextureAllocator&) = delete;
+
+    void Swap(TransientTextureAllocator& other) noexcept {
+        using std::swap;
+        swap(device_, other.device_);
+        swap(desc_, other.desc_);
+        swap(requirements_, other.requirements_);
+        swap(slots_, other.slots_);
+        swap(cursor_, other.cursor_);
+        swap(activeSlot_, other.activeSlot_);
+    }
 
     bool Initialize(rhi::IDevice& device, const rhi::TextureDesc& desc,
                     std::uint32_t slotCount, std::string& error) {

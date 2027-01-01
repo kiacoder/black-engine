@@ -2347,6 +2347,22 @@ int main(int argc, char** argv) {
     std::cout << "WSI resize/present frames: " << resizeFrames << "/27\n";
     check(resizeOk && resizeFrames == 27, "Vulkan resize, semaphore reuse and readback lifecycle");
     if (resizeOk) {
+        const auto copyDepthCommand = device->BeginCommandList();
+        const bool movedToCopySource = copyDepthCommand &&
+            device->TransitionTexture(copyDepthCommand, depth, TextureState::CopySource);
+        if (movedToCopySource) device->EndCommandList(copyDepthCommand);
+        const auto copyDepthSerial = movedToCopySource ? device->Submit(copyDepthCommand) : 0;
+        const bool copyDepthReady = copyDepthSerial && device->WaitForValue(copyDepthSerial);
+        check(copyDepthReady, "Vulkan depth target transitions to CopySource for pass validation");
+        const auto invalidDepthCommand = device->BeginCommandList();
+        const float invalidDepthClear[4] = {0.0f, 0.0f, 0.0f, 1.0f};
+        const bool invalidDepthAccepted = copyDepthReady && invalidDepthCommand &&
+            device->BeginRenderPass(invalidDepthCommand, swapChain, depth, invalidDepthClear);
+        check(!invalidDepthAccepted, "Vulkan rejects non-attachment depth state before image acquire");
+        if (invalidDepthCommand) {
+            if (invalidDepthAccepted) device->EndRenderPass(invalidDepthCommand);
+            device->AbortCommandList(invalidDepthCommand);
+        }
         const auto nullColorCommand = device->BeginCommandList();
         const bool nullColorRejected = nullColorCommand &&
             !device->BeginRenderPass(nullColorCommand, swapChain, depth, nullptr);

@@ -2663,8 +2663,11 @@ public:
             return FailText("BeginRenderPass: invalid command list or clear color");
         SwapChainEntry* swap = swapChains_.Get(target);
         const TextureEntry* depthEntry = textures_.Get(depth);
-        if (!swap || !depthEntry || !depthEntry->depthStencil)
+        if (!swap || !depthEntry || !depthEntry->depthStencil || !depthEntry->dsvHeap)
             return FailText("BeginRenderPass: invalid swap chain or depth target");
+        if (depthEntry->state != TextureState::Undefined &&
+            depthEntry->state != TextureState::DepthAttachment)
+            return FailText("BeginRenderPass: depth target must be in DepthAttachment state");
         if (depthEntry->state == TextureState::Undefined) {
             D3D12_RESOURCE_BARRIER depthBarrier{};
             depthBarrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
@@ -2685,8 +2688,6 @@ public:
         commandList_->ResourceBarrier(1, &barrier);
         D3D12_CPU_DESCRIPTOR_HANDLE rtv = swap->rtvHeap->GetCPUDescriptorHandleForHeapStart();
         rtv.ptr += static_cast<SIZE_T>(swap->frameIndex) * swap->rtvStride;
-        if (!depthEntry->dsvHeap)
-            return FailText("BeginRenderPass: depth texture has no DSV");
         const D3D12_CPU_DESCRIPTOR_HANDLE dsv = depthEntry->dsvHeap->GetCPUDescriptorHandleForHeapStart();
         commandList_->OMSetRenderTargets(1, &rtv, FALSE, &dsv);
         commandList_->ClearRenderTargetView(rtv, clearColor, 0, nullptr);

@@ -2297,7 +2297,31 @@ void main(uint3 id : SV_DispatchThreadID) { output[id.x] = 0x00C0FFEEu + id.x; }
             const auto resizeDepth = resizeDevice->CreateTexture(resizeDepthDesc);
             check(resizeSwap && resizeDepth, "resize recovery surface resources created");
             if (resizeSwap && resizeDepth) {
+                const auto copyDepthCommand = resizeDevice->BeginCommandList();
+                const bool movedToCopySource = copyDepthCommand &&
+                    resizeDevice->TransitionTexture(copyDepthCommand, resizeDepth, TextureState::CopySource);
+                if (movedToCopySource) resizeDevice->EndCommandList(copyDepthCommand);
+                const auto copyDepthFence = movedToCopySource ? resizeDevice->Submit(copyDepthCommand) : 0;
+                const bool copyDepthReady = copyDepthFence && resizeDevice->WaitForValue(copyDepthFence);
+                check(copyDepthReady, "D3D12 depth target transitions to CopySource for pass validation");
+                const auto invalidDepthCommand = resizeDevice->BeginCommandList();
+                const bool invalidDepthAccepted = copyDepthReady && invalidDepthCommand &&
+                    resizeDevice->BeginRenderPass(invalidDepthCommand, resizeSwap, resizeDepth,
+                                                  rhi_test::ReferenceTriangle::clearColor);
+                check(!invalidDepthAccepted, "D3D12 rejects non-attachment depth state before swapchain work");
+                if (invalidDepthCommand) {
+                    if (invalidDepthAccepted) resizeDevice->EndRenderPass(invalidDepthCommand);
+                    resizeDevice->AbortCommandList(invalidDepthCommand);
+                }
+                const auto restoreDepthCommand = resizeDevice->BeginCommandList();
+                const bool restoredDepth = restoreDepthCommand &&
+                    resizeDevice->TransitionTexture(restoreDepthCommand, resizeDepth, TextureState::DepthAttachment);
+                if (restoredDepth) resizeDevice->EndCommandList(restoreDepthCommand);
+                const auto restoreDepthFence = restoredDepth ? resizeDevice->Submit(restoreDepthCommand) : 0;
+                check(restoreDepthFence && resizeDevice->WaitForValue(restoreDepthFence),
+                      "D3D12 depth target restores to attachment state");
                 const auto nullColorCommand = resizeDevice->BeginCommandList();
+
                 const bool nullColorRejected = nullColorCommand &&
                     !resizeDevice->BeginRenderPass(nullColorCommand, resizeSwap, resizeDepth, nullptr);
                 check(nullColorRejected, "D3D12 rejects null swapchain clear color");

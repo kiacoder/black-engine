@@ -117,6 +117,77 @@ int RunExtentValidation() {
     std::cout<<(failures?"Renderer extent regression FAILED\n":"Renderer extent regression PASS\n");
     return failures?EXIT_FAILURE:EXIT_SUCCESS;
 }
+int RunResizeFailureTransactionValidation() {
+    using namespace black;
+    SetEnvironmentVariableW(L"BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS", L"1");
+    const wchar_t* className = L"BlackEngineResizeFailureTransactionTest";
+    HWND hwnd = rhi_test::CreateHiddenWindow(className);
+    if (!hwnd) return EXIT_FAILURE;
+    RECT rect{};
+    GetClientRect(hwnd, &rect);
+    const auto width = static_cast<std::uint32_t>(rect.right);
+    const auto height = static_cast<std::uint32_t>(rect.bottom);
+    int failures = 0;
+    auto check = [&](bool ok, const char* label) {
+        if (!ok) { std::cerr << "FAIL: " << label << '\n'; ++failures; }
+    };
+    {
+        Renderer renderer;
+        renderer.SetVsync(false);
+        const auto hint = EnvironmentVariable("BLACK_ENGINE_GPU");
+        if (!hint.empty()) renderer.SetGpuHint(hint.c_str());
+        const auto previousFrameGraph = EnvironmentVariable("BLACK_ENGINE_FRAME_GRAPH");
+        SetEnvironmentVariableA("BLACK_ENGINE_FRAME_GRAPH", "1");
+        const bool initialized = renderer.Initialize(
+            hwnd, width, height, black::rhi::Api::Direct3D);
+        SetEnvironmentVariableA("BLACK_ENGINE_FRAME_GRAPH",
+            previousFrameGraph.empty() ? nullptr : previousFrameGraph.c_str());
+        check(initialized, "renderer initializes for resize rollback");
+        if (initialized) {
+            Scene scene;
+            check(static_cast<bool>(scene.Add(MeshInstance{Triangle()})),
+                  "resize rollback reference triangle added");
+            Camera camera;
+            renderer.SetView(camera.View());
+            renderer.SetProjection(black::math::PerspectiveFovRH(
+                1.0471975512f, float(width) / height, .1f, 100.f));
+            check(renderer.Render(scene), "initial renderer frame renders");
+            const auto before = renderer.Diagnostics();
+            check(before.width == width && before.height == height,
+                  "initial renderer dimensions are published");
+            const bool armed = SetEnvironmentVariableW(
+                L"BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", L"1") != FALSE;
+            check(armed, "resize failure injection armed");
+            const bool resized = armed && renderer.Resize(width + 8, height + 8);
+            const std::string resizeError = renderer.LastError();
+            SetEnvironmentVariableW(L"BLACK_ENGINE_INJECT_DEVICE_LOSS_ONCE", nullptr);
+            check(!resized && resizeError.find("injected D3D12 device loss") != std::string::npos,
+                  "device resize failure is reported");
+            const auto after = renderer.Diagnostics();
+            check(after.width == width && after.height == height,
+                  "failed renderer resize retains published dimensions");
+            const bool renderedAfterFailure = renderer.Render(scene);
+            check(renderedAfterFailure, "failed renderer resize preserves the old render path");
+            const bool allocationFailureArmed = SetEnvironmentVariableW(
+                L"BLACK_ENGINE_TEST_RESIZE_TARGET_ALLOCATION_FAIL_ONCE", L"1") != FALSE;
+            check(allocationFailureArmed, "resize target allocation failure injection armed");
+            const bool allocationResize = allocationFailureArmed &&
+                renderer.Resize(width + 16, height + 16);
+            SetEnvironmentVariableW(L"BLACK_ENGINE_TEST_RESIZE_TARGET_ALLOCATION_FAIL_ONCE", nullptr);
+            check(!allocationResize, "injected resize target allocation failure is reported");
+            check(renderer.Render(scene), "target allocation failure preserves old renderer frame");
+            const auto afterAllocationFailure = renderer.Diagnostics();
+            check(afterAllocationFailure.width == width && afterAllocationFailure.height == height,
+                  "target allocation failure preserves published dimensions");
+        }
+    }
+    DestroyWindow(hwnd);
+    UnregisterClassW(className, GetModuleHandleW(nullptr));
+    std::cout << (failures ? "Renderer resize failure regression FAILED\n"
+                           : "Renderer resize failure regression PASS\n");
+    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
+}
+
 int RunReplayDelayValidation() {
     // All three phases consume one budget, including a zero/disabled phase.
     constexpr auto policy = [] {
@@ -426,6 +497,7 @@ int main(int argc,char** argv) {
     if(argc==2&&std::strcmp(argv[1],"--replay-delay-only")==0)return RunReplayDelayValidation();
     if(argc==2&&std::strcmp(argv[1],"--encoder-abort-only")==0)return RunEncoderAbortValidation();
     if(argc==2&&std::strcmp(argv[1],"--extent-only")==0)return RunExtentValidation();
+    if(argc==2&&std::strcmp(argv[1],"--resize-failure-only")==0)return RunResizeFailureTransactionValidation();
     if(argc==2&&std::strcmp(argv[1],"--multi-renderer-transforms-only")==0)return RunMultiRendererTransformValidation();
     int failures = 0;
     auto check = [&](bool value, const char* message) {

@@ -1587,34 +1587,64 @@ void main() {
         return dist<=4.0&&rotation>=2.4;
     }
 
-    bool CreateWeatherTargets() {
+    struct WeatherTargetsV1 {
+        rhi::TextureHandle color{},depth{},transport{},transportDepth{};
+    };
+
+    bool CreateWeatherTargetsForExtent(std::uint32_t targetWidth,std::uint32_t targetHeight,
+                                       WeatherTargetsV1& targets) {
         if (!weatherHdrEnabled_) return true;
         rhi::TextureDesc color{};
-        color.width=width;
-        color.height=height;
+        color.width=targetWidth;
+        color.height=targetHeight;
         color.format=rhi::TextureFormat::RGBA16_Float;
         color.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
                     static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
         if(verificationWeatherHdr_)color.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
-        weatherHdrColor_=device->CreateTexture(color);
-        if (!weatherHdrColor_)
-            return Fail("H3.6B weather HDR target: "+device->LastError());
+        targets.color=device->CreateTexture(color);
+        if (!targets.color) {
+            Fail("H3.6B weather HDR target: "+device->LastError());
+            return false;
+        }
         rhi::TextureDesc depthDesc{};
-        depthDesc.width=width;
-        depthDesc.height=height;
+        depthDesc.width=targetWidth;
+        depthDesc.height=targetHeight;
         depthDesc.format=rhi::TextureFormat::Depth32_Float;
         depthDesc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
-        weatherHdrDepth_=device->CreateTexture(depthDesc);
-        if (!weatherHdrDepth_)
-            return Fail("H3.6B weather pass depth: "+device->LastError());
-        if(weatherPlanetaryHalfResAllocated_){
-            color.width=(width+1)/2;color.height=(height+1)/2;
-            depthDesc.width=color.width;depthDesc.height=color.height;
-            planetaryTransport_=device->CreateTexture(color);
-            planetaryTransportDepth_=device->CreateTexture(depthDesc);
-            if(!planetaryTransport_||!planetaryTransportDepth_)
-                return Fail("Planetary transport targets: "+device->LastError());
+        targets.depth=device->CreateTexture(depthDesc);
+        if (!targets.depth) {
+            Fail("H3.6B weather pass depth: "+device->LastError());
+            return false;
         }
+        if(weatherPlanetaryHalfResAllocated_){
+            color.width=(targetWidth+1)/2;color.height=(targetHeight+1)/2;
+            depthDesc.width=color.width;depthDesc.height=color.height;
+            targets.transport=device->CreateTexture(color);
+            targets.transportDepth=device->CreateTexture(depthDesc);
+            if(!targets.transport||!targets.transportDepth) {
+                Fail("Planetary transport targets: "+device->LastError());
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void DestroyWeatherTargets(WeatherTargetsV1& targets) {
+        if(targets.color)device->Destroy(targets.color);
+        if(targets.depth)device->Destroy(targets.depth);
+        if(targets.transport)device->Destroy(targets.transport);
+        if(targets.transportDepth)device->Destroy(targets.transportDepth);
+        targets={};
+    }
+
+    bool CreateWeatherTargets() {
+        WeatherTargetsV1 targets{};
+        if(!CreateWeatherTargetsForExtent(width,height,targets)) {
+            DestroyWeatherTargets(targets);
+            return false;
+        }
+        weatherHdrColor_=targets.color;weatherHdrDepth_=targets.depth;
+        planetaryTransport_=targets.transport;planetaryTransportDepth_=targets.transportDepth;
         return true;
     }
 
@@ -13865,7 +13895,7 @@ void main() {
     }
 
     bool Resize(std::uint32_t w, std::uint32_t h) {
-        if (!w || !h) return true; // minimized: preserve the last valid surface
+        if (!w || !h) return true;
         if (!render::IsValidExtent({w,h})) {
             lastError = "Renderer resize extent outside supported surface range";
             return false;
@@ -13874,80 +13904,85 @@ void main() {
             lastError = "Renderer resize requires an initialized device";
             return false;
         }
+        if(aerialCacheFence_&&!device->WaitForValue(aerialCacheFence_))return Fail(device->LastError());
+        rhi::TextureDesc depthDesc{};
+        depthDesc.width=w;depthDesc.height=h;
+        depthDesc.format=rhi::TextureFormat::Depth32_Float;
+        depthDesc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
+        if(weatherHdrEnabled_)depthDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        if(device->BackendName()=="Direct3D 12"||device->Api()==rhi::Api::Vulkan)
+            depthDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        const auto nextDepth=device->CreateTexture(depthDesc);
+        if(!nextDepth)return Fail(device->LastError());
+
+        WeatherTargetsV1 nextWeather{};
+        if(!CreateWeatherTargetsForExtent(w,h,nextWeather)){
+            DestroyWeatherTargets(nextWeather);
+            device->Destroy(nextDepth);
+            return false;
+        }
+        rhi::TextureDesc colorDesc{};
+        colorDesc.width=w;colorDesc.height=h;
+        colorDesc.format=hdrSceneGraphEnabled?rhi::TextureFormat::RGBA16_Float:rhi::TextureFormat::RGBA8_Unorm;
+        colorDesc.usage=static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget)|
+            static_cast<std::uint16_t>(hdrSceneGraphEnabled?rhi::TextureUsage::Sampled:rhi::TextureUsage::CopySource);
+        if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
+        if(offscreenFrameGraphEnabled&&!hdrSceneGraphEnabled)
+            colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
+        TransientTextureAllocator nextTransient;
+        if(offscreenFrameGraphEnabled){
+            char failTarget[2]{};
+            if(GetEnvironmentVariableA("BLACK_ENGINE_TEST_RESIZE_TARGET_ALLOCATION_FAIL_ONCE",failTarget,2)==1&&
+               failTarget[0]=='1'){
+                SetEnvironmentVariableA("BLACK_ENGINE_TEST_RESIZE_TARGET_ALLOCATION_FAIL_ONCE",nullptr);
+                DestroyWeatherTargets(nextWeather);
+                device->Destroy(nextDepth);
+                return Fail("Renderer resize target allocation failed (injected)");
+            }
+            std::string allocatorError;
+            if(!nextTransient.Initialize(*device,colorDesc,3,allocatorError)){
+                DestroyWeatherTargets(nextWeather);
+                device->Destroy(nextDepth);
+                return Fail(allocatorError);
+            }
+        }
+        if(!device->ResizeSwapChain(w,h)){
+            DestroyWeatherTargets(nextWeather);
+            if(nextDepth)device->Destroy(nextDepth);
+            return Fail(device->LastError());
+        }
+
         for(auto& t:temporalHistory_){if(t)device->Destroy(t);t={};}
         if(temporalDepth_)device->Destroy(temporalDepth_);temporalDepth_={};
         temporalReady_={};temporalHasPrevious_=false;temporalIndex_=0;
-        if(aerialCacheFence_&&!device->WaitForValue(aerialCacheFence_))return Fail(device->LastError());
         if(aerialCacheColor_)device->Destroy(aerialCacheColor_);
         if(aerialCacheDepth_)device->Destroy(aerialCacheDepth_);
         aerialCacheColor_={};aerialCacheDepth_={};aerialCacheFence_=0;aerialCacheExtent_={};
         aerialCacheCandidate_=aerialCacheValid_=aerialCacheUnavailable_=false;
         aerialDepthStable_=aerialDepthAge_=0;
-        if (blackMeshHzb_) {
-            blackMeshHzb_->Reset();
-            blackMeshHzb_.reset();
-        }
+        if(blackMeshHzb_){blackMeshHzb_->Reset();blackMeshHzb_.reset();}
         pendingHzbQueryRefs_.clear();
-        blackMeshHzbPendingQuerySerial_ = 0u;
-        blackMeshHzbPendingQueryEpoch_ = 0u;
+        blackMeshHzbPendingQuerySerial_=0u;blackMeshHzbPendingQueryEpoch_=0u;
         InvalidateBlackMeshHzbHistory();
-        // Pixel extent participates in projected-error LOD and HZB screen
-        // rectangles, so resize is a real Black-Mesh selection-epoch change.
         ++blackMeshSelectionEpoch_;
-        if (blackMeshSelectionEpoch_ == 0u) ++blackMeshSelectionEpoch_;
-        if (offscreenFrameGraphEnabled) transientTextures.Reset();
-        if (weatherHdrEnabled_) {
+        if(blackMeshSelectionEpoch_==0u)++blackMeshSelectionEpoch_;
+        if(weatherHdrEnabled_){
             planetaryFrameValid_=false;planetaryFrameHit_=false;
-            if (weatherHdrColor_) device->Destroy(weatherHdrColor_);
-            if (weatherHdrDepth_) device->Destroy(weatherHdrDepth_);
-            weatherHdrColor_={};
-            weatherHdrDepth_={};
+            if(weatherHdrColor_)device->Destroy(weatherHdrColor_);
+            if(weatherHdrDepth_)device->Destroy(weatherHdrDepth_);
             if(planetaryTransport_)device->Destroy(planetaryTransport_);
             if(planetaryTransportDepth_)device->Destroy(planetaryTransportDepth_);
-            planetaryTransport_={};planetaryTransportDepth_={};
+            weatherHdrColor_=nextWeather.color;weatherHdrDepth_=nextWeather.depth;
+            planetaryTransport_=nextWeather.transport;planetaryTransportDepth_=nextWeather.transportDepth;
         }
         if(replayToneTarget_)device->Destroy(replayToneTarget_);
         replayToneTarget_={};
         if(displayAdjustmentTarget_)device->Destroy(displayAdjustmentTarget_);
         displayAdjustmentTarget_={};
-        if (!device->ResizeSwapChain(w, h)) return Fail(device->LastError());
-        width = w;
-        height = h;
-        // Recreate the depth target at the new extent; the old one is retired
-        // fence-safely by the device.
         device->Destroy(depth);
-        rhi::TextureDesc depthDesc;
-        depthDesc.width = w;
-        depthDesc.height = h;
-        depthDesc.format = rhi::TextureFormat::Depth32_Float;
-        depthDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::DepthStencil);
-        if (weatherHdrEnabled_)
-            depthDesc.usage |= static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
-        if (device->BackendName() == "Direct3D 12" ||
-            device->Api() == rhi::Api::Vulkan)
-            depthDesc.usage |= static_cast<std::uint16_t>(
-                rhi::TextureUsage::CopySource);
-        depth = device->CreateTexture(depthDesc);
-        if (!depth) return Fail(device->LastError());
-        if (weatherHdrEnabled_ && !CreateWeatherTargets())
-            return false;
-        rhi::TextureDesc colorDesc;
-        colorDesc.width = w;
-        colorDesc.height = h;
-        colorDesc.format = hdrSceneGraphEnabled
-            ? rhi::TextureFormat::RGBA16_Float : rhi::TextureFormat::RGBA8_Unorm;
-        colorDesc.usage = static_cast<std::uint16_t>(rhi::TextureUsage::RenderTarget) |
-                           static_cast<std::uint16_t>(hdrSceneGraphEnabled
-                               ? rhi::TextureUsage::Sampled : rhi::TextureUsage::CopySource);
-        if(verificationHdrEnabled_)colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::CopySource);
-        // Native offscreen SDR retains its ordinary copy path while allowing
-        // opt-in sampling of the already encoded scene color.
-        if(offscreenFrameGraphEnabled&&!hdrSceneGraphEnabled)
-            colorDesc.usage|=static_cast<std::uint16_t>(rhi::TextureUsage::Sampled);
-        if (offscreenFrameGraphEnabled) {
-            std::string allocatorError;
-            if (!transientTextures.Initialize(*device, colorDesc, 3, allocatorError)) return Fail(allocatorError);
-        }
+        depth=nextDepth;
+        transientTextures.Swap(nextTransient);
+        width=w;height=h;
         return true;
     }
 
