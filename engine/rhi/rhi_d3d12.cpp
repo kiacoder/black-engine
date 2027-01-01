@@ -3410,17 +3410,37 @@ public:
         std::uint64_t completed = fence_->GetCompletedValue();
         if (completed == UINT64_MAX) return finishProfiledWait(checkDeviceRemoved());
         if (completed >= fenceValue) return finishProfiledWait(finishCompletedWait());
-        // A finite deadline bounds the entire wait, not just each poll.
-        // Poll without registering an event that could remain pending after a
-        // timeout and signal a subsequent wait for a different fence value.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
-        while (std::chrono::steady_clock::now() < deadline) {
-            Sleep(1);
+        HANDLE waitEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (!waitEvent) {
+            lastError_ = "WaitForValue: CreateEvent failed (error " +
+                         std::to_string(GetLastError()) + ")";
+            return finishProfiledWait(false);
+        }
+        const HRESULT eventStatus = fence_->SetEventOnCompletion(fenceValue, waitEvent);
+        if (FAILED(eventStatus)) {
+            CloseHandle(waitEvent);
             completed = fence_->GetCompletedValue();
             if (completed == UINT64_MAX) return finishProfiledWait(checkDeviceRemoved());
-            if (completed >= fenceValue) return finishProfiledWait(finishCompletedWait());
+            lastError_ = "WaitForValue: SetEventOnCompletion failed (HRESULT 0x" +
+                         Hex(eventStatus) + ")";
+            return finishProfiledWait(false);
         }
-        return finishProfiledWait(timedOut());
+        const auto remaining = deadline - std::chrono::steady_clock::now();
+        const DWORD timeoutMs = remaining <= std::chrono::steady_clock::duration::zero()
+            ? 0u
+            : static_cast<DWORD>(
+                  std::chrono::ceil<std::chrono::milliseconds>(remaining).count());
+        const DWORD waitResult = WaitForSingleObject(waitEvent, timeoutMs);
+        const DWORD waitError = waitResult == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+        CloseHandle(waitEvent);
+        completed = fence_->GetCompletedValue();
+        if (completed == UINT64_MAX) return finishProfiledWait(checkDeviceRemoved());
+        if (completed >= fenceValue) return finishProfiledWait(finishCompletedWait());
+        if (waitResult == WAIT_TIMEOUT) return finishProfiledWait(timedOut());
+        lastError_ = "WaitForValue: fence event signaled before completion or wait failed (error " +
+                     std::to_string(waitError) + ")";
+        return finishProfiledWait(false);
     }
 
     // Verification readback (v1.4): records PRESENT -> COPY_SOURCE ->
