@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "1a0a7a632076f501f442a992a63e5f4017fde086",
-      "bytes": 893359,
-      "reason": "Reviewed opt-in same-frame all-resident GPU argument mask and retained asynchronous membership/CPU fallback. Exact WARP and RTX Vulkan/D3D12 HDR oracles, bounded active/retired query resources and budget recovery. Storage caps unchanged."
+      "oid": "026cfaf0839b2e928044e5ed8f2da8cdfa69b2de",
+      "bytes": 896092,
+      "reason": "Reviewed immutable resident GPU mask reuse only for exact completed/submitted inputs and current page handles, latest-use fence retirement, retained asynchronous membership/CPU fallback. Six unchanged frames, zero extra dispatch pairs, exact WARP and RTX Vulkan/D3D12 HDR oracles; budget recovery and ownership changes verified. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

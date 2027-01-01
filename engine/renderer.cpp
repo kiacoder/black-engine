@@ -434,6 +434,7 @@ struct Renderer::Impl {
     bool nativeBlackMeshCertifiedMixedRasterV1_=false;
     bool nativeBlackMeshGpuCertifiedMixedRasterV1_=false,nativeGpuFrontierDisabled_=false;
     bool nativeBlackMeshGpuResidentMaskRasterV1_=false;
+    std::uint32_t nativeGpuMaskDispatches_=0,nativeGpuMaskReuses_=0;
     rhi::ShaderHandle nativeGpuMaskShader_{};
     rhi::ComputePipelineHandle nativeGpuMaskPipeline_{};
     rhi::ShaderHandle nativeGpuFrontierShader_{};
@@ -890,6 +891,8 @@ struct Renderer::Impl {
         std::array<rhi::BufferHandle,8> buffers{};
         std::array<std::uint64_t,8> sizes{};
         bool residentMask=false;
+        std::vector<mesh::CertifiedResidentGpuSlotV1> maskSlots;
+        std::uint32_t maskBaseCount=0;
         rhi::BufferHandle readback{};
         std::uint64_t fence=0,reservedBytes=0;
         bool recorded=false;
@@ -7463,6 +7466,9 @@ void main() {
                 if(!q.buffers[i]){ReleaseNativeGpuFrontier(binding);return;}
             }
             if(mask){
+                // The logical reservation already includes the host and GPU
+                // slot copies. Retain the exact immutable host permutation.
+                q.maskSlots.assign(slots.begin(),slots.end());q.maskBaseCount=baseCount;
                 const std::array<std::uint32_t,4> maskParams{static_cast<std::uint32_t>(q.input.clusters.size()),
                     baseCount,static_cast<std::uint32_t>(slots.size()),kNativeGpuFrontierGuard};
                 q.sizes[4]=slotBytes;q.sizes[5]=sizeof(maskParams);q.sizes[6]=argBytes;q.sizes[7]=sizeof(std::uint32_t);
@@ -7556,6 +7562,7 @@ void main() {
                 device->TransitionBuffer(command,q.readback,rhi::BufferState::HostRead);
             if(!ok){nativeGpuFrontierDisabled_=true;return false;}
             q.recorded=true;
+            if(q.residentMask)++nativeGpuMaskDispatches_;
         }
         return true;
     }
@@ -7564,7 +7571,10 @@ void main() {
         if(!fence)return;
         for(auto& [owner,binding]:streamingBindings_){
             (void)owner;
-            if(binding.nativeGpuQuery&&binding.nativeGpuQuery->recorded&&!binding.nativeGpuQuery->fence)
+            if(binding.nativeGpuQuery&&binding.nativeGpuQuery->recorded&&
+               (!binding.nativeGpuQuery->fence||(binding.nativeGpuQuery->residentMask&&binding.nativeBaseReady)))
+                // Reused arguments remain immutable in queue order, but their
+                // lifetime must extend through the most recent submitted draw.
                 binding.nativeGpuQuery->fence=fence;
         }
     }
@@ -7640,12 +7650,14 @@ void main() {
     }
 
     void PrepareNativeBaseRaster(const Scene& scene,std::uint64_t frameSerial){
+        nativeGpuMaskDispatches_=0;nativeGpuMaskReuses_=0;
         if(!nativeBlackMeshStreamedBaseRasterV1_)return;
         HarvestRetiredNativeGpuFrontiers();
         for(auto& [owner,binding]:streamingBindings_){
             if(!binding.nativeBaseRaster||!binding.runtime)continue;
             binding.nativeBaseReady=false;binding.nativeGpuSelected=false;binding.nativeMaskInput={};
-            if(nativeBlackMeshGpuResidentMaskRasterV1_)ReleaseNativeGpuFrontier(binding);
+            if(nativeBlackMeshGpuResidentMaskRasterV1_&&nativeGpuFrontierDisabled_)
+                ReleaseNativeGpuFrontier(binding);
             // A prior aborted encoder never published a fence. Discard its
             // prepared/recorded query before recording another frame.
             if(binding.nativeGpuQuery&&(!binding.nativeGpuQuery->fence||
@@ -7656,7 +7668,8 @@ void main() {
                        batch.activeCpuMesh==batch.sourceMesh&&batch.activeMesh.vertices==batch.mesh.vertices;
             });
             if(!active){
-                if(binding.nativeGpuQuery&&device->CompletedValue()>=binding.nativeGpuQuery->fence)ReleaseNativeGpuFrontier(binding);
+                if(binding.nativeGpuQuery&&(binding.nativeGpuQuery->residentMask||
+                   device->CompletedValue()>=binding.nativeGpuQuery->fence))ReleaseNativeGpuFrontier(binding);
                 continue;
             }
             try{
@@ -7672,6 +7685,7 @@ void main() {
                 // mixed preview. Intermediate admissions are also retained.
                 const auto& protectedPages=nativeBlackMeshCertifiedMixedRasterV1_?binding.nativeProtectedPages:binding.nativeBasePages;
                 if(!binding.runtime->SetActivePages(protectedPages,frameSerial)){
+                    if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask)ReleaseNativeGpuFrontier(binding);
                     ++binding.rendererFailureCount;continue;
                 }
                 for(auto page:protectedPages)if(!binding.runtime->IsPageReady(page))
@@ -7701,14 +7715,31 @@ void main() {
                             }
                         }
                         if(valid){
-                            PrepareNativeGpuFrontierQuery(binding,std::move(binding.nativeMaskInput),scene,slots,
-                                static_cast<std::uint32_t>(binding.nativeBaseClusters.size()));
+                            const auto baseCount=static_cast<std::uint32_t>(binding.nativeBaseClusters.size());
+                            // Query output encodes only exact page-local offsets, so
+                            // acquire current physical page handles every frame, and
+                            // compare the complete slot permutation and CPU input.
+                            // A prior submitted mask can be read again in queue
+                            // order; never mutate its buffers while in flight.
+                            const auto* previous=binding.nativeGpuQuery.get();
+                            const bool reuse=previous&&previous->recorded&&previous->fence&&previous->residentMask&&
+                                previous->sceneKey==NativeGpuFrontierSceneKey(scene)&&
+                                previous->input==binding.nativeMaskInput&&previous->maskBaseCount==baseCount&&
+                                previous->maskSlots==slots;
+                            if(!reuse){
+                                ReleaseNativeGpuFrontier(binding);
+                                PrepareNativeGpuFrontierQuery(binding,std::move(binding.nativeMaskInput),scene,slots,baseCount);
+                            }
                             if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask){
+                                if(reuse)++nativeGpuMaskReuses_;
                                 binding.nativeBasePlan=std::move(allPlan);binding.nativeBaseReady=true;continue;
                             }
                         }
                     }
                 }
+                // No exact full-resident match: never use stale GPU args with a
+                // CPU fallback plan, including residency or budget failure.
+                if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask)ReleaseNativeGpuFrontier(binding);
                 // Reacquire the resident handles from the current frame; do
                 // not keep a cached handle valid merely because a page ID is
                 // ready. Only the exact immutable indirect arguments persist.
@@ -7757,7 +7788,10 @@ void main() {
                 }
                 binding.nativeBasePlan=std::move(plan);
                 binding.nativeBaseReady=true;
-            }catch(const std::bad_alloc&){++binding.rendererFailureCount;}
+            }catch(const std::bad_alloc&){
+                if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask)ReleaseNativeGpuFrontier(binding);
+                binding.nativeBaseReady=false;++binding.rendererFailureCount;
+            }
         }
     }
 
@@ -13606,6 +13640,8 @@ void main() {
         frameDiagnostics_.nativeBlackMeshGpuCertifiedMixedEntitiesV1=nativeGpuEntities;
         frameDiagnostics_.nativeBlackMeshGpuResidentMaskEntitiesV1=nativeMaskEntities;
         frameDiagnostics_.nativeBlackMeshGpuResidentMaskSlotsV1=nativeMaskSlots;
+        frameDiagnostics_.nativeBlackMeshGpuResidentMaskDispatchesV1=nativeGpuMaskDispatches_;
+        frameDiagnostics_.nativeBlackMeshGpuResidentMaskReusesV1=nativeGpuMaskReuses_;
         frameDiagnostics_.nativeBlackMeshGpuFrontierQueriesV1=nativeGpuFrontierQueries_;
         frameDiagnostics_.nativeBlackMeshGpuFrontierReservedBytesV1=nativeGpuFrontierBytes_;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities = 0u;

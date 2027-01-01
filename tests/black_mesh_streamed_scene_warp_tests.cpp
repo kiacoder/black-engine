@@ -1085,6 +1085,26 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
         return false;
     };
     if(!waitFor(expected,mixedReference))return fail("certified mixed resident HDR oracle");
+    if(gpuRasterMask){
+        // The initial query used the prior all-base hysteresis input; allow the
+        // next stable input to settle, then require six actual reused draws.
+        bool settled=false;
+        for(unsigned i=0;i<4;++i){
+            if(!capture(scene,actual)||actual!=mixedReference)return fail("mask reuse settle HDR");
+            const auto d=renderer.Diagnostics();
+            if(d.nativeBlackMeshGpuResidentMaskEntitiesV1==1&&d.nativeBlackMeshGpuResidentMaskReusesV1==1&&
+               d.nativeBlackMeshGpuResidentMaskDispatchesV1==0){settled=true;break;}
+        }
+        if(!settled)return fail("unchanged mask did not reuse immutable query");
+        for(unsigned i=0;i<6;++i){
+            if(!capture(scene,actual)||actual!=mixedReference)return fail("reused mask exact HDR");
+            const auto d=renderer.Diagnostics();
+            if(d.nativeBlackMeshGpuResidentMaskEntitiesV1!=1||d.nativeBlackMeshGpuResidentMaskReusesV1!=1||
+               d.nativeBlackMeshGpuResidentMaskDispatchesV1||d.nativeBlackMeshGpuFrontierQueriesV1!=1)
+                return fail("unchanged mask dispatched or allocated redundant query");
+        }
+        std::cout<<"PASS unchanged resident GPU mask reused 6/6 frames, zero extra dispatch pairs, one query, exact HDR\n";
+    }
     RendererLodView middleAux{view,projection,middleViewport};
     if(!renderer.SetAdditionalLodViews(&middleAux,1))return fail("mixed intermediate view");
     if(gpuMixed){
@@ -1094,7 +1114,9 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
     if(gpuRasterMask){
         // Already resident: new view must mask current arguments in this very frame.
         if(!capture(scene,actual)||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskEntitiesV1!=1||
-           actual!=middleReference)return fail("same-frame changed-view GPU mask");
+           renderer.Diagnostics().nativeBlackMeshGpuResidentMaskDispatchesV1!=1||
+           renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1||actual!=middleReference)
+            return fail("same-frame changed-view GPU mask must dispatch fresh");
     }
     if(!waitFor(middleExpected,middleReference))
         return fail("certified mixed changed immutable indirect buffer HDR oracle");
@@ -1108,12 +1130,26 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
     if(gpuMixed||gpuRasterMask){
         // Submit without the test's forced HDR readback before replacing the
         // owner; old in-flight query handles/reservation must remain retired.
+        if(gpuRasterMask){
+            bool reused=false;
+            for(unsigned i=0;i<4;++i){
+                if(!capture(scene,actual)||actual!=mixedReference)return fail("replacement reuse settle");
+                if(renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1==1){reused=true;break;}
+            }
+            if(!reused)return fail("replacement fixture did not obtain a reusable query");
+        }
         renderer.SetVerificationReadbackEnabled(false);
         if(!renderer.Render(scene))return fail("GPU query submit without verification readback");
+        if(gpuRasterMask&&(renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1!=1||
+            renderer.Diagnostics().nativeBlackMeshGpuResidentMaskDispatchesV1||
+            !renderer.Render(scene)||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1!=1||
+            renderer.Diagnostics().nativeBlackMeshGpuResidentMaskDispatchesV1))
+            return fail("in-flight reuse before replacement");
         renderer.SetVerificationReadbackEnabled(true);
         if(!renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget))
             return fail("GPU certified replacement registration");
         if(!capture(scene,actual)||renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1||
+           renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1||
            (actual!=baseReference&&actual!=mixedReference))return fail("old GPU result crossed replacement ownership");
         if(!waitFor(expected,mixedReference))return fail("replacement GPU frontier recovery");
     }
@@ -1132,6 +1168,7 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
             return fail("mask limited source registration");
         for(unsigned i=0;i<20;++i){
             if(!capture(scene,actual)||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskEntitiesV1||
+               renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskDispatchesV1||
                (actual!=baseReference&&actual!=mixedReference))return fail("mask over-budget complete fallback");
         }
         if(!renderer.SetBlackMeshStreamingSource(owner,temp.path.wstring(),loaded.pageLayout,ranges,budget,budget)||
@@ -1139,7 +1176,8 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
     }
     renderer.ClearBlackMeshStreamingSource(owner);
     if(!capture(scene,actual)||actual!=baseReference||renderer.Diagnostics().blackMeshStreamingDrawEntities||
-       renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskEntitiesV1)
+       renderer.Diagnostics().nativeBlackMeshGpuCertifiedMixedEntitiesV1||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskEntitiesV1||
+       renderer.Diagnostics().nativeBlackMeshGpuResidentMaskReusesV1||renderer.Diagnostics().nativeBlackMeshGpuResidentMaskDispatchesV1)
         return fail("certified mixed clear full-source fallback");
     if(gpuRasterMask)std::cout<<"PASS native GPU resident mask raster: same-frame indirect PBR, no membership/argument readback, change/restore/refine/replacement/budget/clear exact; bounded query reservations\n";
     if(gpuMixed)std::cout<<"PASS native GPU certified mixed resident selection: actual GPU draw, changed-view CPU fallback, restore/refine/replacement/clear exact; bounded query reservations\n";

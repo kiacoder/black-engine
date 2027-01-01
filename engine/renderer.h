@@ -366,6 +366,10 @@ struct RendererDiagnostics {
     // Actual selected triangle/cluster counts are intentionally not read back.
     std::uint32_t nativeBlackMeshGpuResidentMaskEntitiesV1=0;
     std::uint32_t nativeBlackMeshGpuResidentMaskSlotsV1=0;
+    // Per-frame owner counts: fresh GPU membership+mask dispatch pairs versus
+    // exact unchanged immutable argument reuse (zero mask dispatches).
+    std::uint32_t nativeBlackMeshGpuResidentMaskDispatchesV1=0;
+    std::uint32_t nativeBlackMeshGpuResidentMaskReusesV1=0;
     // Logical active+retired query reservations, not physical VRAM usage.
     std::uint32_t nativeBlackMeshGpuFrontierQueriesV1=0;
     std::uint64_t nativeBlackMeshGpuFrontierReservedBytesV1=0;

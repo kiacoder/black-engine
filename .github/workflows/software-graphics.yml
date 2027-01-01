@@ -225,6 +225,7 @@ jobs:
           if ($residentRaster.Count -ne 1) { throw 'Missing unique WARP GPU resident mask raster receipt' }
           $residentRasterProof = [string]$residentRaster[0].'system-out'
           if (!$residentRasterProof.Contains('PASS native GPU resident mask raster: same-frame indirect PBR, no membership/argument readback, change/restore/refine/replacement/budget/clear exact; bounded query reservations') -or !$residentRasterProof.Contains('PASS native certified mixed PBR verified WARP backend=Direct3D 12')) { throw 'Missing actual same-frame WARP GPU mask color raster proof' }
+          if (!$residentRasterProof.Contains('PASS unchanged resident GPU mask reused 6/6 frames, zero extra dispatch pairs, one query, exact HDR')) { throw 'Missing exact immutable GPU resident mask reuse proof' }
           $residentGpu = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_native_gpu_certified_mixed_pbr_warp' })
           if ($residentGpu.Count -ne 1) { throw 'Missing unique WARP native GPU resident mixed PBR receipt' }
           $residentGpuProof = [string]$residentGpu[0].'system-out'

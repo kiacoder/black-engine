@@ -284,6 +284,12 @@
       "scope": "Verified software WARP and physical RTX 4060 Vulkan/D3D12, Jan 1 Tehran"
     },
     {
+      "label": "Unchanged resident GPU mask reuse",
+      "value": "6/6 frames; zero extra dispatch pairs",
+      "detail": "Actual native normal-mapped PBR, one retained immutable query across six unchanged frames and 9,216 exact HDR pixels per frame. Changed inputs dispatch fresh; in-flight reuse/replacement, constrained-budget recovery and clear exact. Dispatch count, not FPS or measured memory savings.",
+      "scope": "Verified software WARP and physical RTX 4060 Vulkan/D3D12, Jan 1 Tehran"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",
