@@ -362,6 +362,10 @@ struct RendererDiagnostics {
     std::uint32_t nativeBlackMeshCertifiedMixedBaseClustersV1=0;
     // Actual resident draws whose current complete plan came from GPU output.
     std::uint32_t nativeBlackMeshGpuCertifiedMixedEntitiesV1=0;
+    // Same-submission GPU argument mask draws; slots include zero-count draws.
+    // Actual selected triangle/cluster counts are intentionally not read back.
+    std::uint32_t nativeBlackMeshGpuResidentMaskEntitiesV1=0;
+    std::uint32_t nativeBlackMeshGpuResidentMaskSlotsV1=0;
     // Logical active+retired query reservations, not physical VRAM usage.
     std::uint32_t nativeBlackMeshGpuFrontierQueriesV1=0;
     std::uint64_t nativeBlackMeshGpuFrontierReservedBytesV1=0;
@@ -484,6 +488,9 @@ struct RendererOptionsV1 {
     // Opt-in asynchronous GPU membership selection with current CPU-projected
     // error keys. Exact current owner/scene snapshot or CPU fallback.
     bool nativeBlackMeshGpuCertifiedMixedRasterV1=false;
+    // Opt-in same-submission mask: all candidate pages must fit and be resident.
+    // CPU projection/hysteresis retained; no membership/argument readback.
+    bool nativeBlackMeshGpuResidentMaskRasterV1=false;
 };
 // World-space skin palettes; each bound Scene entity retains immutable
 // topology, UV/material ownership and its own GPU deformation buffers.

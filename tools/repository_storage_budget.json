@@ -59,9 +59,9 @@
     },
     {
       "path": "engine/renderer.cpp",
-      "oid": "0bbc7cb8daec33fc96cf3b3cbf400a1a85b24c97",
-      "bytes": 884771,
-      "reason": "Reviewed opt-in asynchronous certified GPU membership, exact current snapshot and CPU fallback, completion-fenced bounded active/retired queries and exact WARP resident raster. Existing fallback and storage caps unchanged."
+      "oid": "1a0a7a632076f501f442a992a63e5f4017fde086",
+      "bytes": 893359,
+      "reason": "Reviewed opt-in same-frame all-resident GPU argument mask and retained asynchronous membership/CPU fallback. Exact WARP and RTX Vulkan/D3D12 HDR oracles, bounded active/retired query resources and budget recovery. Storage caps unchanged."
     },
     {
       "path": "engine/shaders/black_horizon_gi_world_sources.h",

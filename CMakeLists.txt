@@ -1366,6 +1366,11 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
     set_tests_properties(black_mesh_certified_resident_args_warp PROPERTIES
         TIMEOUT 90 RUN_SERIAL TRUE LABELS "software-graphics"
         ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1;BLACK_ENGINE_D3D12_OFFLINE_SHADERS=1;BLACK_ENGINE_D3D12_VERIFY_OFFLINE_SHADERS=1")
+    add_test(NAME black_mesh_native_gpu_resident_mask_pbr_warp
+        COMMAND black_mesh_streamed_scene_warp_tests --gpu-raster-mask-warp)
+    set_tests_properties(black_mesh_native_gpu_resident_mask_pbr_warp PROPERTIES
+        TIMEOUT 360 RUN_SERIAL TRUE LABELS "software-graphics"
+        ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1;BLACK_ENGINE_D3D12_OFFLINE_SHADERS=1;BLACK_ENGINE_D3D12_VERIFY_OFFLINE_SHADERS=1")
     option(BLACK_ENGINE_NATIVE_STREAMED_SCENE_TESTS
         "Opt in to physical NVIDIA D3D12/Vulkan streamed framebuffer tests" OFF)
     if(BLACK_ENGINE_NATIVE_STREAMED_SCENE_TESTS)
@@ -1408,6 +1413,13 @@ add_executable(renderer_scene_tests tests/renderer_scene_tests.cpp)
             COMMAND black_mesh_streamed_scene_warp_tests --gpu-resident-mask-vulkan)
         set_tests_properties(black_mesh_certified_resident_args_d3d12 black_mesh_certified_resident_args_vulkan
             PROPERTIES TIMEOUT 90 RUN_SERIAL TRUE LABELS "native-graphics"
+            ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
+        add_test(NAME black_mesh_native_gpu_resident_mask_pbr_d3d12
+            COMMAND black_mesh_streamed_scene_warp_tests --gpu-raster-mask-d3d12)
+        add_test(NAME black_mesh_native_gpu_resident_mask_pbr_vulkan
+            COMMAND black_mesh_streamed_scene_warp_tests --gpu-raster-mask-vulkan)
+        set_tests_properties(black_mesh_native_gpu_resident_mask_pbr_d3d12 black_mesh_native_gpu_resident_mask_pbr_vulkan
+            PROPERTIES TIMEOUT 360 RUN_SERIAL TRUE LABELS "native-graphics"
             ENVIRONMENT "BLACK_ENGINE_SUPPRESS_ERROR_DIALOGS=1")
         set_tests_properties(black_mesh_native_certified_mixed_pbr_d3d12 black_mesh_native_certified_mixed_pbr_vulkan
             PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE LABELS "native-graphics"

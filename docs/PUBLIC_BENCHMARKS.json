@@ -278,6 +278,12 @@
       "scope": "Verified WARP and physical RTX 4060 Vulkan/D3D12, Jan 1 Tehran"
     },
     {
+      "label": "Same-frame GPU resident PBR raster parity",
+      "value": "9,216 exact HDR pixels per oracle",
+      "detail": "Actual normal-mapped native Renderer uses 39 pre-resident candidate slots and GPU-produced indirect arguments in the same frame, no membership/argument readback. Independent mixed/intermediate/refined geometry oracles, restore, in-flight replacement, budget fallback and clear exact. No selected triangle count readback, FPS or VRAM claim.",
+      "scope": "Verified software WARP and physical RTX 4060 Vulkan/D3D12, Jan 1 Tehran"
+    },
+    {
       "label": "Tracked source tree",
       "value": "2,968 files / 125.99 MB",
       "detail": "125,992,753 tracked bytes, including docs, research and tracked binary assets. Excludes Git history and all local artifacts.",

@@ -433,6 +433,9 @@ struct Renderer::Impl {
     bool nativeBlackMeshAdaptiveRootRasterV1_=false;
     bool nativeBlackMeshCertifiedMixedRasterV1_=false;
     bool nativeBlackMeshGpuCertifiedMixedRasterV1_=false,nativeGpuFrontierDisabled_=false;
+    bool nativeBlackMeshGpuResidentMaskRasterV1_=false;
+    rhi::ShaderHandle nativeGpuMaskShader_{};
+    rhi::ComputePipelineHandle nativeGpuMaskPipeline_{};
     rhi::ShaderHandle nativeGpuFrontierShader_{};
     rhi::ComputePipelineHandle nativeGpuFrontierPipeline_{};
     std::uint64_t nativeGpuFrontierBytes_=0;
@@ -884,8 +887,9 @@ struct Renderer::Impl {
     struct NativeGpuFrontierQueryV1 {
         mesh::CertifiedPbrGpuSelectionInputV1 input;
         std::array<std::uint64_t,5> sceneKey{};
-        std::array<rhi::BufferHandle,4> buffers{};
-        std::array<std::uint64_t,4> sizes{};
+        std::array<rhi::BufferHandle,8> buffers{};
+        std::array<std::uint64_t,8> sizes{};
+        bool residentMask=false;
         rhi::BufferHandle readback{};
         std::uint64_t fence=0,reservedBytes=0;
         bool recorded=false;
@@ -932,6 +936,7 @@ struct Renderer::Impl {
         bool nativeRootEligible=false;
         bool nativeMixedSelected=false;
         bool nativeGpuSelected=false;
+        mesh::CertifiedPbrGpuSelectionInputV1 nativeMaskInput;
         std::unique_ptr<NativeGpuFrontierQueryV1> nativeGpuQuery;
         std::uint32_t nativeMixedCoarseNodes=0,nativeMixedBaseClusters=0;
         std::vector<mesh::NativePbrNodeBoundaryProofV1> nativeMixedCertificates;
@@ -2692,6 +2697,9 @@ void main() {
         if(options.nativeBlackMeshGpuCertifiedMixedRasterV1&&!nativeBlackMeshCertifiedMixedRasterV1_)
             return Fail("Native GPU certified mixed raster requires the CPU mixed option");
         nativeBlackMeshGpuCertifiedMixedRasterV1_=options.nativeBlackMeshGpuCertifiedMixedRasterV1;
+        if(options.nativeBlackMeshGpuResidentMaskRasterV1&&!nativeBlackMeshGpuCertifiedMixedRasterV1_)
+            return Fail("Native GPU resident mask requires the GPU certified mixed option");
+        nativeBlackMeshGpuResidentMaskRasterV1_=options.nativeBlackMeshGpuResidentMaskRasterV1;
         nativeBlackMeshAdaptiveRootRefinePixelsV1_=options.nativeBlackMeshAdaptiveRootRefinePixelsV1;
         nativeBlackMeshAdaptiveRootCoarsenPixelsV1_=options.nativeBlackMeshAdaptiveRootCoarsenPixelsV1;
         if(options.nativeBlackMeshShadowSourceRanges&&(!native||!nativeBlackMeshSourceTriangleBudget_))return Fail("Native shadow source ranges require native source budget");
@@ -7400,22 +7408,46 @@ void main() {
         return true;
     }
 
+    bool EnsureNativeGpuMaskPipeline(){
+        if(nativeGpuMaskPipeline_)return true;
+        if(!EnsureNativeGpuFrontierPipeline())return false;
+        const bool vulkan=device->Api()==rhi::Api::Vulkan;
+        const auto* code=vulkan?shaders::kCertifiedResidentArgsGlsl:shaders::kCertifiedResidentArgsHlsl;
+        nativeGpuMaskShader_=device->CreateShader(rhi::ShaderStage::Compute,code,std::strlen(code),"main",vulkan?"comp":"cs_5_0");
+        const rhi::ComputeStorageBindingDesc bindings[]={{0,rhi::StorageBufferAccess::ReadOnly},
+            {1,rhi::StorageBufferAccess::ReadOnly},{2,rhi::StorageBufferAccess::ReadOnly},
+            {3,rhi::StorageBufferAccess::WriteOnly},{4,rhi::StorageBufferAccess::WriteOnly}};
+        if(nativeGpuMaskShader_)nativeGpuMaskPipeline_=device->CreateComputePipeline({nativeGpuMaskShader_,bindings,5});
+        if(!nativeGpuMaskPipeline_){
+            if(nativeGpuMaskShader_)device->Destroy(nativeGpuMaskShader_);
+            nativeGpuMaskShader_={};return false;
+        }
+        return true;
+    }
+
     // One immutable query per owner; no extra submission/wait. The total
     // budget includes the host snapshot plus GPU buffers and readback.
     void PrepareNativeGpuFrontierQuery(StreamingBinding& binding,
-        mesh::CertifiedPbrGpuSelectionInputV1 input,const Scene& scene){
-        if(binding.nativeGpuQuery||nativeGpuFrontierQueries_>=8||!EnsureNativeGpuFrontierPipeline())return;
+        mesh::CertifiedPbrGpuSelectionInputV1 input,const Scene& scene,
+        std::span<const mesh::CertifiedResidentGpuSlotV1> slots={},std::uint32_t baseCount=0){
+        if(nativeGpuFrontierDisabled_||binding.nativeGpuQuery||nativeGpuFrontierQueries_>=8||!EnsureNativeGpuFrontierPipeline())return;
         const std::uint64_t nodeBytes=input.nodes.size()*sizeof(mesh::CertifiedPbrGpuNodeV1);
         const std::uint64_t clusterBytes=input.clusters.size()*sizeof(mesh::CertifiedPbrGpuClusterV1);
         const std::uint64_t resultBytes=(input.clusters.size()+1u)*sizeof(std::uint32_t);
-        const std::uint64_t reserved=2u*(nodeBytes+clusterBytes)+2u*resultBytes+sizeof(std::uint32_t)*6u;
+        const bool mask=!slots.empty();
+        if(mask&&(!EnsureNativeGpuMaskPipeline()||!mesh::ValidateCertifiedResidentGpuSlotsV1(slots,
+            static_cast<std::uint32_t>(input.clusters.size()),baseCount)))return;
+        const std::uint64_t slotBytes=slots.size()*sizeof(mesh::CertifiedResidentGpuSlotV1);
+        const std::uint64_t argBytes=slots.size()*sizeof(rhi::DrawIndexedIndirectArgs);
+        const std::uint64_t reserved=2u*(nodeBytes+clusterBytes)+2u*resultBytes+sizeof(std::uint32_t)*6u+
+            (mask?2u*slotBytes+argBytes+5u*sizeof(std::uint32_t):0u);
         constexpr std::uint64_t limit=8u*1024u*1024u;
         if(!nodeBytes||!clusterBytes||reserved>2u*1024u*1024u||reserved>limit-nativeGpuFrontierBytes_)return;
         try{
             binding.nativeGpuQuery=std::make_unique<NativeGpuFrontierQueryV1>();
             auto& q=*binding.nativeGpuQuery;
             q.reservedBytes=reserved;nativeGpuFrontierBytes_+=reserved;++nativeGpuFrontierQueries_;
-            q.input=std::move(input);q.sceneKey=NativeGpuFrontierSceneKey(scene);
+            q.input=std::move(input);q.sceneKey=NativeGpuFrontierSceneKey(scene);q.residentMask=mask;
             const std::array<std::uint32_t,6> params{static_cast<std::uint32_t>(q.input.nodes.size()),
                 static_cast<std::uint32_t>(q.input.clusters.size()),q.input.refineLow,q.input.refineHigh,q.input.coarsenLow,q.input.coarsenHigh};
             std::vector<std::uint32_t> initial(q.input.clusters.size()+1u,kNativeGpuFrontierGuard);
@@ -7429,6 +7461,20 @@ void main() {
                 d.residency=rhi::MemoryResidency::DeviceLocal;d.debugName=L"BlackMeshCertifiedFrontierQuery";
                 q.buffers[i]=device->CreateBuffer(d);
                 if(!q.buffers[i]){ReleaseNativeGpuFrontier(binding);return;}
+            }
+            if(mask){
+                const std::array<std::uint32_t,4> maskParams{static_cast<std::uint32_t>(q.input.clusters.size()),
+                    baseCount,static_cast<std::uint32_t>(slots.size()),kNativeGpuFrontierGuard};
+                q.sizes[4]=slotBytes;q.sizes[5]=sizeof(maskParams);q.sizes[6]=argBytes;q.sizes[7]=sizeof(std::uint32_t);
+                const std::array<const void*,4> maskData{slots.data(),maskParams.data(),nullptr,nullptr};
+                for(unsigned i=4;i<8;++i){
+                    rhi::BufferDesc d{};d.sizeBytes=q.sizes[i];d.initialData=maskData[i-4];d.usage=i<6?ro:rw;
+                    if(i==6)d.usage|=std::uint16_t(rhi::BufferUsage::IndirectArgs);
+                    d.residency=rhi::MemoryResidency::DeviceLocal;d.debugName=L"BlackMeshResidentMask";
+                    q.buffers[i]=device->CreateBuffer(d);
+                    if(!q.buffers[i]){ReleaseNativeGpuFrontier(binding);return;}
+                }
+                return; // No readback buffer exists on the mask path.
             }
             rhi::BufferDesc read{};read.sizeBytes=resultBytes;read.usage=std::uint16_t(rhi::BufferUsage::CopyDestination);
             read.residency=rhi::MemoryResidency::Readback;read.debugName=L"BlackMeshCertifiedFrontierReadback";
@@ -7493,8 +7539,18 @@ void main() {
             for(unsigned i=0;ok&&i<4;++i)ok=device->TransitionBuffer(command,q.buffers[i],
                 i==3?rhi::BufferState::StorageReadWrite:rhi::BufferState::StorageRead)&&
                 device->BindStorageBuffer(command,i,q.buffers[i],0,q.sizes[i]);
-            ok=ok&&device->Dispatch(command,static_cast<std::uint32_t>((q.input.clusters.size()+63u)/64u),1,1)&&
-                device->TransitionBuffer(command,q.buffers[3],rhi::BufferState::CopySource)&&
+            ok=ok&&device->Dispatch(command,static_cast<std::uint32_t>((q.input.clusters.size()+63u)/64u),1,1);
+            if(q.residentMask){
+                ok=ok&&device->BindComputePipeline(command,nativeGpuMaskPipeline_);
+                const std::array<unsigned,5> order{3,4,5,6,7};
+                for(unsigned i=0;ok&&i<order.size();++i){
+                    const auto j=order[i];
+                    ok=device->TransitionBuffer(command,q.buffers[j],i<3?rhi::BufferState::StorageRead:rhi::BufferState::StorageWrite)&&
+                        device->BindStorageBuffer(command,i,q.buffers[j],0,q.sizes[j]);
+                }
+                ok=ok&&device->Dispatch(command,1,1,1)&&
+                    device->TransitionBuffer(command,q.buffers[6],rhi::BufferState::IndirectArgument);
+            }else ok=ok&&device->TransitionBuffer(command,q.buffers[3],rhi::BufferState::CopySource)&&
                 device->TransitionBuffer(command,q.readback,rhi::BufferState::CopyDestination)&&
                 device->CopyBuffer(command,q.buffers[3],0,q.readback,0,q.sizes[3])&&
                 device->TransitionBuffer(command,q.readback,rhi::BufferState::HostRead);
@@ -7525,7 +7581,12 @@ void main() {
             NativePbrNodeErrors(scene,binding,*found->second,false,errors);
         binding.nativeGpuSelected=false;
         if(valid){
-            binding.nativeGpuSelected=NativeGpuFrontierResult(scene,binding,*found->second,errors,selected);
+            if(nativeBlackMeshGpuResidentMaskRasterV1_){
+                binding.nativeMaskInput={};
+                if(!nativeGpuFrontierDisabled_&&found->second->geometry.clusters.size()<=16384u&&EnsureNativeGpuMaskPipeline())
+                    (void)mesh::BuildCertifiedPbrGpuSelectionInputV1(*found->second,binding.nativeMixedCertificates,errors,binding.nativeMixedStates,
+                        nativeBlackMeshAdaptiveRootRefinePixelsV1_,nativeBlackMeshAdaptiveRootCoarsenPixelsV1_,binding.nativeMaskInput);
+            }else binding.nativeGpuSelected=NativeGpuFrontierResult(scene,binding,*found->second,errors,selected);
             if(!binding.nativeGpuSelected)valid=mesh::SelectCertifiedPbrFrontierV1(*found->second,binding.nativeMixedCertificates,errors,binding.nativeMixedStates,
                 nativeBlackMeshAdaptiveRootRefinePixelsV1_,nativeBlackMeshAdaptiveRootCoarsenPixelsV1_,selected);
         }
@@ -7544,6 +7605,18 @@ void main() {
                 logical+=bytes;
             }
             if(valid){
+                if(nativeBlackMeshGpuResidentMaskRasterV1_&&!binding.nativeMaskInput.clusters.empty()&&
+                   binding.nativeMaskInput.clusters.size()<=16384u){
+                    std::uint64_t all=0;bool fit=true;
+                    for(const auto& page:layout.pages){
+                        if(page.payloadBytes>binding.nativeMixedCpuBudget-all||page.payloadBytes>binding.nativeMixedGpuBudget-all){fit=false;break;}
+                        all+=page.payloadBytes;
+                    }
+                    if(fit){
+                        nextPages.resize(layout.pages.size());
+                        for(std::size_t i=0;i<nextPages.size();++i)nextPages[i]=static_cast<std::uint32_t>(i);
+                    }
+                }
                 binding.nativeProtectedPages=std::move(nextPages);
                 binding.nativeMixedStates=std::move(selected.coarseStates);
                 binding.demandClusters=std::move(selected.clusters);
@@ -7558,6 +7631,7 @@ void main() {
             ReleaseNativeGpuFrontier(binding);
         // Invalid view, mixed topology, or admission: prefer complete lossless
         // geometry, never a partial frontier or the prior coarse representation.
+        binding.nativeMaskInput={};
         binding.demandClusters=binding.nativeBaseClusters;
         std::fill(binding.nativeMixedStates.begin(),binding.nativeMixedStates.end(),std::uint8_t{0});
         binding.nativeRootSelected=false;binding.nativeMixedSelected=false;binding.nativeGpuSelected=false;
@@ -7570,7 +7644,8 @@ void main() {
         HarvestRetiredNativeGpuFrontiers();
         for(auto& [owner,binding]:streamingBindings_){
             if(!binding.nativeBaseRaster||!binding.runtime)continue;
-            binding.nativeBaseReady=false;binding.nativeGpuSelected=false;
+            binding.nativeBaseReady=false;binding.nativeGpuSelected=false;binding.nativeMaskInput={};
+            if(nativeBlackMeshGpuResidentMaskRasterV1_)ReleaseNativeGpuFrontier(binding);
             // A prior aborted encoder never published a fence. Discard its
             // prepared/recorded query before recording another frame.
             if(binding.nativeGpuQuery&&(!binding.nativeGpuQuery->fence||
@@ -7602,6 +7677,38 @@ void main() {
                 for(auto page:protectedPages)if(!binding.runtime->IsPageReady(page))
                     (void)binding.runtime->RequestPage(page,frameSerial,false);
                 binding.runtime->Pump(frameSerial);
+                // The mask requires a complete permutation of current resident
+                // page-local arguments. Missing pages leave the CPU path intact.
+                if(nativeBlackMeshGpuResidentMaskRasterV1_&&!binding.nativeMaskInput.clusters.empty()&&
+                   binding.nativeMixedLayout&&protectedPages.size()==binding.nativeMixedLayout->pages.size()){
+                    const auto count=static_cast<std::uint32_t>(binding.nativeMaskInput.clusters.size());
+                    std::vector<std::uint32_t> ids(count);
+                    for(std::uint32_t i=0;i<count;++i)ids[i]=i;
+                    std::vector<mesh::BlackMeshResidentDrawBatch> allPlan;
+                    if(binding.runtime->BuildResidentDrawPlan(ids,frameSerial,allPlan)==mesh::BlackMeshDrawPlanResult::ready){
+                        std::vector<mesh::CertifiedResidentGpuSlotV1> slots;slots.reserve(count);
+                        bool valid=true;const bool normalMapped=owner->material->normalMap.width!=0;
+                        for(const auto& page:allPlan){
+                            const auto& streams=page.packedLayout.streams;
+                            if(!page.packedBuffer||!page.normals||!page.texcoords0||(normalMapped&&!page.tangents)||
+                               !streams[0].bytes||!streams[1].bytes||!streams[2].bytes||!streams[4].bytes||
+                               (normalMapped&&!streams[3].bytes)||page.arguments.empty()||page.arguments.size()!=page.clusterIds.size()){
+                                valid=false;break;
+                            }
+                            for(std::size_t i=0;i<page.arguments.size();++i){
+                                const auto& arg=page.arguments[i];
+                                slots.push_back({page.clusterIds[i],arg.indexCountPerInstance,arg.firstIndex,arg.vertexOffset});
+                            }
+                        }
+                        if(valid){
+                            PrepareNativeGpuFrontierQuery(binding,std::move(binding.nativeMaskInput),scene,slots,
+                                static_cast<std::uint32_t>(binding.nativeBaseClusters.size()));
+                            if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask){
+                                binding.nativeBasePlan=std::move(allPlan);binding.nativeBaseReady=true;continue;
+                            }
+                        }
+                    }
+                }
                 // Reacquire the resident handles from the current frame; do
                 // not keep a cached handle valid merely because a page ID is
                 // ready. Only the exact immutable indirect arguments persist.
@@ -7659,14 +7766,17 @@ void main() {
     bool DrawNativeBaseRaster(rhi::CommandListHandle commandList,const GeometryBatch& batch,const Scene& scene,
         bool normalMapped,bool& used,std::uint32_t& pages,std::uint32_t& clusters,
         std::uint32_t& roots,std::uint64_t& triangles,std::uint32_t& mixedEntities,
-        std::uint32_t& mixedNodes,std::uint32_t& mixedLeaves,std::uint32_t& gpuEntities){
+        std::uint32_t& mixedNodes,std::uint32_t& mixedLeaves,std::uint32_t& gpuEntities,
+        std::uint32_t& maskEntities,std::uint32_t& maskSlots){
         used=false;
         if(!nativeBlackMeshStreamedBaseRasterV1_||!scene.IsBlackMeshLodEnabled(batch.entity)||
            batch.activeCpuMesh!=batch.sourceMesh||batch.activeMesh.vertices!=batch.mesh.vertices)return true;
         const auto found=streamingBindings_.find(batch.sourceMesh);
         if(found==streamingBindings_.end())return true;
         const auto& binding=found->second;
-        const auto args=binding.nativeMixedSelected?binding.nativeMixedArgs:
+        if(binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask&&!binding.nativeGpuQuery->recorded)return true;
+        const bool mask=binding.nativeGpuQuery&&binding.nativeGpuQuery->residentMask&&binding.nativeGpuQuery->recorded;
+        const auto args=mask?binding.nativeGpuQuery->buffers[6]:binding.nativeMixedSelected?binding.nativeMixedArgs:
             binding.nativeRootSelected?binding.nativeRootArgs:binding.nativeBaseArgs;
         if(!binding.nativeBaseRaster||!binding.nativeBaseReady||!args)return true;
         if(!device->TransitionBuffer(commandList,args,rhi::BufferState::IndirectArgument))return false;
@@ -7681,10 +7791,14 @@ void main() {
                !device->DrawIndexedIndirect(commandList,args,offset,static_cast<std::uint32_t>(page.arguments.size()),
                                             sizeof(rhi::DrawIndexedIndirectArgs)))return false;
             offset+=std::uint64_t(page.arguments.size())*sizeof(rhi::DrawIndexedIndirectArgs);
-            ++pages;clusters+=static_cast<std::uint32_t>(page.arguments.size());
-            for(const auto& arg:page.arguments)triangles+=arg.indexCountPerInstance/3u;
-            ++gpuIndirectDrawCalls_;instancesSubmitted_+=static_cast<std::uint32_t>(page.arguments.size());
+            ++pages;
+            if(mask)maskSlots+=static_cast<std::uint32_t>(page.arguments.size());
+            else{clusters+=static_cast<std::uint32_t>(page.arguments.size());
+                for(const auto& arg:page.arguments)triangles+=arg.indexCountPerInstance/3u;}
+            ++gpuIndirectDrawCalls_;
+            if(!mask)instancesSubmitted_+=static_cast<std::uint32_t>(page.arguments.size());
         }
+        if(mask){++maskEntities;used=true;return true;}
         if(binding.nativeRootSelected)++roots;
         if(binding.nativeMixedSelected){
             ++mixedEntities;mixedNodes+=binding.nativeMixedCoarseNodes;mixedLeaves+=binding.nativeMixedBaseClusters;
@@ -11763,7 +11877,7 @@ void main() {
 
         std::uint32_t nativeBaseDrawEntities=0,nativeBaseDrawPages=0,nativeBaseDrawClusters=0;
         std::uint32_t nativeRootDrawEntities=0;std::uint64_t nativeResidentTriangles=0;
-        std::uint32_t nativeMixedEntities=0,nativeMixedNodes=0,nativeMixedLeaves=0,nativeGpuEntities=0;
+        std::uint32_t nativeMixedEntities=0,nativeMixedNodes=0,nativeMixedLeaves=0,nativeGpuEntities=0,nativeMaskEntities=0,nativeMaskSlots=0;
         const auto drawAtlasOrStreamed =
             [&](BatchLodAtlas* atlas) -> bool {
                 device->BindInstanceBuffer(commandList, {}, 0);
@@ -12410,7 +12524,7 @@ void main() {
                 }
                 if(nativeBaseMaterialBound){
                     bool used=false;
-                    if(!DrawNativeBaseRaster(commandList,batch,scene,normalMappedDraw,used,nativeBaseDrawPages,nativeBaseDrawClusters,nativeRootDrawEntities,nativeResidentTriangles,nativeMixedEntities,nativeMixedNodes,nativeMixedLeaves,nativeGpuEntities))
+                    if(!DrawNativeBaseRaster(commandList,batch,scene,normalMappedDraw,used,nativeBaseDrawPages,nativeBaseDrawClusters,nativeRootDrawEntities,nativeResidentTriangles,nativeMixedEntities,nativeMixedNodes,nativeMixedLeaves,nativeGpuEntities,nativeMaskEntities,nativeMaskSlots))
                         return Fail("Native streamed base material draw: "+device->LastError());
                     if(used){
                         ++nativeBaseDrawEntities;
@@ -13490,6 +13604,8 @@ void main() {
         frameDiagnostics_.nativeBlackMeshCertifiedMixedCoarseNodesV1=nativeMixedNodes;
         frameDiagnostics_.nativeBlackMeshCertifiedMixedBaseClustersV1=nativeMixedLeaves;
         frameDiagnostics_.nativeBlackMeshGpuCertifiedMixedEntitiesV1=nativeGpuEntities;
+        frameDiagnostics_.nativeBlackMeshGpuResidentMaskEntitiesV1=nativeMaskEntities;
+        frameDiagnostics_.nativeBlackMeshGpuResidentMaskSlotsV1=nativeMaskSlots;
         frameDiagnostics_.nativeBlackMeshGpuFrontierQueriesV1=nativeGpuFrontierQueries_;
         frameDiagnostics_.nativeBlackMeshGpuFrontierReservedBytesV1=nativeGpuFrontierBytes_;
         frameDiagnostics_.blackMeshStreamingPinnedFallbackDrawEntities = 0u;
