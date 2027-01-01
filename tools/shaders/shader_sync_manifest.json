@@ -1,11 +1,11 @@
 {
   "compiler": "shaderc v2022.3 ndk-r27-beta1\nspirv-tools v2022.4 ndk-r27-beta1\nglslang ndk-r27-beta1\n\nTarget: SPIR-V 1.0",
   "d3d12Archive": {
-    "currentEntries": 129,
+    "currentEntries": 130,
     "currentWithoutExactArchiveEntry": [],
-    "exactMatches": 129,
+    "exactMatches": 130,
     "fallbackSourceSha256": {},
-    "publishedEntries": 129,
+    "publishedEntries": 130,
     "scope": "archive_integrity_only; exact source match gates the existing runtime compiler fallback",
     "supersededArchiveEntries": []
   },
@@ -732,7 +732,10 @@
     "engine/shaders/black_mesh_certified_frontier.comp": "8da32106bf4502a28a5fe9c5bb7d31718f6b7dbe322beb08e2bca326e46a87f1",
     "engine/shaders/black_mesh_certified_frontier.hlsl": "0da7b823fd3052b8050b42111a724f633a7afb3c63b32926395679a88878e5b0",
     "engine/shaders/black_mesh_certified_frontier_comp.spv": "bbb0f1f6d6557d67748d9766873de2b156805640baf5e5fcd583afc4fcb1157a",
-    "engine/shaders/black_mesh_certified_frontier_sources.h": "e70bf48c49c889e782f4e6e7d57dae44cb7790f4ed9c23736e59c6a8932e8e5f",
+    "engine/shaders/black_mesh_certified_frontier_sources.h": "17ab90e9f91525996e104336c0e405b43d68859a395c450aaaf82bf2fa5eba19",
+    "engine/shaders/black_mesh_certified_resident_args.comp": "89a0553cc95588d918cd9ddf13d81fee7e5f0b61f9e4e9130be67da98fe3a51d",
+    "engine/shaders/black_mesh_certified_resident_args.hlsl": "3542adf9a5154d7542f7edd5816859ce0bdfc4369f73a96ec9e015332a37f654",
+    "engine/shaders/black_mesh_certified_resident_args_comp.spv": "751b0f6be41a473df1a2184afd1950bd6d9cb33cdea577d96fcd1a223c5c4b18",
     "engine/shaders/black_mesh_cull.comp": "0b4a4415f188474b59c888fa9d13b2afa5e9e334d0f5b284cac117e825ed9ab3",
     "engine/shaders/black_mesh_cull.hlsl": "5c9b1992bfec04ed52262ac23360f061c83067cb9c9c0777c576403f3605d605",
     "engine/shaders/black_mesh_hierarchy_cull.comp": "f8fc8cbde3408c74fca4986b233491f8ed7d2c58b4c716dc238dc3f08444dae7",
@@ -886,7 +889,7 @@
     "engine/shaders/generated/black_bvg_live_queue_trace_source.h": "a3bc7305caacfe857c33ed8e2351d49b199f27a5f9d22d26f6796d4f75813c45",
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": "329de7f1656827dd31c7d76eef4ad734bd7b52ea22a10b86a0504b6d91fecb2c",
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": "92417f4a0d4a7f10c13fa163367a442de172d58ca26ed809f905249f17b7541c",
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "06b808166d3262a2db826a3971ef0b450f7ec47bef816a05f22669afc4d1d4b5",
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": "6dfa923dfb9fb2505cbf193db38fba4209cdc3e966825aae28ea75704e120ea7",
     "engine/shaders/generated/black_geometry_buffer_source.h": "bd40333369c4e1cbf8fdbb847da45403c04c5676773e6bc620f4495a2499d3f3",
     "engine/shaders/generated/black_geometry_resolve_source.h": "10c6afc3a174b96c5bf5fac4e21f0a4677a4bf415906e52b3e728ea5d763ba0e",
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": "118d462bc4264ad8fd5e0c7bac3ca8d6284234e677821d67607fdaed555d82f2",
@@ -985,7 +988,7 @@
     "tools/compile_bvg_area16_shaders.py": "de783a066b9a3bc8f1d8b56c8917761da0c6d7479b486b6135c368d34e9fe656",
     "tools/compile_bvg_live_queue_shaders.py": "97cc8046e2983915edc550a94dce451d4212096477fb73b6f059e90db877e3b7",
     "tools/compile_bvg_queue_replay_shader.py": "1da7fe4d5a3ec231eb6fd1916b1ceaf520a4b078825adf74fd1980b6e061223b",
-    "tools/compile_certified_frontier_shader.py": "6e07afa253244196c675ae1d82b56fbcbb5d8702bddcdf1c8f7fa79caa9f4fbd",
+    "tools/compile_certified_frontier_shader.py": "8962c2427f000c19314182be92816c0a0b45285b4842c4961be957836abd7265",
     "tools/compile_cloud_history_shader.py": "014dfb6bddc6926626295acd00bc93fe98292ff5706daecae1434800a1724289",
     "tools/compile_clustered_lighting_shader.py": "dfa1ef588fb6a1141f20a9eec0de60044012884e53ec7e641d31918ade748096",
     "tools/compile_d3d12_builtin_bytecode.py": "6dac0e40851058809ac2a255390cfb2995063e0554aea48daa57908763a4c858",
@@ -1404,13 +1407,19 @@
       "checked": [
         "engine/shaders/black_mesh_certified_frontier.comp",
         "engine/shaders/black_mesh_certified_frontier.hlsl",
-        "engine/shaders/black_mesh_certified_frontier_comp.spv"
+        "engine/shaders/black_mesh_certified_frontier_comp.spv",
+        "engine/shaders/black_mesh_certified_resident_args.comp",
+        "engine/shaders/black_mesh_certified_resident_args.hlsl",
+        "engine/shaders/black_mesh_certified_resident_args_comp.spv"
       ],
       "reads": [
         "engine/shaders/black_mesh_certified_frontier.comp",
         "engine/shaders/black_mesh_certified_frontier.hlsl",
         "engine/shaders/black_mesh_certified_frontier_comp.spv",
-        "engine/shaders/black_mesh_certified_frontier_sources.h"
+        "engine/shaders/black_mesh_certified_frontier_sources.h",
+        "engine/shaders/black_mesh_certified_resident_args.comp",
+        "engine/shaders/black_mesh_certified_resident_args.hlsl",
+        "engine/shaders/black_mesh_certified_resident_args_comp.spv"
       ],
       "result": "pass",
       "scope": "compiler"
@@ -4481,6 +4490,15 @@
       "header": "black_mesh_certified_frontier_comp.h",
       "source": "engine/shaders/black_mesh_certified_frontier.comp",
       "sourceSha256": "8da32106bf4502a28a5fe9c5bb7d31718f6b7dbe322beb08e2bca326e46a87f1"
+    },
+    "engine/shaders/black_mesh_certified_resident_args_comp.spv": {
+      "binarySha256": "751b0f6be41a473df1a2184afd1950bd6d9cb33cdea577d96fcd1a223c5c4b18",
+      "compilerVerifiedBy": [
+        "tools/compile_certified_frontier_shader.py"
+      ],
+      "header": "black_mesh_certified_resident_args_comp.h",
+      "source": "engine/shaders/black_mesh_certified_resident_args.comp",
+      "sourceSha256": "89a0553cc95588d918cd9ddf13d81fee7e5f0b61f9e4e9130be67da98fe3a51d"
     },
     "engine/shaders/black_scene_deferred_resolve_frag.spv": {
       "binarySha256": "78ba99afdc8174c43ee6dd76cf22646d6e7be67abe7b83078c7651fc1c602a80",

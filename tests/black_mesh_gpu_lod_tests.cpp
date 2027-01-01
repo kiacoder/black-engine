@@ -801,6 +801,55 @@ int main() {
                 Check(!BuildCertifiedPbrGpuSelectionInputV1(staticAtlas,proofs,nonfinite,states,2,1,packed)&&
                     packed.nodes.size()==packedCount,"nonfinite GPU error input rejected transactionally");
                 std::cout<<"PBR GPU integer key plan: 17 CPU-equivalent frontier cases at exact double boundaries; no shader FP64 required\n";
+                // Fixed page-local draw-slot permutation and lossless fallback.
+                constexpr std::uint32_t maskGuard=0x1234abcdu;
+                const auto count=static_cast<std::uint32_t>(staticAtlas.geometry.clusters.size());
+                std::vector<CertifiedResidentGpuSlotV1> slots;
+                for(std::uint32_t c=count;c>0;--c){
+                    const auto id=c-1;const auto& cluster=staticAtlas.geometry.clusters[id];
+                    slots.push_back({id,cluster.indexCount,cluster.indexOffset,static_cast<std::int32_t>(cluster.vertexOffset)});
+                }
+                std::vector<std::uint32_t> membership(count+1,0);membership.back()=maskGuard;
+                for(auto id:previous)membership[id]=1;
+                std::vector<std::uint32_t> args;std::uint32_t maskStatus=99;
+                const auto matchArgs=[&](bool baseOnly){
+                    if(args.size()!=slots.size()*5u)return false;
+                    for(std::size_t i=0;i<slots.size();++i){
+                        const auto& slot=slots[i];
+                        const bool show=baseOnly?slot.clusterId<staticAtlas.baseClusterCount:membership[slot.clusterId]==1;
+                        if(args[i*5]!=(show?slot.indexCount:0u)||args[i*5+1]!=(show?1u:0u)||
+                           args[i*5+2]!=slot.firstIndex||args[i*5+3]!=static_cast<std::uint32_t>(slot.vertexOffset)||args[i*5+4])return false;
+                    }return true;
+                };
+                Check(BuildCertifiedResidentIndirectReferenceV1(slots,count,staticAtlas.baseClusterCount,membership,maskGuard,args,maskStatus)&&
+                    maskStatus==0&&matchArgs(false),"shuffled resident indirect slots exact for mixed frontier");
+                membership[0]=2;
+                Check(BuildCertifiedResidentIndirectReferenceV1(slots,count,staticAtlas.baseClusterCount,membership,maskGuard,args,maskStatus)&&
+                    maskStatus==1&&matchArgs(true),"invalid membership selects complete base");
+                membership[0]=0;membership.back()=0;
+                Check(BuildCertifiedResidentIndirectReferenceV1(slots,count,staticAtlas.baseClusterCount,membership,maskGuard,args,maskStatus)&&
+                    maskStatus==1&&matchArgs(true),"invalid guard selects complete base");
+                const auto savedArgs=args;const auto savedMaskStatus=maskStatus;
+                auto malformedSlots=slots;malformedSlots[0].clusterId=malformedSlots[1].clusterId;
+                Check(!BuildCertifiedResidentIndirectReferenceV1(malformedSlots,count,staticAtlas.baseClusterCount,membership,maskGuard,args,maskStatus)&&
+                    args==savedArgs&&maskStatus==savedMaskStatus,"duplicate resident slot rejected transactionally");
+                malformedSlots=slots;malformedSlots[0].clusterId=count;
+                Check(!ValidateCertifiedResidentGpuSlotsV1(malformedSlots,count,staticAtlas.baseClusterCount),"foreign resident slot rejected");
+                malformedSlots=slots;malformedSlots[0].firstIndex=UINT32_MAX;
+                Check(!ValidateCertifiedResidentGpuSlotsV1(malformedSlots,count,staticAtlas.baseClusterCount),"overflow resident slot rejected");
+                malformedSlots=slots;malformedSlots[0].vertexOffset=-1;
+                Check(!ValidateCertifiedResidentGpuSlotsV1(malformedSlots,count,staticAtlas.baseClusterCount),"negative resident vertex offset rejected");
+                malformedSlots=slots;malformedSlots[0].indexCount=2;
+                Check(!ValidateCertifiedResidentGpuSlotsV1(malformedSlots,count,staticAtlas.baseClusterCount),"nontriangle resident range rejected");
+                membership.pop_back();
+                Check(!BuildCertifiedResidentIndirectReferenceV1(slots,count,staticAtlas.baseClusterCount,membership,maskGuard,args,maskStatus)&&
+                    args==savedArgs&&maskStatus==savedMaskStatus,"invalid membership extent rejected transactionally");
+                std::vector<CertifiedResidentGpuSlotV1> maximum(16384);
+                for(std::size_t i=0;i<maximum.size();++i)maximum[i]={static_cast<std::uint32_t>(i),3,0,0};
+                Check(ValidateCertifiedResidentGpuSlotsV1(maximum,16384,8192),"maximum bounded resident slot map accepted");
+                maximum.push_back({16384,3,0,0});
+                Check(!ValidateCertifiedResidentGpuSlotsV1(maximum,16385,8192),"resident slot map over cap rejected");
+                std::cout<<"PBR resident indirect mask: exact shuffled slots, complete base fallback, malformed map/extent rejection and 16384-slot cap\n";
                 errors[mixedNode]=std::numeric_limits<double>::quiet_NaN();
                 Check(!SelectCertifiedPbrFrontierV1(staticAtlas,proofs,errors,states,2,1,mixed)&&mixed.clusters==previous,
                       "invalid projected error leaves prior certified result unchanged");

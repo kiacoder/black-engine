@@ -848,6 +848,9 @@ static const std::uint32_t kBlackMeshLodSelectSpirv[] =
 static const std::uint32_t kBlackMeshCertifiedFrontierSpirv[] =
 #include "generated/black_mesh_certified_frontier_comp.h"
 ;
+static const std::uint32_t kBlackMeshCertifiedResidentArgsSpirv[] =
+#include "generated/black_mesh_certified_resident_args_comp.h"
+;
 static const std::uint32_t kBlackMeshPageRequestsSpirv[] =
 #include "generated/black_mesh_page_requests_comp.h"
 ;
@@ -3789,6 +3792,12 @@ public:
                    std::memcmp(text, black::shaders::kCertifiedFrontierGlsl, length) == 0) {
             spirv = kBlackMeshCertifiedFrontierSpirv;
             spirvWords = sizeof(kBlackMeshCertifiedFrontierSpirv) / sizeof(std::uint32_t);
+        }
+        if (!spirv && stage == ShaderStage::Compute &&
+                   length == std::strlen(black::shaders::kCertifiedResidentArgsGlsl) &&
+                   std::memcmp(text, black::shaders::kCertifiedResidentArgsGlsl, length) == 0) {
+            spirv = kBlackMeshCertifiedResidentArgsSpirv;
+            spirvWords = sizeof(kBlackMeshCertifiedResidentArgsSpirv) / sizeof(std::uint32_t);
         }
         if (!spirv && stage == ShaderStage::Compute &&
                    length == std::strlen(black::shaders::kPageRequestsGlsl) &&

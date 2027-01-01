@@ -71,9 +71,9 @@
     },
     {
       "path": "engine/shaders/generated/black_d3d12_builtin_bytecode.zip",
-      "oid": "dfb8a53299e08fe53cf291097fe831de618bc369",
-      "bytes": 711189,
-      "reason": "Reviewed exact 129-snapshot DXBC archive: 128 prior entries unchanged, new certified frontier HLSL 2508-byte repeat-exact container and archive extraction verified. Storage caps unchanged."
+      "oid": "05e0886c8ee70fa06da41d628121f01b1605df9d",
+      "bytes": 712411,
+      "reason": "Reviewed exact 130-snapshot DXBC archive: 129 prior entries unchanged, new certified resident args HLSL 3228-byte repeat-exact container and archive extraction verified. Storage caps unchanged."
     },
     {
       "path": "engine/third_party/libjpeg-turbo/libjpeg-turbo-3.2.2.tar.gz",
@@ -445,7 +445,8 @@
     "engine/shaders/generated/black_bvg_live_queue_vector_trace_source.h": ["849fc86670ce39f39c446c35e89cf16c508b9461", 10390],
     "engine/shaders/generated/black_bvg_live_queue_weighted_classify_source.h": ["fa919dc028cd9fefd2ea4b9fcdbe4b1cb3cb3e68", 18532],
     "engine/shaders/black_mesh_certified_frontier_comp.spv": ["32da16a0df648a5052fa513af9148378a5351001", 5788],
-    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["dfb8a53299e08fe53cf291097fe831de618bc369", 711189],
+    "engine/shaders/black_mesh_certified_resident_args_comp.spv": ["8879eccfc3dd564bdc67989ee0e2bb42a832af4d", 6596],
+    "engine/shaders/generated/black_d3d12_builtin_bytecode.zip": ["05e0886c8ee70fa06da41d628121f01b1605df9d", 712411],
     "engine/shaders/generated/black_geometry_buffer_source.h": ["e2137fe266f69edfca18ddc36572f085cc4e071c", 233],
     "engine/shaders/generated/black_geometry_resolve_source.h": ["9609fef08e31aede345a7b0417d27e5a143db0c0", 485],
     "engine/shaders/generated/black_horizon_atmosphere_multiscatter_frag.h": ["2d8a9927ed1291e6a418351cee0b7cbc5f3a9692", 44858],

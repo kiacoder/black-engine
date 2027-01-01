@@ -760,7 +760,125 @@ int VerifyCertifiedGpuKeyPlan(bool software,rhi::Api api,const GpuLodHierarchy& 
     return 0;
 }
 
-int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=false,bool gpuMixed=false){
+// Same-command-list GPU membership -> page-local indirect argument proof.
+// Readback happens only after both dispatches; the page-local offsets come
+// from the actual decoded BSX payload, not the global atlas offsets.
+int VerifyCertifiedResidentArgsPlan(bool software,rhi::Api api,const GpuLodHierarchy& atlas,
+    const std::vector<CertifiedResidentGpuSlotV1>& slots,const std::vector<NativePbrNodeBoundaryProofV1>& certs,
+    const std::vector<double>& baseErrors,const std::vector<double>& middleErrors,
+    const std::vector<double>& highErrors,double refine,double coarsen){
+    using namespace rhi;
+    std::cout<<"CTEST_FULL_OUTPUT\n";
+    const auto clusterCount=static_cast<std::uint32_t>(atlas.geometry.clusters.size()),baseCount=atlas.baseClusterCount;
+    if(!ValidateCertifiedResidentGpuSlotsV1(slots,clusterCount,baseCount))return fail("resident mask immutable slot map");
+    DeviceDesc desc{};desc.gpuHint=software?"warp":"nvidia";
+    std::string err;auto dev=CreateDevice(api,desc,err);
+    if(!dev||dev->IsVerifiedSoftwareAdapterV1()!=software||
+       (!software&&dev->AdapterName().find("NVIDIA")==std::string::npos))
+        return fail("resident mask adapter identity: "+err);
+    const char* backend=api==Api::Vulkan?"Vulkan":"Direct3D 12";
+    const auto target=api==Api::Vulkan?"comp":"cs_5_0";
+    const auto* keyCode=api==Api::Vulkan?shaders::kCertifiedFrontierGlsl:shaders::kCertifiedFrontierHlsl;
+    const auto* maskCode=api==Api::Vulkan?shaders::kCertifiedResidentArgsGlsl:shaders::kCertifiedResidentArgsHlsl;
+    const auto keyShader=dev->CreateShader(ShaderStage::Compute,keyCode,std::strlen(keyCode),"main",target);
+    const auto maskShader=dev->CreateShader(ShaderStage::Compute,maskCode,std::strlen(maskCode),"main",target);
+    const ComputeStorageBindingDesc keyBindings[]={{0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
+        {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::ReadWrite}};
+    const ComputeStorageBindingDesc maskBindings[]={{0,StorageBufferAccess::ReadOnly},{1,StorageBufferAccess::ReadOnly},
+        {2,StorageBufferAccess::ReadOnly},{3,StorageBufferAccess::WriteOnly},{4,StorageBufferAccess::WriteOnly}};
+    const auto keyPipe=keyShader?dev->CreateComputePipeline({keyShader,keyBindings,4}):ComputePipelineHandle{};
+    const auto maskPipe=maskShader?dev->CreateComputePipeline({maskShader,maskBindings,5}):ComputePipelineHandle{};
+    if(!keyPipe||!maskPipe)return fail("resident mask compute creation: "+dev->LastError());
+    const auto ro=std::uint16_t(BufferUsage::StorageReadOnly)|std::uint16_t(BufferUsage::CopyDestination);
+    const auto rw=std::uint16_t(BufferUsage::Storage)|std::uint16_t(BufferUsage::CopySource)|std::uint16_t(BufferUsage::CopyDestination);
+    auto make=[&](std::size_t bytes,std::uint16_t usage,const void* data,MemoryResidency residency=MemoryResidency::DeviceLocal){
+        BufferDesc d{};d.sizeBytes=bytes;d.usage=usage;d.initialData=data;d.residency=residency;return dev->CreateBuffer(d);
+    };
+    constexpr std::uint32_t guard=0x1234abcdu;
+    std::size_t cases=0,words=0;
+    auto run=[&](const std::vector<double>& errors,const std::vector<std::uint8_t>& prior,
+        unsigned invalidMode,CertifiedPbrFrontierV1& expected){
+        CertifiedPbrGpuSelectionInputV1 input;
+        if(!BuildCertifiedPbrGpuSelectionInputV1(atlas,certs,errors,prior,refine,coarsen,input)||
+           !SelectCertifiedPbrFrontierV1(atlas,certs,errors,prior,refine,coarsen,expected))return false;
+        const std::uint32_t keyParams[]={static_cast<std::uint32_t>(input.nodes.size()),clusterCount,
+            input.refineLow,input.refineHigh,input.coarsenLow,input.coarsenHigh};
+        const std::uint32_t maskParams[]={clusterCount,baseCount,static_cast<std::uint32_t>(slots.size()),guard};
+        std::vector<std::uint32_t> membership(clusterCount+1u,0);
+        membership.back()=guard;
+        for(auto id:expected.clusters)membership[id]=1;
+        if(invalidMode==1)membership[0]=2;
+        if(invalidMode==2)membership.back()=0;
+        std::vector<std::uint32_t> reference;std::uint32_t status=0;
+        if(!BuildCertifiedResidentIndirectReferenceV1(slots,clusterCount,baseCount,membership,guard,reference,status)||
+           status!=(invalidMode?1u:0u))return false;
+        std::vector<std::uint32_t> flagInitial(clusterCount+1u,guard);
+        if(invalidMode)flagInitial=membership;
+        std::vector<std::uint32_t> args(reference.size()+1u,guard);
+        std::array<std::uint32_t,2> actualStatus{guard,guard};
+        const std::array<std::uint64_t,8> sizes{
+            input.nodes.size()*sizeof(CertifiedPbrGpuNodeV1),input.clusters.size()*sizeof(CertifiedPbrGpuClusterV1),
+            sizeof(keyParams),flagInitial.size()*sizeof(std::uint32_t),slots.size()*sizeof(CertifiedResidentGpuSlotV1),
+            sizeof(maskParams),args.size()*sizeof(std::uint32_t),sizeof(actualStatus)};
+        const std::array<const void*,8> data{input.nodes.data(),input.clusters.data(),keyParams,flagInitial.data(),
+            slots.data(),maskParams,args.data(),actualStatus.data()};
+        std::array<BufferHandle,8> buffers{};
+        for(unsigned i=0;i<buffers.size();++i)buffers[i]=make(sizes[i],
+            i==6?static_cast<std::uint16_t>(rw|std::uint16_t(BufferUsage::IndirectArgs)):(i==3||i==7?rw:ro),data[i]);
+        const auto read=make(sizes[3]+sizes[6]+sizes[7],std::uint16_t(BufferUsage::CopyDestination),nullptr,MemoryResidency::Readback);
+        if(!read||std::any_of(buffers.begin(),buffers.end(),[](auto b){return !b;}))return false;
+        const auto cmd=dev->BeginCommandList();
+        if(!cmd)return false;
+        bool ok=true;
+        if(!invalidMode){
+            ok=dev->BindComputePipeline(cmd,keyPipe);
+            for(unsigned i=0;ok&&i<4;++i)ok=dev->TransitionBuffer(cmd,buffers[i],i==3?BufferState::StorageReadWrite:BufferState::StorageRead)&&
+                dev->BindStorageBuffer(cmd,i,buffers[i],0,sizes[i]);
+            ok=ok&&dev->Dispatch(cmd,(clusterCount+63u)/64u,1,1);
+        }
+        // No intervening submit or host readback between GPU membership
+        // and the page-local indexed-indirect argument mask.
+        ok=ok&&dev->BindComputePipeline(cmd,maskPipe);
+        const std::array<unsigned,5> order{3,4,5,6,7};
+        for(unsigned i=0;ok&&i<order.size();++i){
+            const auto j=order[i];
+            ok=dev->TransitionBuffer(cmd,buffers[j],i<3?BufferState::StorageRead:BufferState::StorageWrite)&&
+                dev->BindStorageBuffer(cmd,i,buffers[j],0,sizes[j]);
+        }
+        ok=ok&&dev->Dispatch(cmd,1,1,1)&&dev->TransitionBuffer(cmd,buffers[6],BufferState::IndirectArgument)&&
+            dev->TransitionBuffer(cmd,read,BufferState::CopyDestination);
+        std::uint64_t offset=0;
+        for(unsigned j:{3u,6u,7u}){
+            ok=ok&&dev->TransitionBuffer(cmd,buffers[j],BufferState::CopySource)&&
+                dev->CopyBuffer(cmd,buffers[j],0,read,offset,sizes[j]);offset+=sizes[j];
+        }
+        ok=ok&&dev->TransitionBuffer(cmd,read,BufferState::HostRead);
+        if(!ok){dev->AbortCommandList(cmd);return false;}
+        dev->EndCommandList(cmd);const auto fence=dev->Submit(cmd);
+        if(!fence||!dev->WaitForValue(fence)||!dev->ReadBuffer(read,0,flagInitial.data(),sizes[3])||
+           !dev->ReadBuffer(read,sizes[3],args.data(),sizes[6])||!dev->ReadBuffer(read,sizes[3]+sizes[6],actualStatus.data(),sizes[7]))return false;
+        for(auto b:buffers)dev->Destroy(b);dev->Destroy(read);
+        if(flagInitial!=membership||args.back()!=guard||actualStatus[0]!=status||actualStatus[1]!=guard||
+           !std::equal(reference.begin(),reference.end(),args.begin()))return false;
+        ++cases;words+=reference.size();
+        return true;
+    };
+    std::vector<std::uint8_t> states(atlas.nodes.size(),0);
+    CertifiedPbrFrontierV1 first,middle,high,restore,badFlag,badGuard;
+    if(!run(baseErrors,states,0,first)||!run(middleErrors,first.coarseStates,0,middle)||
+       !run(highErrors,middle.coarseStates,0,high)||!run(baseErrors,high.coarseStates,0,restore)||
+       first.clusters!=restore.clusters||first.selectedTriangles>=middle.selectedTriangles||middle.selectedTriangles>=high.selectedTriangles||
+       !run(baseErrors,states,1,badFlag)||!run(baseErrors,states,2,badGuard))
+        return fail("GPU page-local indirect mask oracle: "+dev->LastError());
+    dev->Destroy(maskPipe);dev->Destroy(keyPipe);dev->Destroy(maskShader);dev->Destroy(keyShader);
+    std::cout<<"PASS certified resident indirect mask "<<(software?"verified WARP":"verified NVIDIA")<<" backend="<<backend
+       <<" cases="<<cases<<" words="<<words<<" slots="<<slots.size()<<" exact CPU oracle; mixed="
+       <<first.selectedTriangles<<" intermediate="<<middle.selectedTriangles<<" refined="<<high.selectedTriangles
+       <<"; invalid flag and guard select complete base; untouched guards, same submission\n";
+    return 0;
+}
+
+int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=false,bool gpuMixed=false,bool maskProof=false){
     // One connected static surface with varying camera distance and
     // continuous authored position/color/normal/tangent/UV boundaries.
     MeshData source;
@@ -853,6 +971,26 @@ int VerifyNativeCertifiedMixedPbr(bool software,rhi::Api api,bool computeOnly=fa
         auto mid=errorsFor(camera,middleViewport);
         if(mid.size()!=errors.size())return fail("GPU key prototype intermediate errors");
         for(std::size_t i=0;i<mid.size();++i)mid[i]=(std::max)(mid[i],errors[i]);
+        if(maskProof){
+            TempFile temp{std::filesystem::temp_directory_path()/("black-certified-mask-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+".bsx")};
+            std::string error;MappedBsxAsset mapped;
+            if(!WriteBlackMeshAsset(temp.path.wstring(),source,atlas,error,&layout)||!mapped.Open(temp.path.wstring(),error))
+                return fail("resident mask BSX "+error);
+            std::vector<CertifiedResidentGpuSlotV1> slots;
+            for(std::uint32_t page=0;page<layout.pages.size();++page){
+                BlackMeshPagePayload payload;
+                if(!LoadBlackMeshPagePayload(mapped,layout,page,payload,error)||!ValidateBlackMeshPageAgainstHierarchy(payload,layout,atlas)||
+                   payload.clusterIds.size()!=payload.geometry.clusters.size())return fail("resident mask page "+error);
+                const auto begin=slots.size();
+                for(std::size_t c=0;c<payload.clusterIds.size();++c){
+                    const auto& cl=payload.geometry.clusters[c];
+                    slots.push_back({payload.clusterIds[c],cl.indexCount,cl.indexOffset,static_cast<std::int32_t>(cl.vertexOffset)});
+                }
+                std::sort(slots.begin()+begin,slots.end(),[](const auto& a,const auto& b){return a.clusterId<b.clusterId;});
+            }
+            mapped.Close();
+            return VerifyCertifiedResidentArgsPlan(software,api,atlas,slots,certificates,errors,mid,auxErrors,refine,coarsen);
+        }
         return VerifyCertifiedGpuKeyPlan(software,api,atlas,certificates,errors,mid,auxErrors,refine,coarsen);
     }
     MeshData mixedMesh,middleMesh,auxMesh;
@@ -981,6 +1119,8 @@ int main(int argc,char** argv){
     // No-argument CTest remains the strict WARP software gate.
     const bool software=argc==1;
     const std::string_view mode=argc==2?argv[1]:"";
+    if(mode=="--gpu-resident-mask-warp"||mode=="--gpu-resident-mask-d3d12"||mode=="--gpu-resident-mask-vulkan")
+        return VerifyNativeCertifiedMixedPbr(mode=="--gpu-resident-mask-warp",mode=="--gpu-resident-mask-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,true,false,true);
     if(mode=="--gpu-key-warp"||mode=="--gpu-key-d3d12"||mode=="--gpu-key-vulkan")
         return VerifyNativeCertifiedMixedPbr(mode=="--gpu-key-warp",mode=="--gpu-key-vulkan"?rhi::Api::Vulkan:rhi::Api::Direct3D,true);
     if(mode=="--gpu-mixed-pbr-warp"||mode=="--gpu-mixed-pbr-d3d12"||mode=="--gpu-mixed-pbr-vulkan")

@@ -132,7 +132,7 @@ jobs:
       - name: Require verified WARP adapter, exact buffers, teardown and rendered cloud edits
         # The test explicitly selects the software adapter. Missing support
         # appears as NOT RUN / skipped and the strict gate rejects it.
-        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|rhi_d3d12_warp_compute|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_hzb_query_warp|black_mesh_streamed_scene_warp|black_mesh_native_base_pbr_warp|black_mesh_native_adaptive_pbr_warp|black_mesh_native_certified_mixed_pbr_warp|black_mesh_certified_gpu_key_prototype_warp|black_mesh_native_gpu_certified_mixed_pbr_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|renderer_opaque_depth_order_warp|renderer_stream_registration_recovery_warp|black_mesh_pbr_sidecar_ranges_warp|black_mesh_pbr_resident_pages_warp|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
+        run: python tools/run_ctest_gate.py --build-dir build-software --config Release --names "rhi_d3d12_warp_placed_buffers|rhi_d3d12_warp_ordered_teardown|rhi_d3d12_warp_compute|black_mesh_asset_warp|black_mesh_extended_page_warp|black_mesh_hzb_query_warp|black_mesh_streamed_scene_warp|black_mesh_native_base_pbr_warp|black_mesh_native_adaptive_pbr_warp|black_mesh_native_certified_mixed_pbr_warp|black_mesh_certified_gpu_key_prototype_warp|black_mesh_certified_resident_args_warp|black_mesh_native_gpu_certified_mixed_pbr_warp|renderer_h36b_cloud_edit_warp|renderer_display_adjustment_warp|renderer_display_adjustment_warp_filmic|renderer_display_adjustment_warp_sdr|renderer_display_adjustment_warp_unsupported|renderer_opaque_depth_order_warp|renderer_stream_registration_recovery_warp|black_mesh_pbr_sidecar_ranges_warp|black_mesh_pbr_resident_pages_warp|skin_gpu_warp|black_mesh_hierarchy_capacity_warp" --receipt "${{ runner.temp }}/warp-d3d12.xml"
       - name: Verify WARP skin retry evidence
         shell: pwsh
         run: |
@@ -217,6 +217,10 @@ jobs:
           if ($gpuKey.Count -ne 1) { throw 'Missing unique WARP certified GPU key prototype receipt' }
           $gpuKeyProof = [string]$gpuKey[0].'system-out'
           if (!$gpuKeyProof.Contains('PASS certified GPU key prototype verified WARP backend=Direct3D 12 cases=21 flags=819 untouched guards, exact CPU oracle; mixed=186 intermediate=208 refined=256 CPU-projected errors')) { throw 'Missing exact canonical GPU key selection prototype proof' }
+          $residentMask = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_certified_resident_args_warp' })
+          if ($residentMask.Count -ne 1) { throw 'Missing unique WARP certified resident argument mask receipt' }
+          $residentMaskProof = [string]$residentMask[0].'system-out'
+          if (!$residentMaskProof.Contains('PASS certified resident indirect mask verified WARP backend=Direct3D 12 cases=6 words=1170 slots=39 exact CPU oracle; mixed=186 intermediate=208 refined=256; invalid flag and guard select complete base; untouched guards, same submission')) { throw 'Missing exact same-submission resident indirect mask and complete base fallback proof' }
           $residentGpu = @($receipt.testsuite.testcase | Where-Object { $_.name -eq 'black_mesh_native_gpu_certified_mixed_pbr_warp' })
           if ($residentGpu.Count -ne 1) { throw 'Missing unique WARP native GPU resident mixed PBR receipt' }
           $residentGpuProof = [string]$residentGpu[0].'system-out'

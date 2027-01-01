@@ -1040,6 +1040,40 @@ bool BuildCertifiedPbrGpuSelectionInputV1(const GpuLodHierarchy& hierarchy,
     }catch(const std::bad_alloc&){return false;}
 }
 
+bool ValidateCertifiedResidentGpuSlotsV1(std::span<const CertifiedResidentGpuSlotV1> slots,
+    std::uint32_t clusterCount,std::uint32_t baseClusterCount) noexcept{
+    if(!clusterCount||clusterCount>16384u||!baseClusterCount||baseClusterCount>clusterCount||
+       slots.size()!=clusterCount)return false;
+    try{
+        std::vector<std::uint8_t> seen(clusterCount,0);
+        for(const auto& slot:slots){
+            if(slot.clusterId>=clusterCount||seen[slot.clusterId]||!slot.indexCount||slot.indexCount%3u||
+               slot.firstIndex>UINT32_MAX-slot.indexCount||slot.vertexOffset<0)return false;
+            seen[slot.clusterId]=1;
+        }
+        return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+bool BuildCertifiedResidentIndirectReferenceV1(std::span<const CertifiedResidentGpuSlotV1> slots,
+    std::uint32_t clusterCount,std::uint32_t baseClusterCount,
+    std::span<const std::uint32_t> membership,std::uint32_t expectedGuard,
+    std::vector<std::uint32_t>& arguments,std::uint32_t& status) noexcept{
+    if(!ValidateCertifiedResidentGpuSlotsV1(slots,clusterCount,baseClusterCount)||
+       membership.size()!=std::size_t(clusterCount)+1u)return false;
+    try{
+        const bool invalid=membership.back()!=expectedGuard||
+            std::any_of(membership.begin(),membership.end()-1,[](auto x){return x>1u;});
+        std::vector<std::uint32_t> next;
+        next.reserve(slots.size()*5u);
+        for(const auto& slot:slots){
+            const bool draw=invalid?slot.clusterId<baseClusterCount:membership[slot.clusterId]==1u;
+            next.insert(next.end(),{draw?slot.indexCount:0u,draw?1u:0u,slot.firstIndex,
+                std::bit_cast<std::uint32_t>(slot.vertexOffset),0u});
+        }
+        arguments=std::move(next);status=invalid?1u:0u;return true;
+    }catch(const std::bad_alloc&){return false;}
+}
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept {
     switch (error) {
     case GpuLodHierarchyError::none: return "no error";

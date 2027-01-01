@@ -19,21 +19,23 @@ def source(symbol):
     if not match:
         raise ValueError("Missing canonical shader source: " + symbol)
     return match.group(1).encode("utf-8")
-hlsl = source("kCertifiedFrontierHlsl")
-glsl = source("kCertifiedFrontierGlsl")
-with tempfile.TemporaryDirectory() as tmp:
-    a = Path(tmp) / (name + ".comp")
-    b = Path(tmp) / (name + ".spv")
-    a.write_bytes(glsl)
-    subprocess.run([str(find_tool("glslc")), "--target-env=vulkan1.0",
-                    "-fshader-stage=comp", str(a), "-o", str(b)], check=True)
-    subprocess.run([str(find_tool("spirv-val")), "--target-env", "vulkan1.0", str(b)], check=True)
-    data = b.read_bytes()
-for path, candidate in {SHADERS / (name + ".hlsl"): hlsl,
-                        SHADERS / (name + ".comp"): glsl,
-                        SHADERS / (name + "_comp.spv"): data}.items():
-    if args.write:
-        path.write_bytes(candidate)
-    elif not output_matches(path, candidate):
-        raise SystemExit("stale certified frontier shader: " + str(path))
-print("Certified frontier SPIR-V validated", len(data), "bytes")
+for name, symbol in (("black_mesh_certified_frontier", "kCertifiedFrontier"),
+                     ("black_mesh_certified_resident_args", "kCertifiedResidentArgs")):
+    hlsl = source(symbol + "Hlsl")
+    glsl = source(symbol + "Glsl")
+    with tempfile.TemporaryDirectory() as tmp:
+        a = Path(tmp) / (name + ".comp")
+        b = Path(tmp) / (name + ".spv")
+        a.write_bytes(glsl)
+        subprocess.run([str(find_tool("glslc")), "--target-env=vulkan1.0",
+                        "-fshader-stage=comp", str(a), "-o", str(b)], check=True)
+        subprocess.run([str(find_tool("spirv-val")), "--target-env", "vulkan1.0", str(b)], check=True)
+        data = b.read_bytes()
+    for path, candidate in {SHADERS / (name + ".hlsl"): hlsl,
+                            SHADERS / (name + ".comp"): glsl,
+                            SHADERS / (name + "_comp.spv"): data}.items():
+        if args.write:
+            path.write_bytes(candidate)
+        elif not output_matches(path, candidate):
+            raise SystemExit("stale certified shader: " + str(path))
+    print(name, "SPIR-V validated", len(data), "bytes")

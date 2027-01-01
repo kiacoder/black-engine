@@ -178,6 +178,28 @@ bool BuildCertifiedPbrGpuSelectionInputV1(const GpuLodHierarchy& hierarchy,
     double refineThresholdPixels,double coarsenThresholdPixels,
     CertifiedPbrGpuSelectionInputV1& output) noexcept;
 
+// Fixed page-local mask record. Host must supply a complete permutation of
+// the pre-resident atlas clusters; each slot's draw range is page-local.
+// GPU membership masks index and instance counts, not immutable offsets.
+struct CertifiedResidentGpuSlotV1 {
+    std::uint32_t clusterId=0,indexCount=0,firstIndex=0;
+    std::int32_t vertexOffset=0;
+    bool operator==(const CertifiedResidentGpuSlotV1&)const noexcept=default;
+};
+static_assert(sizeof(CertifiedResidentGpuSlotV1)==16);
+// The isolated no-readback preview deliberately caps one workgroup at
+// 16,384 slots. No partial plan or duplicate atlas ID is admitted.
+bool ValidateCertifiedResidentGpuSlotsV1(std::span<const CertifiedResidentGpuSlotV1> slots,
+    std::uint32_t clusterCount,std::uint32_t baseClusterCount) noexcept;
+// Reference for fixed page-local indirect argument masking. Invalid
+// membership or guard selects the whole lossless base (status=1); an
+// invalid immutable slot map or buffer extent rejects transactionally.
+// Produces uint32 words in native DrawIndexedIndirectArgs order.
+bool BuildCertifiedResidentIndirectReferenceV1(std::span<const CertifiedResidentGpuSlotV1> slots,
+    std::uint32_t clusterCount,std::uint32_t baseClusterCount,
+    std::span<const std::uint32_t> membershipAndGuard,std::uint32_t expectedGuard,
+    std::vector<std::uint32_t>& arguments,std::uint32_t& status) noexcept;
+
 const char* GpuLodHierarchyErrorMessage(GpuLodHierarchyError error) noexcept;
 
 } // namespace black::mesh
